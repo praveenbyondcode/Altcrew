@@ -1,4 +1,4 @@
-import React from 'react';
+import React from "react";
 import {
   View,
   Text,
@@ -8,18 +8,11 @@ import {
   StatusBar,
   TouchableOpacity,
   useWindowDimensions,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import Svg, {
-  Rect,
-  Circle,
-  Polygon,
-  Path,
-  Line,
-  G,
-} from 'react-native-svg';
-import { colors, fonts } from '../../theme/headliner';
-import { AltCrewLogo, Button } from '../../components/headliner';
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import Svg, { Rect, Circle, Polygon, Path, Line, G } from "react-native-svg";
+import { colors, fonts } from "../../theme/headliner";
+import { AltCrewLogo, Button } from "../../components/headliner";
 
 export interface Screen01UserWelcomeProps {
   onGetStarted: () => void;
@@ -47,9 +40,12 @@ const FreeToJoinStarburst: React.FC<{ size?: number }> = ({ size = 96 }) => {
   }
 
   return (
-    <View style={[styles.starburstWrap, { width: size, height: size }]} pointerEvents="none">
+    <View
+      style={[styles.starburstWrap, { width: size, height: size }]}
+      pointerEvents="none"
+    >
       <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        <Polygon points={pts.join(' ')} fill={colors.orange} />
+        <Polygon points={pts.join(" ")} fill={colors.orange} />
       </Svg>
       <View style={[StyleSheet.absoluteFill, styles.starburstTextWrap]}>
         <Text style={styles.starburstText}>FREE TO</Text>
@@ -73,7 +69,9 @@ const RunsRidesTreksTape: React.FC<{ width?: number; height?: number }> = ({
     ${w},${step} ${w - notch},${step * 2} ${w},${step * 3} ${w - notch},${h}
     ${notch},${h}
     0,${step * 3} ${notch},${step * 2} 0,${step} ${notch},0
-  `.trim().replace(/\s+/g, ' ');
+  `
+    .trim()
+    .replace(/\s+/g, " ");
 
   return (
     <View style={[styles.tapeContainer, { width, height }]}>
@@ -97,6 +95,14 @@ export const Screen01UserWelcome: React.FC<Screen01UserWelcomeProps> = ({
   const { width } = useWindowDimensions();
   const screenW = Math.min(width, 480);
   const heroH = Math.min(320, screenW * 0.74);
+  // Shrink the display headline on narrow phones (design baseline: 390pt wide).
+  const typeScale = Math.min(1, screenW / 390);
+  const headlineLarge = {
+    fontSize: 50 * typeScale,
+    lineHeight: 52 * typeScale,
+  };
+  const headlineCrew = { fontSize: 58 * typeScale, lineHeight: 56 * typeScale };
+  const glitchLineHeight = { height: 52 * typeScale };
 
   // Generate halftone dot grid for the sky
   const skyDots: Array<{ cx: number; cy: number; r: number }> = [];
@@ -130,25 +136,47 @@ export const Screen01UserWelcome: React.FC<Screen01UserWelcomeProps> = ({
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          style={styles.scroll}
+          contentContainerStyle={[styles.scrollContent, { width: screenW }]}
           bounces={false}
           showsVerticalScrollIndicator={false}
         >
           {/* Halftone Hero Artwork with Moon, Mountain Peaks, Runners & Water Reflection Ripples */}
           <View style={[styles.heroWrapper, { width: screenW, height: heroH }]}>
-            <Svg width={screenW} height={heroH} viewBox={`0 0 ${screenW} ${heroH}`}>
+            <Svg
+              width={screenW}
+              height={heroH}
+              viewBox={`0 0 ${screenW} ${heroH}`}
+            >
               {/* Black background */}
-              <Rect x="0" y="0" width={screenW} height={heroH} fill={colors.black} />
+              <Rect
+                x="0"
+                y="0"
+                width={screenW}
+                height={heroH}
+                fill={colors.black}
+              />
 
               {/* Dotted sky pattern */}
               <G opacity={0.65}>
                 {skyDots.map((d, i) => (
-                  <Circle key={`s-${i}`} cx={d.cx} cy={d.cy} r={d.r} fill={colors.cream} />
+                  <Circle
+                    key={`s-${i}`}
+                    cx={d.cx}
+                    cy={d.cy}
+                    r={d.r}
+                    fill={colors.cream}
+                  />
                 ))}
               </G>
 
               {/* Large Cream Moon */}
-              <Circle cx={screenW * 0.62} cy={heroH * 0.44} r={heroH * 0.28} fill={colors.cream} />
+              <Circle
+                cx={screenW * 0.62}
+                cy={heroH * 0.44}
+                r={heroH * 0.28}
+                fill={colors.cream}
+              />
 
               {/* Left Mountain Peak (Dark Grey) */}
               <Polygon
@@ -169,30 +197,96 @@ export const Screen01UserWelcome: React.FC<Screen01UserWelcomeProps> = ({
               />
 
               {/* Runner 1 (Entering from left on hill) */}
-              <G transform={`translate(${screenW * 0.44}, ${heroH * 0.44}) scale(0.9)`}>
+              <G
+                transform={`translate(${screenW * 0.44}, ${heroH * 0.44}) scale(0.9)`}
+              >
                 <Circle cx="10" cy="5" r="4.5" fill={colors.black} />
-                <Path d="M 10 9 L 13 24" stroke={colors.black} strokeWidth="3.6" strokeLinecap="round" />
-                <Path d="M 5 13 L 12 16 L 19 12" stroke={colors.black} strokeWidth="2.8" strokeLinecap="round" />
-                <Path d="M 13 24 L 7 34 L 3 41" stroke={colors.black} strokeWidth="3.2" strokeLinecap="round" />
-                <Path d="M 13 24 L 19 32 L 23 37" stroke={colors.black} strokeWidth="3.2" strokeLinecap="round" />
+                <Path
+                  d="M 10 9 L 13 24"
+                  stroke={colors.black}
+                  strokeWidth="3.6"
+                  strokeLinecap="round"
+                />
+                <Path
+                  d="M 5 13 L 12 16 L 19 12"
+                  stroke={colors.black}
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                />
+                <Path
+                  d="M 13 24 L 7 34 L 3 41"
+                  stroke={colors.black}
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                />
+                <Path
+                  d="M 13 24 L 19 32 L 23 37"
+                  stroke={colors.black}
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                />
               </G>
 
               {/* Runner 2 (Center Runner in stride) */}
-              <G transform={`translate(${screenW * 0.56}, ${heroH * 0.41}) scale(1.05)`}>
+              <G
+                transform={`translate(${screenW * 0.56}, ${heroH * 0.41}) scale(1.05)`}
+              >
                 <Circle cx="10" cy="5" r="5" fill={colors.black} />
-                <Path d="M 10 10 L 14 26" stroke={colors.black} strokeWidth="4" strokeLinecap="round" />
-                <Path d="M 3 14 L 12 18 L 21 13" stroke={colors.black} strokeWidth="3.2" strokeLinecap="round" />
-                <Path d="M 14 26 L 7 36 L 2 45" stroke={colors.black} strokeWidth="3.5" strokeLinecap="round" />
-                <Path d="M 14 26 L 22 34 L 27 40" stroke={colors.black} strokeWidth="3.5" strokeLinecap="round" />
+                <Path
+                  d="M 10 10 L 14 26"
+                  stroke={colors.black}
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                />
+                <Path
+                  d="M 3 14 L 12 18 L 21 13"
+                  stroke={colors.black}
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                />
+                <Path
+                  d="M 14 26 L 7 36 L 2 45"
+                  stroke={colors.black}
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                />
+                <Path
+                  d="M 14 26 L 22 34 L 27 40"
+                  stroke={colors.black}
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                />
               </G>
 
               {/* Runner 3 (Leading Runner near crest) */}
-              <G transform={`translate(${screenW * 0.70}, ${heroH * 0.45}) scale(0.85)`}>
+              <G
+                transform={`translate(${screenW * 0.7}, ${heroH * 0.45}) scale(0.85)`}
+              >
                 <Circle cx="10" cy="5" r="4.5" fill={colors.black} />
-                <Path d="M 10 9 L 13 24" stroke={colors.black} strokeWidth="3.6" strokeLinecap="round" />
-                <Path d="M 5 13 L 12 16 L 18 12" stroke={colors.black} strokeWidth="2.8" strokeLinecap="round" />
-                <Path d="M 13 24 L 9 34 L 5 41" stroke={colors.black} strokeWidth="3.2" strokeLinecap="round" />
-                <Path d="M 13 24 L 19 32 L 23 37" stroke={colors.black} strokeWidth="3.2" strokeLinecap="round" />
+                <Path
+                  d="M 10 9 L 13 24"
+                  stroke={colors.black}
+                  strokeWidth="3.6"
+                  strokeLinecap="round"
+                />
+                <Path
+                  d="M 5 13 L 12 16 L 18 12"
+                  stroke={colors.black}
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                />
+                <Path
+                  d="M 13 24 L 9 34 L 5 41"
+                  stroke={colors.black}
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                />
+                <Path
+                  d="M 13 24 L 19 32 L 23 37"
+                  stroke={colors.black}
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                />
               </G>
 
               {/* Horizontal Water Reflection Ripples below the hill under the moon */}
@@ -230,34 +324,77 @@ export const Screen01UserWelcome: React.FC<Screen01UserWelcomeProps> = ({
           {/* Chromatic / Glitch Display Headline: FIND YOUR CREW */}
           <View style={styles.headlineSection}>
             {/* Line 1: FIND YOUR with 3D chromatic effect */}
-            <View style={styles.glitchLineWrapper}>
-              <Text style={[styles.glitchShadowCyan, styles.headlineTextLarge]}>
+            <View style={[styles.glitchLineWrapper, glitchLineHeight]}>
+              <Text
+                maxFontSizeMultiplier={1.1}
+                style={[
+                  styles.glitchShadowCyan,
+                  styles.headlineTextLarge,
+                  headlineLarge,
+                ]}
+              >
                 FIND YOUR
               </Text>
-              <Text style={[styles.glitchShadowRed, styles.headlineTextLarge]}>
+              <Text
+                maxFontSizeMultiplier={1.1}
+                style={[
+                  styles.glitchShadowRed,
+                  styles.headlineTextLarge,
+                  headlineLarge,
+                ]}
+              >
                 FIND YOUR
               </Text>
-              <Text style={[styles.headlineCream, styles.headlineTextLarge]}>
+              <Text
+                maxFontSizeMultiplier={1.1}
+                style={[
+                  styles.headlineCream,
+                  styles.headlineTextLarge,
+                  headlineLarge,
+                ]}
+              >
                 FIND YOUR
               </Text>
             </View>
 
             {/* Line 2: CREW with 3D chromatic effect */}
-            <View style={styles.glitchLineWrapper}>
-              <Text style={[styles.glitchShadowCyan, styles.headlineTextCrew]}>
+            <View style={[styles.glitchLineWrapper, glitchLineHeight]}>
+              <Text
+                maxFontSizeMultiplier={1.1}
+                style={[
+                  styles.glitchShadowCyan,
+                  styles.headlineTextCrew,
+                  headlineCrew,
+                ]}
+              >
                 CREW
               </Text>
-              <Text style={[styles.glitchShadowRed, styles.headlineTextCrew]}>
+              <Text
+                maxFontSizeMultiplier={1.1}
+                style={[
+                  styles.glitchShadowRed,
+                  styles.headlineTextCrew,
+                  headlineCrew,
+                ]}
+              >
                 CREW
               </Text>
-              <Text style={[styles.headlineOrange, styles.headlineTextCrew]}>
+              <Text
+                maxFontSizeMultiplier={1.1}
+                style={[
+                  styles.headlineOrange,
+                  styles.headlineTextCrew,
+                  headlineCrew,
+                ]}
+              >
                 CREW
               </Text>
             </View>
 
             {/* Subtitle */}
             <Text style={styles.subtitle}>
-              Events near you, run by real crews. Pick one, show up, meet people.
+              Events near you, run by real crews. Pick one, show up, meet
+              people.
             </Text>
           </View>
 
@@ -271,7 +408,7 @@ export const Screen01UserWelcome: React.FC<Screen01UserWelcomeProps> = ({
               accessibilityRole="button"
               accessibilityLabel="Get started"
             >
-              <Text style={styles.primaryPillText}>GET STARTED  →</Text>
+              <Text style={styles.primaryPillText}>GET STARTED →</Text>
             </TouchableOpacity>
 
             {/* Secondary CTA: I already have an account */}
@@ -282,13 +419,15 @@ export const Screen01UserWelcome: React.FC<Screen01UserWelcomeProps> = ({
               accessibilityRole="button"
               accessibilityLabel="I already have an account"
             >
-              <Text style={styles.secondaryPillText}>I already have an account</Text>
+              <Text style={styles.secondaryPillText}>
+                I already have an account
+              </Text>
             </TouchableOpacity>
 
             {/* Terms and Privacy Policy Footer */}
             <View style={styles.termsRow}>
               <Text style={styles.termsText}>
-                By going on you agree to the{' '}
+                By going on you agree to the{" "}
               </Text>
               <TouchableOpacity onPress={onTerms} activeOpacity={0.7}>
                 <Text style={styles.termsLink}>Terms</Text>
@@ -313,111 +452,117 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.black,
-    alignItems: 'center',
+    alignItems: "center",
   },
   topBar: {
-    width: '100%',
+    width: "100%",
     maxWidth: 480,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 6,
     zIndex: 20,
   },
   logoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 12,
   },
   backBtn: {
     padding: 4,
     marginRight: 4,
   },
+  // Stretch to the full screen width; without this the parent's
+  // alignItems:'center' shrink-wraps the ScrollView to its content.
+  scroll: {
+    flex: 1,
+    alignSelf: "stretch",
+  },
+  // Explicit width (screenW, set inline) centred in the ScrollView.
   scrollContent: {
-    width: '100%',
-    maxWidth: 480,
+    alignSelf: "center",
     paddingBottom: 28,
-    alignItems: 'center',
+    alignItems: "center",
   },
   heroWrapper: {
-    width: '100%',
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: "100%",
+    position: "relative",
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: colors.black,
   },
   starburstAbsolute: {
-    position: 'absolute',
+    position: "absolute",
     top: 14,
     right: 14,
     zIndex: 15,
   },
   starburstWrap: {
-    position: 'relative',
-    justifyContent: 'center',
-    alignItems: 'center',
-    transform: [{ rotate: '-10deg' }],
+    position: "relative",
+    justifyContent: "center",
+    alignItems: "center",
+    transform: [{ rotate: "-10deg" }],
   },
   starburstTextWrap: {
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
   },
   starburstText: {
     fontFamily: fonts.display,
     fontSize: 16,
     lineHeight: 16,
     color: colors.black,
-    textAlign: 'center',
+    textAlign: "center",
     letterSpacing: 0.5,
   },
   ribbonWrapper: {
-    alignSelf: 'flex-start',
+    alignSelf: "flex-start",
     marginLeft: 20,
     marginTop: -16,
     zIndex: 15,
   },
   tapeContainer: {
-    position: 'relative',
-    justifyContent: 'center',
-    alignItems: 'center',
-    transform: [{ rotate: '-2deg' }],
+    position: "relative",
+    justifyContent: "center",
+    alignItems: "center",
+    transform: [{ rotate: "-2deg" }],
   },
   tapeTextOverlay: {
     ...StyleSheet.absoluteFill,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
   },
   tapeText: {
     fontFamily: fonts.display,
     fontSize: 15,
     color: colors.black,
     letterSpacing: 1.1,
-    textAlign: 'center',
+    textAlign: "center",
   },
   headlineSection: {
-    width: '100%',
+    width: "100%",
     paddingHorizontal: 20,
     marginTop: 12,
   },
   glitchLineWrapper: {
-    position: 'relative',
+    position: "relative",
     height: 52,
-    justifyContent: 'center',
+    justifyContent: "center",
   },
   glitchShadowCyan: {
-    position: 'absolute',
+    position: "absolute",
     left: -2,
     top: -1,
-    color: '#00E5FF',
+    color: "#00E5FF",
     opacity: 0.85,
   },
   glitchShadowRed: {
-    position: 'absolute',
+    position: "absolute",
     left: 2,
     top: 1,
-    color: '#FF0055',
+    color: "#FF0055",
     opacity: 0.85,
   },
   headlineTextLarge: {
@@ -425,14 +570,14 @@ const styles = StyleSheet.create({
     fontSize: 50,
     lineHeight: 52,
     letterSpacing: 0.5,
-    textTransform: 'uppercase',
+    textTransform: "uppercase",
   },
   headlineTextCrew: {
     fontFamily: fonts.display,
     fontSize: 58,
     lineHeight: 56,
     letterSpacing: 0.5,
-    textTransform: 'uppercase',
+    textTransform: "uppercase",
   },
   headlineCream: {
     color: colors.cream,
@@ -446,12 +591,12 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     color: colors.cream,
     marginTop: 12,
-    maxWidth: '92%',
+    maxWidth: "92%",
   },
   actionsSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'center',
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "center",
     marginTop: 22,
     gap: 12,
   },
@@ -459,9 +604,9 @@ const styles = StyleSheet.create({
     height: 54,
     backgroundColor: colors.cream,
     borderRadius: 999,
-    alignSelf: 'center',
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignSelf: "center",
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 2,
     borderColor: colors.black,
   },
@@ -470,16 +615,16 @@ const styles = StyleSheet.create({
     fontSize: 19,
     color: colors.black,
     letterSpacing: 0.8,
-    textAlign: 'center',
-    alignSelf: 'center',
+    textAlign: "center",
+    alignSelf: "center",
   },
   secondaryPill: {
     height: 52,
     backgroundColor: colors.black,
     borderRadius: 999,
-    alignSelf: 'center',
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignSelf: "center",
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1.5,
     borderColor: colors.cream,
   },
@@ -488,26 +633,26 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.cream,
     letterSpacing: 0.2,
-    textAlign: 'center',
-    alignSelf: 'center',
+    textAlign: "center",
+    alignSelf: "center",
   },
   termsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'center',
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    alignItems: "center",
     marginTop: 8,
     paddingHorizontal: 12,
   },
   termsText: {
     fontFamily: fonts.text400,
     fontSize: 11.5,
-    color: '#8E8E93',
+    color: "#8E8E93",
   },
   termsLink: {
     fontFamily: fonts.text500,
     fontSize: 11.5,
-    color: '#8E8E93',
-    textDecorationLine: 'underline',
+    color: "#8E8E93",
+    textDecorationLine: "underline",
   },
 });

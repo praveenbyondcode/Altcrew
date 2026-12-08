@@ -13,6 +13,7 @@
     "expo-font": "^57.0.4",
     "expo-image-picker": "~57.0.20",
     "expo-location": "~57.0.20",
+    "expo-splash-screen": "~57.0.12",
     "expo-status-bar": "~57.0.1",
     "jsqr": "^1.4.0",
     "razorpay": "^2.9.8",
@@ -34,8 +35,8 @@
   "scripts": {
     "start": "expo start --go --lan -c",
     "start:tunnel": "expo start --go --tunnel",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint"
   },

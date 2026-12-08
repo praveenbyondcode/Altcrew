@@ -1,4 +1,4 @@
-import React from 'react';
+import React from "react";
 import {
   View,
   Text,
@@ -7,19 +7,14 @@ import {
   SafeAreaView,
   StatusBar,
   TouchableOpacity,
-} from 'react-native';
-import {
-  colors,
-  typography,
-  spacing,
-  rotations,
-} from '../../theme/headliner';
+} from "react-native";
+import { colors, typography, spacing, rotations } from "../../theme/headliner";
 import {
   AltCrewLogo,
   Ribbon,
   HalftoneHero,
   Button,
-} from '../../components/headliner';
+} from "../../components/headliner";
 
 export interface HostWelcomeScreenProps {
   onGetStarted: () => void;
@@ -43,7 +38,7 @@ export const HostWelcomeScreen: React.FC<HostWelcomeScreenProps> = ({
         {/* Top bar with AltCrew Logo and HOST MODE Ribbon */}
         <View style={styles.topBar}>
           <AltCrewLogo height={26} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             {onBackToGuest && (
               <TouchableOpacity
                 onPress={onBackToGuest}
@@ -53,17 +48,17 @@ export const HostWelcomeScreen: React.FC<HostWelcomeScreenProps> = ({
                   paddingVertical: 5,
                   borderRadius: 999,
                   borderWidth: 1,
-                  borderColor: '#FFFFFF',
+                  borderColor: "#FFFFFF",
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Guest view"
               >
                 <Text
                   style={{
-                    color: '#FFF2DC',
+                    color: "#FFF2DC",
                     fontSize: 11,
-                    fontWeight: '700',
-                    fontFamily: 'sans-serif-condensed',
+                    fontWeight: "700",
+                    fontFamily: "sans-serif-condensed",
                     letterSpacing: 0.5,
                   }}
                 >
@@ -87,7 +82,8 @@ export const HostWelcomeScreen: React.FC<HostWelcomeScreenProps> = ({
           <Text style={styles.headlineOrange}>EVENTS</Text>
 
           <Text style={styles.subtitle}>
-            Make a group, post events and sell tickets. It takes about 10 minutes.
+            Make a group, post events and sell tickets. It takes about 10
+            minutes.
           </Text>
         </View>
 
@@ -107,8 +103,8 @@ export const HostWelcomeScreen: React.FC<HostWelcomeScreenProps> = ({
             onPress={onAlreadyHaveAccount}
             style={styles.secondaryBtn}
             textStyle={{
-              fontFamily: 'Archivo_500Medium',
-              textTransform: 'none' as const,
+              fontFamily: "Archivo_500Medium",
+              textTransform: "none" as const,
               fontSize: 15,
               letterSpacing: 0.2,
             }}
@@ -134,16 +130,16 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
   },
   topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: spacing.gutter,
     paddingTop: 12,
     paddingBottom: 8,
   },
   heroWrapper: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     marginTop: 4,
   },
   headlineSection: {
@@ -155,7 +151,7 @@ const styles = StyleSheet.create({
     fontSize: typography.posterLg.fontSize,
     lineHeight: typography.posterLg.lineHeight,
     letterSpacing: typography.posterLg.letterSpacing,
-    textTransform: 'uppercase',
+    textTransform: "uppercase",
     color: colors.cream,
   },
   headlineOrange: {
@@ -163,7 +159,7 @@ const styles = StyleSheet.create({
     fontSize: typography.posterLg.fontSize,
     lineHeight: typography.posterLg.lineHeight,
     letterSpacing: typography.posterLg.letterSpacing,
-    textTransform: 'uppercase',
+    textTransform: "uppercase",
     color: colors.orange,
   },
   subtitle: {
@@ -185,7 +181,7 @@ const styles = StyleSheet.create({
   footerNote: {
     ...typography.caption,
     color: colors.dimOnBlack,
-    textAlign: 'center',
+    textAlign: "center",
     marginTop: 4,
   },
 });

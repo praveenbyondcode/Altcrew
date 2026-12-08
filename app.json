@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "alt-crew",
+    "name": "Altcrew",
     "slug": "alt-crew",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -11,10 +11,10 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.altcrew.app",
       "adaptiveIcon": {
-        "backgroundColor": "#08090C",
+        "backgroundColor": "#040607",
         "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
@@ -28,6 +28,15 @@
         "expo-camera",
         {
           "cameraPermission": "Allow Alt Crew to access your camera to scan ticket QR codes and verify attendee admission at events."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#0D0E12"
         }
       ]
     ]
