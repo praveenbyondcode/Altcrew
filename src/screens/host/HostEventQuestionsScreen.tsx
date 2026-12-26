@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,15 +8,14 @@ import {
   ScrollView,
   TouchableOpacity,
   Modal,
+  Pressable,
   TextInput,
   Switch,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  fonts,
-  spacing,
-} from '../../theme/headliner';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG } from '../../features/tickets/BookingConfirmationViews';
 
 export type QuestionType = 'short_answer' | 'pick_one' | 'yes_no' | 'phone_number';
 
@@ -34,153 +33,118 @@ export interface HostEventQuestionsScreenProps {
   onSave?: (questions: HostQuestionItem[]) => void;
 }
 
-const DEFAULT_QUESTIONS: HostQuestionItem[] = [
-  {
-    id: 'q1',
-    title: 'T-shirt size',
-    type: 'pick_one',
-    required: true,
-    options: ['S', 'M', 'L', 'XL'],
-  },
-  {
-    id: 'q2',
-    title: 'Any injury we should know about?',
-    type: 'short_answer',
-    required: false,
-  },
-];
+const TYPE_LABEL_MAP: Record<QuestionType, string> = {
+  short_answer: 'Short answer',
+  pick_one: 'Pick one',
+  yes_no: 'Yes or no',
+  phone_number: 'Phone number',
+};
 
 export const HostEventQuestionsScreen: React.FC<HostEventQuestionsScreenProps> = ({
-  initialQuestions = DEFAULT_QUESTIONS,
+  initialQuestions = [],
   onBack,
   onSave,
 }) => {
-  const [questions, setQuestions] = useState<HostQuestionItem[]>(initialQuestions);
-  const [modalVisible, setModalVisible] = useState(false);
+  const [questions, setQuestions] = useState<HostQuestionItem[]>(initialQuestions || []);
   const [editingQuestion, setEditingQuestion] = useState<HostQuestionItem | null>(null);
+  const [isNew, setIsNew] = useState(false);
   const [formTitle, setFormTitle] = useState('');
   const [formType, setFormType] = useState<QuestionType>('short_answer');
-  const [formRequired, setFormRequired] = useState(true);
-  const [formOptionsStr, setFormOptionsStr] = useState('S, M, L, XL');
+  const [formRequired, setFormRequired] = useState(false);
+  const [formOptionsStr, setFormOptionsStr] = useState('');
 
-  const handleOpenAdd = (type: QuestionType) => {
+  const initialKey = JSON.stringify(initialQuestions || []);
+  const syncedKeyRef = useRef(initialKey);
+
+  useEffect(() => {
+    if (syncedKeyRef.current !== initialKey) {
+      syncedKeyRef.current = initialKey;
+      setQuestions(initialQuestions || []);
+    }
+  }, [initialKey, initialQuestions]);
+
+  const openAddType = (type: QuestionType) => {
     if (questions.length >= 5) {
-      alert('You can add up to 5 questions.');
+      Alert.alert('Limit reached', 'You can add up to 5 questions per event.');
       return;
     }
+    setIsNew(true);
     setFormType(type);
-    setEditingQuestion(null);
-    if (type === 'pick_one') {
-      setFormTitle('T-shirt size');
-      setFormOptionsStr('S, M, L, XL');
-    } else if (type === 'short_answer') {
-      setFormTitle('Any injury we should know about?');
-      setFormOptionsStr('');
-    } else if (type === 'yes_no') {
-      setFormTitle('Do you need gear rental?');
-      setFormOptionsStr('Yes, No');
-    } else if (type === 'phone_number') {
-      setFormTitle('Emergency contact phone');
-      setFormOptionsStr('');
-    }
-    setFormRequired(false);
-    setModalVisible(true);
+    setFormTitle('');
+    setFormRequired(type === 'pick_one');
+    setFormOptionsStr(type === 'pick_one' ? 'Option A, Option B, Option C' : '');
+    setEditingQuestion({
+      id: `q_${Date.now()}`,
+      title: '',
+      type,
+      required: false,
+    });
   };
 
-  const handleOpenEdit = (q: HostQuestionItem) => {
-    setEditingQuestion(q);
-    setFormTitle(q.title);
+  const openEditQuestion = (q: HostQuestionItem) => {
+    setIsNew(false);
     setFormType(q.type);
+    setFormTitle(q.title);
     setFormRequired(Boolean(q.required));
-    setFormOptionsStr(q.options ? q.options.join(', ') : '');
-    setModalVisible(true);
+    setFormOptionsStr((q.options || []).join(', '));
+    setEditingQuestion(q);
   };
 
   const handleSaveModal = () => {
-    const trimmedTitle = formTitle.trim() || 'Question';
+    if (!editingQuestion) return;
+    const cleanTitle = formTitle.trim();
+    if (!cleanTitle) {
+      Alert.alert('Question required', 'Enter the question prompt your guests will see.');
+      return;
+    }
     const parsedOptions =
       formType === 'pick_one'
         ? formOptionsStr
             .split(',')
             .map((s) => s.trim())
             .filter(Boolean)
-        : formType === 'yes_no'
-        ? ['Yes', 'No']
         : undefined;
 
-    if (editingQuestion) {
-      setQuestions((prev) =>
-        prev.map((item) =>
-          item.id === editingQuestion.id
-            ? {
-                ...item,
-                title: trimmedTitle,
-                type: formType,
-                required: formRequired,
-                options: parsedOptions,
-              }
-            : item
-        )
-      );
+    if (formType === 'pick_one' && (!parsedOptions || parsedOptions.length < 2)) {
+      Alert.alert('Options required', 'Add at least 2 comma-separated choices (for example, S, M, L).');
+      return;
+    }
+
+    const updated: HostQuestionItem = {
+      ...editingQuestion,
+      title: cleanTitle,
+      type: formType,
+      required: formRequired,
+      options: parsedOptions && parsedOptions.length > 0 ? parsedOptions : undefined,
+    };
+
+    if (isNew) {
+      setQuestions((prev) => [...prev, updated]);
     } else {
-      const newQ: HostQuestionItem = {
-        id: `q_${Date.now()}`,
-        title: trimmedTitle,
-        type: formType,
-        required: formRequired,
-        options: parsedOptions,
-      };
-      setQuestions((prev) => [...prev, newQ]);
+      setQuestions((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
     }
-    setModalVisible(false);
+    setEditingQuestion(null);
   };
 
-  const handleDeleteQuestion = (id: string) => {
-    setQuestions((prev) => prev.filter((q) => q.id !== id));
-    setModalVisible(false);
-  };
-
-  const handleSaveAll = () => {
-    if (onSave) {
-      onSave(questions);
-    } else {
-      onBack();
-    }
-  };
-
-  const getTypeLabel = (type: QuestionType, required?: boolean) => {
-    let typeName = '';
-    switch (type) {
-      case 'pick_one':
-        typeName = 'PICK ONE';
-        break;
-      case 'short_answer':
-        typeName = 'SHORT ANSWER';
-        break;
-      case 'yes_no':
-        typeName = 'YES OR NO';
-        break;
-      case 'phone_number':
-        typeName = 'PHONE NUMBER';
-        break;
-    }
-    return required ? `${typeName} · MUST ANSWER` : typeName;
+  const handleDelete = () => {
+    if (!editingQuestion) return;
+    setQuestions((prev) => prev.filter((it) => it.id !== editingQuestion.id));
+    setEditingQuestion(null);
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="dark-content" />
       <View style={styles.container}>
-        {/* Top Header with Circular Cream Back Button */}
-        <View style={styles.headerRow}>
+        <View style={styles.topHeader}>
           <TouchableOpacity
             onPress={onBack}
-            activeOpacity={0.8}
+            activeOpacity={0.82}
+            style={styles.backCircleBtn}
             accessibilityRole="button"
-            accessibilityLabel="Go back"
-            style={styles.backBtnCircle}
+            accessibilityLabel="Back"
           >
-            <Ionicons name="chevron-back" size={24} color={colors.black} />
+            <Ionicons name="chevron-back" size={20} color="#111214" />
           </TouchableOpacity>
         </View>
 
@@ -189,217 +153,151 @@ export const HostEventQuestionsScreen: React.FC<HostEventQuestionsScreenProps> =
           bounces={false}
           showsVerticalScrollIndicator={false}
         >
-          {/* Main Title & Subtitle */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleRow}>
-              <Text style={styles.titleCream}>ASK YOUR </Text>
-              <Text style={styles.titleOrange}>GUESTS</Text>
-            </Text>
-            <Text style={styles.subtitle}>
-              They answer when they book. Keep it to what you really need.
-            </Text>
-          </View>
+          <Text style={styles.heading}>Ask your guests</Text>
+          <Text style={styles.subtitle}>
+            They answer when they book. Keep it to what you really need.
+          </Text>
 
-          {/* Configured Questions List */}
-          <View style={styles.questionsList}>
-            {questions.map((item) => {
-              if (item.type === 'pick_one' && item.options && item.options.length > 0) {
-                return (
-                  <TouchableOpacity
-                    key={item.id}
-                    activeOpacity={0.9}
-                    onPress={() => handleOpenEdit(item)}
-                    style={styles.pickOneCard}
-                  >
-                    <View style={styles.pickOneHeader}>
-                      <Text style={styles.questionTitle}>{item.title}</Text>
-                      <View style={styles.headerRightRow}>
-                        <Text style={styles.badgeText}>
-                          {getTypeLabel(item.type, item.required)}
-                        </Text>
-                        <TouchableOpacity
-                          onPress={() => handleDeleteQuestion(item.id)}
-                          style={styles.deleteTouch}
-                          accessibilityLabel={`Delete ${item.title}`}
-                        >
-                          <Ionicons name="close" size={17} color="#08090C" />
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-
-                    {/* Options Pills */}
-                    <View style={styles.optionsRow}>
-                      {item.options.map((opt, idx) => (
-                        <View key={`${item.id}_opt_${idx}`} style={styles.optionPill}>
-                          <Text style={styles.optionPillText}>{opt}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  </TouchableOpacity>
-                );
-              }
-
-              // Standard / Short Answer / Yes-No / Phone card
-              return (
-                <TouchableOpacity
-                  key={item.id}
-                  activeOpacity={0.9}
-                  onPress={() => handleOpenEdit(item)}
-                  style={styles.singleLineCard}
-                >
-                  <View style={styles.singleLineContent}>
-                    <Text style={styles.questionTitleInline}>
-                      {item.title}{' '}
-                      <Text style={styles.badgeTextInline}>
-                        {getTypeLabel(item.type, item.required)}
-                      </Text>
-                    </Text>
-                  </View>
-                  <TouchableOpacity
-                    onPress={() => handleDeleteQuestion(item.id)}
-                    style={styles.deleteTouch}
-                    accessibilityLabel={`Delete ${item.title}`}
-                  >
-                    <Ionicons name="close" size={17} color="#08090C" />
-                  </TouchableOpacity>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          {/* ADD A QUESTION Section */}
-          <View style={styles.addSection}>
-            <Text style={styles.addSectionTitle}>ADD A QUESTION</Text>
-
-            <View style={styles.addChipsRow}>
-              <TouchableOpacity
-                style={styles.addChipBtn}
-                activeOpacity={0.8}
-                onPress={() => handleOpenAdd('short_answer')}
-              >
-                <Text style={styles.addChipText}>SHORT ANSWER</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.addChipBtn}
-                activeOpacity={0.8}
-                onPress={() => handleOpenAdd('pick_one')}
-              >
-                <Text style={styles.addChipText}>PICK ONE</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.addChipBtn}
-                activeOpacity={0.8}
-                onPress={() => handleOpenAdd('yes_no')}
-              >
-                <Text style={styles.addChipText}>YES OR NO</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.addChipBtn}
-                activeOpacity={0.8}
-                onPress={() => handleOpenAdd('phone_number')}
-              >
-                <Text style={styles.addChipText}>PHONE NUMBER</Text>
-              </TouchableOpacity>
+          {/* Questions List */}
+          {questions.length === 0 ? (
+            <View style={styles.questionCard}>
+              <Text style={styles.cardTitle}>No questions yet</Text>
+              <Text style={styles.cardMeta}>Pick a question type below to add one.</Text>
             </View>
-
-            <Text style={styles.finePrint}>
-              Up to 5 questions. More than that and people stop booking. We already ask for name and phone.
-            </Text>
-          </View>
-        </ScrollView>
-
-        {/* Bottom CTA Button */}
-        <View style={styles.bottomSection}>
-          <TouchableOpacity
-            style={styles.saveBtn}
-            onPress={handleSaveAll}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Save questions"
-          >
-            <Text style={styles.saveBtnText}>SAVE QUESTIONS</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Question Edit / Create Modal */}
-        <Modal
-          visible={modalVisible}
-          transparent={true}
-          animationType="fade"
-          onRequestClose={() => setModalVisible(false)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View style={styles.modalContainer}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>
-                  {editingQuestion ? 'EDIT QUESTION' : 'ADD QUESTION'}
-                </Text>
+          ) : (
+            questions.map((q) => (
+            <View key={q.id} style={styles.questionCard}>
+              <View style={styles.cardTopRow}>
+                <View style={styles.cardCopy}>
+                  <Text style={styles.cardTitle}>{q.title}</Text>
+                  <Text style={styles.cardMeta}>
+                    {TYPE_LABEL_MAP[q.type]}. {q.required ? 'Must answer' : 'Optional'}
+                  </Text>
+                </View>
                 <TouchableOpacity
-                  onPress={() => setModalVisible(false)}
-                  style={styles.modalCloseCircle}
+                  onPress={() => openEditQuestion(q)}
+                  activeOpacity={0.8}
+                  style={styles.dotsBtn}
                 >
-                  <Ionicons name="close" size={20} color={colors.cream} />
+                  <Ionicons name="ellipsis-horizontal" size={16} color="#111214" />
                 </TouchableOpacity>
               </View>
 
-              <View style={styles.modalInputGroup}>
-                <Text style={styles.modalLabel}>QUESTION TEXT</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  value={formTitle}
-                  onChangeText={setFormTitle}
-                  placeholder="e.g. Any injuries or dietary notes?"
-                  placeholderTextColor="#999"
-                />
-              </View>
-
-              {formType === 'pick_one' && (
-                <View style={styles.modalInputGroup}>
-                  <Text style={styles.modalLabel}>OPTIONS (COMMA-SEPARATED)</Text>
-                  <TextInput
-                    style={styles.modalInput}
-                    value={formOptionsStr}
-                    onChangeText={setFormOptionsStr}
-                    placeholder="e.g. S, M, L, XL"
-                    placeholderTextColor="#999"
-                  />
+              {q.options && q.options.length > 0 && (
+                <View style={styles.optionsWrap}>
+                  {q.options.map((opt, idx) => (
+                    <View key={`${q.id}-${opt}-${idx}`} style={styles.optionPill}>
+                      <Text style={styles.optionPillText}>{opt}</Text>
+                    </View>
+                  ))}
                 </View>
               )}
-
-              <View style={styles.modalSwitchRow}>
-                <Text style={styles.modalSwitchLabel}>Must answer (Required)</Text>
-                <Switch
-                  value={formRequired}
-                  onValueChange={setFormRequired}
-                  trackColor={{ false: '#444', true: colors.orange }}
-                  thumbColor={colors.cream}
-                />
-              </View>
-
-              <TouchableOpacity
-                style={styles.modalSaveBtn}
-                onPress={handleSaveModal}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.modalSaveBtnText}>SAVE</Text>
-              </TouchableOpacity>
-
-              {editingQuestion && (
-                <TouchableOpacity
-                  style={styles.modalDeleteBtn}
-                  onPress={() => handleDeleteQuestion(editingQuestion.id)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.modalDeleteBtnText}>Remove this question</Text>
-                </TouchableOpacity>
-              )}
             </View>
+          ))
+          )}
+
+          <Text style={styles.sectionLabel}>Add a question</Text>
+
+          <View style={styles.typeChipsWrap}>
+            {(['short_answer', 'pick_one', 'yes_no', 'phone_number'] as QuestionType[]).map(
+              (typeKey) => (
+                <TouchableOpacity
+                  key={typeKey}
+                  onPress={() => openAddType(typeKey)}
+                  activeOpacity={0.84}
+                  style={styles.typeChip}
+                >
+                  <Text style={styles.typeChipText}>{TYPE_LABEL_MAP[typeKey]}</Text>
+                </TouchableOpacity>
+              )
+            )}
           </View>
-        </Modal>
+
+          <Text style={styles.limitCaption}>
+            Up to 5. More than that and people stop booking.
+          </Text>
+        </ScrollView>
+
+        <View style={styles.bottomBar}>
+          <TouchableOpacity
+            onPress={() => {
+              if (onSave) onSave(questions);
+              else onBack();
+            }}
+            activeOpacity={0.88}
+            style={styles.blackPillBtn}
+          >
+            <Text style={styles.blackPillText}>Save questions</Text>
+          </TouchableOpacity>
+        </View>
       </View>
+
+      {/* Edit/Add Modal */}
+      <Modal
+        visible={Boolean(editingQuestion)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEditingQuestion(null)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setEditingQuestion(null)}>
+          <Pressable style={styles.sheetCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.handleBar} />
+            <View style={styles.sheetHeaderRow}>
+              <Text style={styles.sheetTitle}>
+                {isNew ? `Add ${TYPE_LABEL_MAP[formType].toLowerCase()}` : 'Edit question'}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setEditingQuestion(null)}
+                style={styles.closeCircleBtn}
+              >
+                <Ionicons name="close" size={18} color="#111214" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.modalLabel}>Question prompt</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={formTitle}
+              onChangeText={setFormTitle}
+              placeholder="e.g. T-shirt size"
+              placeholderTextColor="#9A9994"
+            />
+
+            {formType === 'pick_one' && (
+              <>
+                <Text style={styles.modalLabel}>Options (comma separated)</Text>
+                <TextInput
+                  style={styles.modalInput}
+                  value={formOptionsStr}
+                  onChangeText={setFormOptionsStr}
+                  placeholder="S, M, L, XL"
+                  placeholderTextColor="#9A9994"
+                />
+              </>
+            )}
+
+            <View style={styles.requiredSwitchRow}>
+              <Text style={styles.requiredLabel}>Must answer</Text>
+              <Switch
+                value={formRequired}
+                onValueChange={setFormRequired}
+                trackColor={{ false: '#D6D4CC', true: '#0F1012' }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+
+            <TouchableOpacity onPress={handleSaveModal} activeOpacity={0.88} style={styles.modalSaveBtn}>
+              <Text style={styles.blackPillText}>Save</Text>
+            </TouchableOpacity>
+
+            {!isNew && (
+              <TouchableOpacity onPress={handleDelete} style={styles.deleteBtn}>
+                <Text style={styles.deleteText}>Delete question</Text>
+              </TouchableOpacity>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -407,329 +305,229 @@ export const HostEventQuestionsScreen: React.FC<HostEventQuestionsScreenProps> =
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: STONE_BG,
   },
-  headerRow: {
-    paddingHorizontal: 20,
+  topHeader: {
+    paddingHorizontal: 18,
     paddingTop: 12,
-    paddingBottom: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
+    paddingBottom: 6,
   },
-  backBtnCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.cream,
+  backCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 3,
   },
   scrollContent: {
     paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 24,
+  },
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: '#111214',
+  },
+  subtitle: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#6D6C67',
+    marginTop: 6,
+    marginBottom: 18,
+  },
+  questionCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 10,
+  },
+  cardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  cardCopy: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  cardTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
+    color: '#111214',
+  },
+  cardMeta: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#7A7974',
+    marginTop: 2,
+  },
+  dotsBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: '#ECEBE6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  optionsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+  },
+  optionPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#E5E3DB',
+    backgroundColor: '#FFFFFF',
+  },
+  optionPillText: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 12.5,
+    color: '#111214',
+  },
+  sectionLabel: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13.5,
+    color: '#111214',
+    marginTop: 14,
+    marginBottom: 10,
+  },
+  typeChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  typeChip: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+  },
+  typeChipText: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 13,
+    color: '#111214',
+  },
+  limitCaption: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#7A7974',
+    marginTop: 12,
+  },
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 22,
+  },
+  blackPillBtn: {
+    height: 56,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  blackPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15.5,
+    color: '#FFFFFF',
+  },
+
+  /* Modal */
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.48)',
+    justifyContent: 'flex-end',
+  },
+  sheetCard: {
+    backgroundColor: STONE_BG,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 18,
     paddingTop: 12,
     paddingBottom: 28,
   },
-  headlineContainer: {
-    marginBottom: 24,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    flexWrap: 'wrap',
-  },
-  titleCream: {
-    fontFamily: fonts.display,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
-  titleOrange: {
-    fontFamily: fonts.display,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.orange,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
-  subtitle: {
-    fontFamily: fonts.text400,
-    fontSize: 15,
-    lineHeight: 21,
-    color: '#D4C9B7',
-    marginTop: 8,
-  },
-  questionsList: {
-    gap: 12,
-    marginBottom: 28,
-  },
-  pickOneCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 20,
-    paddingVertical: 18,
-    paddingHorizontal: 20,
-    borderWidth: 2,
-    borderColor: '#08090C',
-  },
-  pickOneHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
+  handleBar: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#C4C2BA',
+    alignSelf: 'center',
     marginBottom: 14,
   },
-  questionTitle: {
-    fontFamily: fonts.text700,
-    fontSize: 16.5,
-    fontWeight: '700',
-    color: colors.black,
-    flex: 1,
-    paddingRight: 10,
-  },
-  headerRightRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  badgeText: {
-    fontFamily: fonts.display,
-    fontSize: 12,
-    letterSpacing: 0.4,
-    color: '#746D5F',
-    textTransform: 'uppercase',
-  },
-  deleteTouch: {
-    marginLeft: 8,
-    padding: 2,
-  },
-  optionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  optionPill: {
-    minWidth: 44,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 1.8,
-    borderColor: '#08090C',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-    backgroundColor: 'transparent',
-  },
-  optionPillText: {
-    fontFamily: fonts.text700,
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.black,
-  },
-  singleLineCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 20,
-    paddingVertical: 18,
-    paddingHorizontal: 20,
-    borderWidth: 2,
-    borderColor: '#08090C',
+  sheetHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginBottom: 12,
   },
-  singleLineContent: {
-    flex: 1,
-    paddingRight: 10,
-  },
-  questionTitleInline: {
-    fontFamily: fonts.text700,
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: colors.black,
-    lineHeight: 20,
-  },
-  badgeTextInline: {
-    fontFamily: fonts.display,
-    fontSize: 12,
-    letterSpacing: 0.4,
-    color: '#746D5F',
-    textTransform: 'uppercase',
-  },
-  addSection: {
-    marginTop: 8,
-  },
-  addSectionTitle: {
-    fontFamily: fonts.display,
-    fontSize: 14,
-    color: '#B5997A',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-    marginBottom: 14,
-  },
-  addChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 20,
-  },
-  addChipBtn: {
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.cream,
-    paddingHorizontal: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  addChipText: {
-    fontFamily: fonts.display,
-    fontSize: 15,
-    color: '#08090C',
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
-  finePrint: {
-    fontFamily: fonts.text400,
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#8A8A8E',
-    marginTop: 4,
-  },
-  bottomSection: {
-    paddingHorizontal: 20,
-    paddingBottom: 24,
-    paddingTop: 8,
-  },
-  saveBtn: {
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: colors.cream,
-    borderWidth: 2.5,
-    borderColor: '#08090C',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  saveBtnText: {
-    fontFamily: fonts.display,
+  sheetTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
     fontSize: 22,
-    color: '#08090C',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
+    color: '#111214',
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.85)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  modalContainer: {
-    backgroundColor: colors.cream,
-    borderRadius: 20,
-    borderWidth: 3,
-    borderColor: '#08090C',
-    padding: 20,
-    maxWidth: 440,
-    width: '100%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  modalTitle: {
-    fontFamily: fonts.display,
-    fontSize: 20,
-    color: colors.black,
-    letterSpacing: 0.4,
-  },
-  modalCloseCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#08090C',
+  closeCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  modalInputGroup: {
-    marginBottom: 14,
   },
   modalLabel: {
-    fontFamily: fonts.text700,
-    fontSize: 12,
-    color: colors.black,
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 12.5,
+    color: '#6D6C67',
+    marginTop: 10,
     marginBottom: 6,
-    fontWeight: '700',
-    letterSpacing: 0.4,
   },
   modalInput: {
     backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#08090C',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 15,
-    color: colors.black,
-    fontFamily: fonts.text400,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 48,
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 14.5,
+    color: '#111214',
   },
-  modalSwitchRow: {
+  requiredSwitchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginVertical: 12,
+    marginTop: 16,
   },
-  modalSwitchLabel: {
-    fontFamily: fonts.text700,
+  requiredLabel: {
+    fontFamily: ONBOARDING_FONTS.bold,
     fontSize: 14,
-    color: colors.black,
-    fontWeight: '700',
+    color: '#111214',
   },
   modalSaveBtn: {
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.orange,
-    borderWidth: 2,
-    borderColor: '#08090C',
+    height: 52,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 8,
+    marginTop: 18,
   },
-  modalSaveBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    color: colors.black,
-    letterSpacing: 0.6,
+  deleteBtn: {
+    alignSelf: 'center',
+    paddingVertical: 12,
   },
-  modalDeleteBtn: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 14,
-    paddingVertical: 6,
-  },
-  modalDeleteBtnText: {
-    fontFamily: fonts.text600,
-    fontSize: 14,
-    color: '#D32F2F',
+  deleteText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 13.5,
+    color: '#B9382C',
     textDecorationLine: 'underline',
   },
 });

@@ -1,22 +1,8 @@
 import React from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  SafeAreaView,
-  StatusBar,
-} from 'react-native';
-import {
-  colors,
-  typography,
-  spacing,
-} from '../../theme/headliner';
-import {
-  CyclistsHero,
-  Button,
-  IconButton,
-} from '../../components/headliner';
+import { View, Text, StyleSheet, SafeAreaView, StatusBar } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { HOST_COLORS, HOST_FONTS } from './hostDesign';
+import { HostFadeScreen, HostTopHeader, HostPillButton } from './HostUI';
 
 export interface HostCrewIntroScreenProps {
   onBack: () => void;
@@ -28,104 +14,140 @@ export const HostCrewIntroScreen: React.FC<HostCrewIntroScreenProps> = ({
   onStart,
 }) => {
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        bounces={false}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Top bar with Back Button */}
-        <View style={styles.topBar}>
-          <IconButton
-            icon="back"
-            variant="cream"
-            size={44}
-            iconSize={22}
-            onPress={onBack}
-            accessibilityLabel="Back to previous screen"
-          />
-        </View>
+    <HostFadeScreen style={styles.root}>
+      <StatusBar barStyle="light-content" />
 
-        {/* Cyclists Hero illustration with '2 MIN' Starburst */}
-        <View style={styles.heroWrapper}>
-          <CyclistsHero width={390} height={320} />
-        </View>
+      <SafeAreaView style={styles.flexOne}>
+        <HostTopHeader onBack={onBack} rightText="About 2 min" onRightPress={onStart} />
 
-        {/* Headline Section */}
-        <View style={styles.headlineSection}>
-          <Text style={styles.headlineCream}>NOW, SET UP</Text>
-          <Text style={styles.headlineCream}>
-            YOUR <Text style={styles.headlineOrange}>CREW</Text>
-          </Text>
+        <View style={styles.body}>
+          {/* Instagram Preview Card + Auto-DM Bubble */}
+          <View style={styles.previewWrap}>
+            <View style={styles.igCard}>
+              <View style={styles.igHeader}>
+                <View style={styles.igAvatar}>
+                  <Ionicons name="logo-instagram" size={20} color={HOST_COLORS.black} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.igHandle}>@your.crew</Text>
+                  <Text style={styles.igMeta}>Public profile · Name, bio & photos</Text>
+                </View>
+                <Ionicons name="checkmark-circle" size={20} color={HOST_COLORS.successOnPaper} />
+              </View>
+              <View style={styles.igGrid}>
+                <View style={styles.igTile} />
+                <View style={styles.igTile} />
+                <View style={styles.igTile} />
+              </View>
+            </View>
 
-          <Text style={styles.subtitle}>
-            4 quick steps. If your crew has an Instagram page, we fill most of it for you.
-          </Text>
-        </View>
+            <View style={styles.dmBubble}>
+              <Ionicons name="chatbubble-ellipses" size={14} color={HOST_COLORS.black} />
+              <Text style={styles.dmText}>
+                We&apos;ll bring over your crew name, bio & recent photos automatically.
+              </Text>
+            </View>
+          </View>
 
-        {/* Action Button */}
-        <View style={styles.actionsSection}>
-          <Button
-            label="START"
-            arrow={true}
-            variant="cream"
-            onPress={onStart}
-            style={styles.startBtn}
-          />
+          <View>
+            <Text style={styles.heading}>Start with your{'\n'}Instagram</Text>
+            <Text style={styles.subtitle}>
+              4 quick steps. We fill most of your crew page in for you — or fill it in manually.
+            </Text>
+
+            <HostPillButton label="Start" variant="paper" onPress={onStart} />
+          </View>
         </View>
-      </ScrollView>
-    </SafeAreaView>
+      </SafeAreaView>
+    </HostFadeScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
+  root: { flex: 1, backgroundColor: HOST_COLORS.black },
+  flexOne: { flex: 1 },
+  body: {
     flex: 1,
-    backgroundColor: colors.black,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    backgroundColor: colors.black,
-    paddingBottom: 24,
     justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingBottom: 26,
   },
-  topBar: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 12,
-    paddingBottom: 8,
+  previewWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: 14,
   },
-  heroWrapper: {
+  igCard: {
+    backgroundColor: HOST_COLORS.paper,
+    borderRadius: 24,
+    padding: 18,
+  },
+  igHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 14,
+  },
+  igAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: HOST_COLORS.paperAlt,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 4,
   },
-  headlineSection: {
-    paddingHorizontal: spacing.gutter,
-    marginTop: 16,
+  igHandle: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 15,
+    color: HOST_COLORS.black,
   },
-  headlineCream: {
-    fontFamily: typography.posterLg.fontFamily,
-    fontSize: 52,
-    lineHeight: 50,
-    letterSpacing: 0.2,
-    textTransform: 'uppercase',
-    color: colors.cream,
+  igMeta: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 12,
+    color: HOST_COLORS.greyOnPaper,
+    marginTop: 2,
   },
-  headlineOrange: {
-    color: colors.orange,
+  igGrid: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  igTile: {
+    flex: 1,
+    aspectRatio: 1,
+    borderRadius: 12,
+    backgroundColor: '#DDDED8',
+  },
+  dmBubble: {
+    alignSelf: 'flex-end',
+    maxWidth: '88%',
+    backgroundColor: HOST_COLORS.paper,
+    borderRadius: 18,
+    borderBottomRightRadius: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  dmText: {
+    flex: 1,
+    fontFamily: HOST_FONTS.medium,
+    fontSize: 12.5,
+    lineHeight: 17.5,
+    color: HOST_COLORS.black,
+  },
+  heading: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 36,
+    lineHeight: 40,
+    color: HOST_COLORS.paper,
   },
   subtitle: {
-    ...typography.body,
-    color: colors.mutedOnBlack,
-    marginTop: 12,
-    maxWidth: 340,
-  },
-  actionsSection: {
-    paddingHorizontal: spacing.gutter,
-    marginTop: 36,
-  },
-  startBtn: {
-    marginBottom: 8,
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: HOST_COLORS.grey,
+    marginTop: 8,
+    marginBottom: 24,
   },
 });

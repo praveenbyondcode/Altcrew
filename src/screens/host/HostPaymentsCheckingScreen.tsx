@@ -10,23 +10,22 @@ import {
   Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { HOST_COLORS, HOST_FONTS, maskAccount } from './hostDesign';
 import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  IconButton,
-  Button,
-} from '../../components/headliner';
+  HostFadeScreen,
+  HostTopHeader,
+  HostPillButton,
+  HostPayoutSlip,
+  HostRunningLine,
+  HostCheckPop,
+} from './HostUI';
 
 export interface HostPaymentsCheckingScreenProps {
   onClose: () => void;
   onGoHome: () => void;
   onGetHelp?: () => void;
   isVerified?: boolean;
+  submittedAtLabel?: string;
   onVerifyNow?: () => void;
   onSimulateMismatch?: () => void;
   bankDetails?: {
@@ -42,369 +41,203 @@ export const HostPaymentsCheckingScreen: React.FC<HostPaymentsCheckingScreenProp
   onGoHome,
   onGetHelp,
   isVerified: initialVerified = false,
+  submittedAtLabel = 'Submitted just now',
   onVerifyNow,
   onSimulateMismatch,
   bankDetails,
 }) => {
   const [verified, setVerified] = useState(initialVerified);
-  const [checkingAnim, setCheckingAnim] = useState(false);
 
-  const handleVerifyNow = () => {
-    setCheckingAnim(true);
-    setTimeout(() => {
-      setCheckingAnim(false);
+  const handleToggleVerify = () => {
+    if (!verified) {
       setVerified(true);
-      if (onVerifyNow) onVerifyNow();
-    }, 450);
+      onVerifyNow?.();
+    }
   };
 
-  const handleHelp = () => {
-    if (onGetHelp) {
+  const handleProblemLink = () => {
+    if (onSimulateMismatch) {
+      onSimulateMismatch();
+    } else if (onGetHelp) {
       onGetHelp();
     } else {
       Alert.alert(
         'Host Support',
-        'Need help with Razorpay verification? Contact our support team at host-support@altcrew.club or WhatsApp +91 98765 43210.',
+        'Need help with Razorpay verification? Contact host-support@altcrew.club.',
         [{ text: 'OK' }]
       );
     }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <View style={styles.container}>
-        {/* Top Header */}
-        <View style={styles.topHeader}>
-          <IconButton
-            icon="close"
-            onPress={onClose}
-            size={44}
-            iconSize={20}
-            variant="cream"
-            accessibilityLabel="Close"
-          />
-        </View>
+    <HostFadeScreen style={styles.root}>
+      <StatusBar barStyle="light-content" />
+      <SafeAreaView style={styles.flexOne}>
+        <HostTopHeader onClose={onClose} />
 
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          bounces={false}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Main Headline */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleCream}>
-              {verified ? 'DETAILS' : "WE'RE CHECKING"}
-            </Text>
-            <Text style={styles.titleOrange}>
-              {verified ? 'VERIFIED' : 'YOUR DETAILS'}
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <View style={styles.heroStatus}>
+            {verified ? (
+              <HostCheckPop size={68} showRipple style={{ marginBottom: 16 }} />
+            ) : (
+              <HostRunningLine width={180} style={{ marginBottom: 22 }} />
+            )}
+            <Text style={styles.heading}>
+              {verified ? 'Ready to sell tickets' : "We're checking your details"}
             </Text>
             <Text style={styles.subtitle}>
               {verified
-                ? 'Razorpay verified your bank account and ID. Ticket earnings will deposit directly to your bank.'
-                : "Razorpay is checking your ID and bank account. We'll send you a notification when it's done."}
+                ? 'Razorpay approved your ID and bank account.'
+                : "Razorpay is checking your ID and bank. We'll notify you as soon as it's done."}
             </Text>
           </View>
 
-          {/* Verification Status Card */}
-          <View style={[styles.statusCard, verified && styles.statusCardVerified]}>
-            {/* 1. Details sent */}
-            <View style={styles.statusRow}>
-              <View style={[styles.statusIconCircle, styles.statusIconCircleDone]}>
-                <Ionicons name="checkmark" size={16} color={colors.black} />
+          <HostPayoutSlip
+            stampLabel={verified ? 'VERIFIED' : 'CHECKING'}
+            stampColor={verified ? HOST_COLORS.successOnPaper : '#854D0E'}
+            style={{ marginTop: 22 }}
+          >
+            <Text style={styles.slipKicker}>PAYOUT ACCOUNT</Text>
+            <Text style={styles.slipTitle}>
+              {bankDetails?.accountHolderName || 'Host Account'}
+            </Text>
+            <Text style={styles.slipMeta}>
+              {maskAccount(bankDetails?.accountNumber, bankDetails?.bankName)}
+            </Text>
+            <Text style={styles.slipMeta}>{submittedAtLabel}</Text>
+          </HostPayoutSlip>
+
+          {/* 3-Step Vertical Timeline */}
+          <View style={styles.timelineCard}>
+            <View style={styles.stepRow}>
+              <View style={styles.dotDone}>
+                <Ionicons name="checkmark" size={13} color={HOST_COLORS.black} />
               </View>
-              <View style={styles.statusContent}>
-                <Text style={styles.statusTitle}>Details sent</Text>
-                <Text style={styles.statusSub}>
-                  {bankDetails?.accountHolderName
-                    ? `${bankDetails.accountHolderName} · ${bankDetails.bankName || 'Bank'}`
-                    : 'Today, 2:14 PM'}
-                </Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.stepTitle}>Details sent</Text>
+                <Text style={styles.stepSub}>{submittedAtLabel}</Text>
               </View>
             </View>
 
-            {/* Connecting Line 1 */}
-            <View style={[styles.connectingLine, verified && styles.connectingLineDone]} />
-
-            {/* 2. Razorpay checking / verified */}
-            <View style={styles.statusRow}>
-              <View
-                style={[
-                  styles.statusIconCircle,
-                  verified ? styles.statusIconCircleDone : styles.statusIconCircleOrange,
-                ]}
-              >
-                {verified ? (
-                  <Ionicons name="checkmark" size={16} color={colors.black} />
-                ) : checkingAnim ? (
-                  <Ionicons name="sync" size={16} color={colors.black} />
-                ) : null}
+            <TouchableOpacity onPress={handleToggleVerify} activeOpacity={0.85} style={styles.stepRow}>
+              <View style={verified ? styles.dotDone : styles.dotActive}>
+                {verified && <Ionicons name="checkmark" size={13} color={HOST_COLORS.black} />}
               </View>
-              <View style={styles.reqContent}>
-                <Text style={styles.statusTitle}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.stepTitle}>
                   {verified ? 'Verified by Razorpay' : 'Razorpay is checking'}
                 </Text>
-                <Text style={styles.statusSub}>
-                  {verified
-                    ? 'Penny drop test successful · Account confirmed'
-                    : "We'll let you know as soon as they reply"}
+                <Text style={styles.stepSub}>
+                  {verified ? 'ID and bank account confirmed' : 'Usually finishes within a day'}
                 </Text>
               </View>
-            </View>
+            </TouchableOpacity>
 
-            {/* Connecting Line 2 */}
-            <View style={[styles.connectingLine, verified && styles.connectingLineDone]} />
-
-            {/* 3. Sell paid tickets */}
-            <View style={styles.statusRow}>
-              <View
-                style={[
-                  styles.statusIconCircle,
-                  verified ? styles.statusIconCircleDone : styles.statusIconCircleDashed,
-                ]}
-              >
-                {verified && <Ionicons name="checkmark" size={16} color={colors.black} />}
+            <View style={styles.stepRow}>
+              <View style={verified ? styles.dotDone : styles.dotPending}>
+                {verified && <Ionicons name="checkmark" size={13} color={HOST_COLORS.black} />}
               </View>
-              <View style={styles.reqContent}>
-                <Text style={styles.statusTitle}>Sell paid tickets</Text>
-                <Text style={styles.statusSub}>
-                  {verified
-                    ? 'Your paid events open for booking immediately'
-                    : 'Your paid events open for booking'}
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.stepTitle, !verified && { color: HOST_COLORS.greyDim }]}>
+                  Sell paid tickets
                 </Text>
+                <Text style={styles.stepSub}>Your paid events open for booking</Text>
               </View>
             </View>
           </View>
-
-          {/* Subtext notice */}
-          <Text style={styles.noticeText}>
-            {verified
-              ? 'Payouts are sent directly to your linked bank account within 24-48 hours of each event.'
-              : 'Meanwhile, free events and drafts work as normal.'}
-          </Text>
         </ScrollView>
 
-        {/* Bottom CTAs */}
-        <View style={styles.bottomSection}>
-          {verified ? (
-            <Button
-              title="CONTINUE TO DASHBOARD →"
-              onPress={onGoHome}
-              variant="cream"
-              style={styles.mb}
-            />
-          ) : (
-            <>
-              <Button
-                title={checkingAnim ? 'CHECKING RAZORPAY...' : 'CHECK STATUS NOW (VERIFY) →'}
-                onPress={handleVerifyNow}
-                variant="cream"
-                style={styles.mb}
-              />
-
-              {onSimulateMismatch && (
-                <TouchableOpacity
-                  onPress={onSimulateMismatch}
-                  style={styles.mismatchBtn}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.mismatchBtnText}>SIMULATE NAME MISMATCH</Text>
-                </TouchableOpacity>
-              )}
-
-              <TouchableOpacity
-                onPress={onGoHome}
-                style={styles.doLaterBtn}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.doLaterText}>Go to Home</Text>
-              </TouchableOpacity>
-            </>
-          )}
-
-          <TouchableOpacity
-            onPress={handleHelp}
-            style={styles.helpTouch}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.helpLinkText}>Something wrong? Get help</Text>
+        <View style={styles.bottomBar}>
+          <HostPillButton label="Back to Home" variant="paper" onPress={onGoHome} />
+          <TouchableOpacity onPress={handleProblemLink} activeOpacity={0.75} style={styles.problemBtn}>
+            <Text style={styles.problemLinkText}>Razorpay found a problem? See the fix</Text>
           </TouchableOpacity>
         </View>
-      </View>
-    </SafeAreaView>
+      </SafeAreaView>
+    </HostFadeScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  topHeader: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 12,
-    paddingBottom: 8,
-  },
-  scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
-    paddingBottom: 24,
-  },
-  headlineContainer: {
-    marginBottom: 24,
-  },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.orange,
-    letterSpacing: 0.5,
+  root: { flex: 1, backgroundColor: HOST_COLORS.black },
+  flexOne: { flex: 1 },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24 },
+  heroStatus: { alignItems: 'center', marginTop: 10 },
+  heading: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 30,
+    lineHeight: 34,
+    color: HOST_COLORS.paper,
+    textAlign: 'center',
   },
   subtitle: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.cream,
-    opacity: 0.85,
-    marginTop: 12,
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: HOST_COLORS.grey,
+    textAlign: 'center',
+    marginTop: 8,
+    paddingHorizontal: 10,
   },
-  statusCard: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
-    paddingHorizontal: 18,
-    paddingVertical: 18,
-    marginBottom: 20,
+  slipKicker: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 10,
+    letterSpacing: 1.2,
+    color: HOST_COLORS.greyOnPaper,
   },
-  statusCardVerified: {
-    borderColor: '#2DB56A',
-    borderWidth: 2,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  statusIconCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-  },
-  statusIconCircleDone: {
-    backgroundColor: '#2DB56A',
-  },
-  statusIconCircleOrange: {
-    backgroundColor: colors.orange,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
-  },
-  statusIconCircleDashed: {
-    borderWidth: 1.5,
-    borderColor: colors.black,
-    borderStyle: 'dashed',
-    backgroundColor: 'transparent',
-  },
-  statusContent: {
-    flex: 1,
-  },
-  reqContent: {
-    flex: 1,
-  },
-  statusTitle: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 16,
-    color: colors.black,
-  },
-  statusSub: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 12,
-    color: '#666666',
-    marginTop: 2,
-  },
-  connectingLine: {
-    width: 2,
-    height: 16,
-    backgroundColor: 'rgba(0,0,0,0.12)',
-    marginLeft: 15,
-    marginVertical: 4,
-  },
-  connectingLineDone: {
-    backgroundColor: '#2DB56A',
-  },
-  noticeText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 13,
-    color: colors.cream,
-    opacity: 0.8,
+  slipTitle: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 24,
+    color: HOST_COLORS.black,
     marginTop: 4,
   },
-  bottomSection: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 24,
-    paddingTop: 8,
-    alignItems: 'center',
-  },
-  mb: {
-    marginBottom: 10,
-    width: '100%',
-  },
-  mismatchBtn: {
-    height: 44,
-    width: '100%',
-    borderRadius: radius.pill,
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: '#E0362C',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  mismatchBtnText: {
-    fontFamily: typography.chip.fontFamily,
+  slipMeta: {
+    fontFamily: HOST_FONTS.medium,
     fontSize: 13,
-    color: '#E0362C',
-    letterSpacing: 0.5,
+    color: HOST_COLORS.greyOnPaper,
+    marginTop: 3,
   },
-  doLaterBtn: {
-    height: 46,
-    width: '100%',
-    borderRadius: radius.pill,
-    backgroundColor: colors.black,
-    borderWidth: 1.5,
-    borderColor: colors.cream,
+  timelineCard: {
+    marginTop: 18,
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: HOST_COLORS.cardBorder,
+    borderRadius: 20,
+    padding: 18,
+    gap: 16,
+  },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  dotDone: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: HOST_COLORS.paper,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
   },
-  doLaterText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 15,
-    color: colors.cream,
-    letterSpacing: 0.5,
+  dotActive: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: HOST_COLORS.paper,
+    backgroundColor: 'transparent',
   },
-  helpTouch: {
-    paddingVertical: 6,
+  dotPending: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: HOST_COLORS.greyDim,
   },
-  helpLinkText: {
-    fontFamily: typography.bodyStrong.fontFamily,
-    fontSize: 14,
-    color: '#8A8A8A',
+  stepTitle: { fontFamily: HOST_FONTS.bold, fontSize: 14.5, color: HOST_COLORS.paper },
+  stepSub: { fontFamily: HOST_FONTS.regular, fontSize: 12, color: HOST_COLORS.grey, marginTop: 1 },
+  bottomBar: { paddingHorizontal: 20, paddingBottom: 22 },
+  problemBtn: { alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 14, marginTop: 4 },
+  problemLinkText: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 13.5,
+    color: HOST_COLORS.grey,
     textDecorationLine: 'underline',
   },
 });
-
-export default HostPaymentsCheckingScreen;

@@ -9,16 +9,8 @@ import {
   TextInput,
   TouchableOpacity,
 } from 'react-native';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  StepHeader,
-} from '../../components/headliner';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG, StoneProgressHeader } from '../../features/tickets/BookingConfirmationViews';
 
 export interface HostMembershipNameScreenProps {
   initialName?: string;
@@ -26,33 +18,22 @@ export interface HostMembershipNameScreenProps {
   onNext: (membershipName: string) => void;
 }
 
+const IDEAS = ['Regulars', 'Inner circle', 'Early birds', 'Day ones'];
+
 export const HostMembershipNameScreen: React.FC<HostMembershipNameScreenProps> = ({
   initialName = '',
   onClose,
   onNext,
 }) => {
-  const [membershipName, setMembershipName] = useState(initialName);
-
-  const ideas = [
-    'REGULARS',
-    'INNER CIRCLE',
-    'EARLY BIRDS',
-    'DAY ONES',
-  ];
+  const [membershipName, setMembershipName] = useState(initialName || '');
 
   const isValid = membershipName.trim().length > 0;
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="dark-content" />
       <View style={styles.container}>
-        {/* Step 1/3 Header with close icon */}
-        <StepHeader
-          currentStep={1}
-          totalSteps={3}
-          onBack={onClose}
-          icon="close"
-        />
+        <StoneProgressHeader step={1} totalSteps={3} onBack={onClose} />
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -60,59 +41,50 @@ export const HostMembershipNameScreen: React.FC<HostMembershipNameScreenProps> =
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Main Title */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleCream}>NAME YOUR</Text>
-            <Text style={styles.titleOrange}>MEMBERSHIP</Text>
-            <Text style={styles.subtitle}>
-              Members see this name on their ticket. Keep it short.
-            </Text>
-          </View>
+          <Text style={styles.heading}>Name your membership</Text>
+          <Text style={styles.subtitle}>
+            Members see it on their ticket. Keep it short.
+          </Text>
 
-          {/* Membership Name Input Section */}
-          <View style={styles.fieldSection}>
-            <Text style={styles.fieldLabel}>MEMBERSHIP NAME</Text>
+          <Text style={styles.fieldLabel}>Membership name</Text>
+          <View style={styles.inputCard}>
             <TextInput
-              style={styles.nameInput}
+              style={styles.textInput}
               value={membershipName}
               onChangeText={setMembershipName}
-              placeholder="e.g. REGULARS"
-              placeholderTextColor="rgba(255, 246, 227, 0.3)"
-              multiline
-              autoCapitalize="characters"
+              placeholder="Enter membership name"
+              placeholderTextColor="#9A9994"
               returnKeyType="done"
             />
-            <View style={styles.inputUnderline} />
+          </View>
 
-            {/* Ideas Section */}
-            <Text style={[styles.fieldLabel, { marginTop: 12 }]}>IDEAS</Text>
-            <View style={styles.ideasRow}>
-              {ideas.map((idea) => (
-                <TouchableOpacity
-                  key={idea}
-                  onPress={() => setMembershipName(idea)}
-                  style={styles.ideaChip}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Idea: ${idea}`}
-                >
-                  <Text style={styles.ideaText}>{idea}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+          <Text style={styles.ideasLabel}>Ideas</Text>
+          <View style={styles.ideasWrap}>
+            {IDEAS.map((idea) => (
+              <TouchableOpacity
+                key={idea}
+                onPress={() => setMembershipName(idea)}
+                activeOpacity={0.82}
+                style={styles.ideaPill}
+              >
+                <Text style={styles.ideaPillText}>{idea}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
         </ScrollView>
 
-        {/* Bottom CTA Button */}
-        <View style={styles.bottomSection}>
+        <View style={styles.bottomBar}>
           <TouchableOpacity
-            onPress={() => onNext(membershipName)}
-            style={styles.nextBtn}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Next step"
+            onPress={() => {
+              if (isValid) onNext(membershipName.trim());
+            }}
+            disabled={!isValid}
+            activeOpacity={0.88}
+            style={[styles.blackPillBtn, !isValid && styles.blackPillBtnDisabled]}
           >
-            <Text style={styles.nextBtnText}>NEXT →</Text>
+            <Text style={[styles.blackPillText, !isValid && styles.blackPillTextDisabled]}>
+              Next
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -123,110 +95,93 @@ export const HostMembershipNameScreen: React.FC<HostMembershipNameScreenProps> =
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: STONE_BG,
   },
   scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
+    paddingHorizontal: 20,
+    paddingTop: 14,
     paddingBottom: 24,
   },
-  headlineContainer: {
-    marginBottom: 28,
-  },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.orange,
-    letterSpacing: 0.5,
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: '#111214',
   },
   subtitle: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    color: colors.cream,
-    opacity: 0.85,
-    marginTop: 8,
-    lineHeight: 21,
-  },
-  fieldSection: {
-    marginBottom: 32,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    color: '#6D6C67',
+    marginTop: 6,
+    marginBottom: 18,
   },
   fieldLabel: {
-    fontFamily: typography.meta.fontFamily,
-    fontSize: 12,
-    letterSpacing: 1.2,
-    color: '#6B8B9B',
-    textTransform: 'uppercase',
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 12.5,
+    color: '#6D6C67',
+    marginBottom: 8,
+  },
+  inputCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    height: 54,
+    justifyContent: 'center',
+  },
+  textInput: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 15,
+    color: '#111214',
+    padding: 0,
+  },
+  ideasLabel: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13.5,
+    color: '#111214',
+    marginTop: 22,
     marginBottom: 10,
-    fontWeight: '700',
   },
-  nameInput: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.5,
-    paddingVertical: 6,
-    paddingHorizontal: 0,
-    outlineStyle: 'none' as any,
-  },
-  inputUnderline: {
-    height: 1.5,
-    backgroundColor: colors.cream,
-    opacity: 0.7,
-    marginTop: 4,
-    marginBottom: 16,
-  },
-  ideasRow: {
+  ideasWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: 8,
   },
-  ideaChip: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.pill,
-    paddingHorizontal: 20,
+  ideaPill: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    paddingHorizontal: 16,
     paddingVertical: 10,
+  },
+  ideaPillText: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 13.5,
+    color: '#111214',
+  },
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 22,
+  },
+  blackPillBtn: {
+    height: 56,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ideaText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 15,
-    color: colors.black,
-    letterSpacing: 0.6,
+  blackPillBtnDisabled: {
+    backgroundColor: '#DCDAD2',
   },
-  bottomSection: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 24,
-    paddingTop: 8,
+  blackPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15.5,
+    color: '#FFFFFF',
   },
-  nextBtn: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.pill,
-    paddingVertical: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  nextBtnText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 18,
-    letterSpacing: 0.8,
-    color: colors.black,
-    textTransform: 'uppercase',
+  blackPillTextDisabled: {
+    color: '#8E8D87',
   },
 });

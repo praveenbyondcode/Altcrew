@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   View,
   Text,
@@ -7,31 +7,40 @@ import {
   StatusBar,
   ScrollView,
   TouchableOpacity,
+  Image,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  StepHeader,
-  Button,
-} from '../../components/headliner';
+import { HOST_COLORS, HOST_FONTS } from './hostDesign';
+import { HostFadeScreen, HostPillButton } from './HostUI';
+import { EventBuilderHeader } from './EventBuilderHeader';
+
+const Poster2 = require('../../../assets/discover_poster_2.jpg');
 
 export interface HostEventDetailsScreenProps {
+  eventName?: string;
   onBack: () => void;
+  onExitBuilder?: () => void;
+  onDeleteDraft?: () => void;
   onNext: () => void;
   onDirectPublish?: () => void;
   hasWaiver?: boolean;
   hasPaceGroups?: boolean;
+  paceGroupCount?: number;
+  paceSubtitle?: string;
   hasSchedule?: boolean;
+  scheduleCount?: number;
+  scheduleSubtitle?: string;
   hasRefunds?: boolean;
+  refundSummary?: string;
   hasQuestions?: boolean;
+  questionsCount?: number;
+  questionsSubtitle?: string;
   hasCoHost?: boolean;
+  coHostSummary?: string;
   hasSponsors?: boolean;
+  sponsorsCount?: number;
+  sponsorsSubtitle?: string;
   onOpenWaiver?: () => void;
   onOpenPaceGroups?: () => void;
   onOpenSchedule?: () => void;
@@ -43,23 +52,36 @@ export interface HostEventDetailsScreenProps {
 
 interface DetailRowItem {
   id: string;
-  iconName: keyof typeof Ionicons.glyphMap;
+  icon: keyof typeof Ionicons.glyphMap;
   title: string;
   subtitle: string;
-  actionText: string;
+  saved: boolean;
+  onPress?: () => void;
 }
 
 export const HostEventDetailsScreen: React.FC<HostEventDetailsScreenProps> = ({
+  eventName,
   onBack,
+  onExitBuilder,
+  onDeleteDraft,
   onNext,
-  onDirectPublish,
-  hasWaiver = true,
+  hasWaiver = false,
   hasPaceGroups = false,
+  paceGroupCount,
+  paceSubtitle,
   hasSchedule = false,
+  scheduleCount,
+  scheduleSubtitle,
   hasRefunds = false,
+  refundSummary,
   hasQuestions = false,
+  questionsCount,
+  questionsSubtitle,
   hasCoHost = false,
+  coHostSummary,
   hasSponsors = false,
+  sponsorsCount,
+  sponsorsSubtitle,
   onOpenWaiver,
   onOpenPaceGroups,
   onOpenSchedule,
@@ -68,324 +90,211 @@ export const HostEventDetailsScreen: React.FC<HostEventDetailsScreenProps> = ({
   onOpenCoHost,
   onOpenSponsors,
 }) => {
-  const [activeItems, setActiveItems] = useState<Record<string, boolean>>({
-    waiver: true,
-  });
+  const effectivePaceCount = paceGroupCount ?? (hasPaceGroups ? 1 : 0);
+  const effectiveScheduleCount = scheduleCount ?? (hasSchedule ? 1 : 0);
+  const effectiveQuestionsCount = questionsCount ?? (hasQuestions ? 1 : 0);
+  const effectiveSponsorsCount = sponsorsCount ?? (hasSponsors ? 1 : 0);
 
-  const isItemAdded = (id: string): boolean => {
-    if (id === 'pace_groups') return hasPaceGroups || !!activeItems.pace_groups;
-    if (id === 'schedule') return hasSchedule || !!activeItems.schedule;
-    if (id === 'refunds') return hasRefunds || !!activeItems.refunds;
-    if (id === 'questions') return hasQuestions || !!activeItems.questions;
-    if (id === 'co_host') return hasCoHost || !!activeItems.co_host;
-    if (id === 'sponsors') return hasSponsors || !!activeItems.sponsors;
-    return !!activeItems[id];
-  };
-
-  const detailRows: DetailRowItem[] = [
+  const askAndTellRows: DetailRowItem[] = [
     {
-      id: 'pace_groups',
-      iconName: 'flash',
-      title: 'Pace groups',
-      subtitle: 'People pick easy, medium or fast pace',
-      actionText: 'Add',
+      id: 'questions',
+      icon: 'help-circle-outline',
+      title: 'Questions for guests',
+      subtitle: questionsSubtitle || 'Ask while booking',
+      saved: effectiveQuestionsCount > 0,
+      onPress: onOpenQuestions,
     },
     {
       id: 'schedule',
-      iconName: 'calendar',
-      title: 'Schedule',
-      subtitle: 'Like: meet 4:50, start 5:10',
-      actionText: 'Add',
+      icon: 'time-outline',
+      title: 'Plan for the day',
+      subtitle: scheduleSubtitle || 'Schedule and timeline',
+      saved: effectiveScheduleCount > 0,
+      onPress: onOpenSchedule,
     },
     {
-      id: 'refunds',
-      iconName: 'ticket',
-      title: 'Refunds',
-      subtitle: 'Full refund up to 1 day before',
-      actionText: 'Set',
-    },
-    {
-      id: 'questions',
-      iconName: 'list',
-      title: 'Questions',
-      subtitle: 'Like T-shirt size or emergency contact',
-      actionText: 'Add',
-    },
-    {
-      id: 'co_host',
-      iconName: 'person',
-      title: 'Co-host',
-      subtitle: 'Helps you run it and check people in',
-      actionText: 'Add',
-    },
-    {
-      id: 'sponsors',
-      iconName: 'camera',
-      title: 'Sponsors',
-      subtitle: 'Show sponsor logos on the event',
-      actionText: 'Add',
+      id: 'pace',
+      icon: 'layers-outline',
+      title: 'Levels and pace groups',
+      subtitle: paceSubtitle || 'Group people by experience',
+      saved: effectivePaceCount > 0,
+      onPress: onOpenPaceGroups,
     },
   ];
 
-  const handleToggleRow = (id: string) => {
-    setActiveItems((prev) => ({
-      ...prev,
-      [id]: !prev[id],
-    }));
-  };
+  const rulesTeamRows: DetailRowItem[] = [
+    {
+      id: 'waiver',
+      icon: 'document-text-outline',
+      title: 'Waiver / safety form',
+      subtitle: 'People sign before they join',
+      saved: hasWaiver,
+      onPress: onOpenWaiver,
+    },
+    {
+      id: 'refunds',
+      icon: 'card-outline',
+      title: 'Refund policy',
+      subtitle: refundSummary || 'Full refund till the day before',
+      saved: hasRefunds,
+      onPress: onOpenRefunds,
+    },
+    {
+      id: 'cohost',
+      icon: 'person-outline',
+      title: 'Co-hosts',
+      subtitle: coHostSummary || 'Help on the day',
+      saved: hasCoHost,
+      onPress: onOpenCoHost,
+    },
+    {
+      id: 'sponsors',
+      icon: 'star-outline',
+      title: 'Sponsors',
+      subtitle: sponsorsSubtitle || 'Logos on the event page',
+      saved: effectiveSponsorsCount > 0,
+      onPress: onOpenSponsors,
+    },
+  ];
+
+  const renderGroup = (rows: DetailRowItem[]) => (
+    <View style={styles.groupCard}>
+      {rows.map((row, idx) => (
+        <React.Fragment key={row.id}>
+          {idx > 0 && <View style={styles.divider} />}
+          <TouchableOpacity
+            onPress={() => {
+              if (row.onPress) row.onPress();
+              else Alert.alert(row.title, `${row.title} configuration`);
+            }}
+            activeOpacity={0.82}
+            style={styles.detailRow}
+          >
+            <View style={styles.iconCircle}>
+              <Ionicons name={row.icon} size={18} color={HOST_COLORS.paper} />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>{row.title}</Text>
+              <Text style={styles.rowSub} numberOfLines={1}>
+                {row.subtitle}
+              </Text>
+            </View>
+            <View style={styles.rowRight}>
+              {row.saved ? (
+                <View style={styles.savedBadge}>
+                  <Text style={styles.savedBadgeText}>Saved</Text>
+                </View>
+              ) : (
+                <Ionicons name="chevron-forward" size={16} color={HOST_COLORS.greyDim} />
+              )}
+            </View>
+          </TouchableOpacity>
+        </React.Fragment>
+      ))}
+    </View>
+  );
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <View style={styles.container}>
-        {/* Step 8/8 Header */}
-        <StepHeader
-          currentStep={9}
-          totalSteps={9}
+    <HostFadeScreen style={styles.root}>
+      <StatusBar barStyle="light-content" />
+      <SafeAreaView style={styles.flexOne}>
+        <EventBuilderHeader
+          currentStep={6}
+          totalSteps={8}
           onBack={onBack}
-          icon="back"
+          onExitBuilder={onExitBuilder}
+          onDeleteDraft={onDeleteDraft}
+          eventName={eventName}
         />
 
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          bounces={false}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Main Title */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleCream}>ADD MORE</Text>
-            <Text style={styles.titleOrange}>DETAILS</Text>
-            <Text style={styles.subtitle}>
-              All optional. Add only what you need.
-            </Text>
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          {/* Top summary row with mini poster */}
+          <View style={styles.summaryRow}>
+            <Image source={Poster2} style={styles.miniPoster} resizeMode="cover" />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.heading}>Event details</Text>
+              <Text style={styles.subtitle}>Add what helps. You can skip the rest.</Text>
+            </View>
           </View>
 
-          {/* Large Cream Card with List Options */}
-          <View style={styles.optionsListCard}>
-            {/* 1. Permanent / Smart Waiver Row */}
-            <TouchableOpacity
-              onPress={onOpenWaiver}
-              style={[styles.detailRow, styles.waiverRow]}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Waiver: People sign once before they join"
-            >
-              <View style={styles.iconCircle}>
-                <Ionicons name="document-text" size={17} color={colors.cream} />
-              </View>
-              <View style={styles.rowContent}>
-                <Text style={styles.rowTitle}>Waiver</Text>
-                <Text style={styles.waiverNoticeText}>
-                  People sign once before they join
-                </Text>
-              </View>
-              <View style={styles.actionBtnRow}>
-                <Text style={styles.actionBtnText}>Edit</Text>
-                <Ionicons
-                  name="chevron-forward"
-                  size={16}
-                  color={colors.black}
-                />
-              </View>
-            </TouchableOpacity>
+          <Text style={styles.groupLabel}>Ask and tell</Text>
+          {renderGroup(askAndTellRows)}
 
-            {/* Configurable Detail Rows */}
-            {detailRows.map((item) => {
-              const isAdded = isItemAdded(item.id);
-              return (
-                <TouchableOpacity
-                  key={item.id}
-                  onPress={() => {
-                    if (item.id === 'pace_groups' && onOpenPaceGroups) {
-                      onOpenPaceGroups();
-                    } else if (item.id === 'schedule' && onOpenSchedule) {
-                      onOpenSchedule();
-                    } else if (item.id === 'refunds' && onOpenRefunds) {
-                      onOpenRefunds();
-                    } else if (item.id === 'questions' && onOpenQuestions) {
-                      onOpenQuestions();
-                    } else if (item.id === 'co_host' && onOpenCoHost) {
-                      onOpenCoHost();
-                    } else if (item.id === 'sponsors' && onOpenSponsors) {
-                      onOpenSponsors();
-                    } else {
-                      handleToggleRow(item.id);
-                    }
-                  }}
-                  style={styles.detailRow}
-                  activeOpacity={0.7}
-                >
-                  <View style={styles.iconCircle}>
-                    <Ionicons name={item.iconName} size={16} color={colors.cream} />
-                  </View>
-
-                  <View style={styles.rowContent}>
-                    <Text style={styles.rowTitle}>{item.title}</Text>
-                    <Text style={styles.rowSubtitle}>{item.subtitle}</Text>
-                  </View>
-
-                  <View style={styles.actionBtnRow}>
-                    <Text
-                      style={[
-                        styles.actionBtnText,
-                        isAdded && styles.actionBtnActive,
-                      ]}
-                    >
-                      {isAdded ? 'Added' : item.actionText}
-                    </Text>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={16}
-                      color={isAdded ? colors.orange : colors.black}
-                    />
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+          <Text style={[styles.groupLabel, { marginTop: 20 }]}>Rules &amp; team</Text>
+          {renderGroup(rulesTeamRows)}
         </ScrollView>
 
-        {/* Bottom CTA */}
-        <View style={styles.bottomSection}>
-          <Button
-            title="PREVIEW & PUBLISH →"
-            onPress={onNext}
-            variant="cream"
-          />
-          {onDirectPublish && (
-            <TouchableOpacity
-              onPress={onDirectPublish}
-              style={styles.directPublishTouch}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.directPublishText}>⚡ PUBLISH EVENT NOW</Text>
-            </TouchableOpacity>
-          )}
+        <View style={styles.bottomBar}>
+          <HostPillButton label="See your event page" variant="paper" onPress={onNext} />
         </View>
-      </View>
-    </SafeAreaView>
+      </SafeAreaView>
+    </HostFadeScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
-    paddingBottom: 24,
-  },
-  headlineContainer: {
-    marginBottom: 20,
-  },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.orange,
-    letterSpacing: 0.5,
-  },
-  subtitle: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    color: colors.cream,
-    opacity: 0.85,
-    marginTop: 8,
-  },
-  optionsListCard: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    marginBottom: 20,
-  },
-  detailRow: {
+  root: { flex: 1, backgroundColor: HOST_COLORS.black },
+  flexOne: { flex: 1 },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 24 },
+  summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    gap: 14,
+    marginBottom: 24,
   },
-  waiverRow: {
-    paddingVertical: 12,
+  miniPoster: {
+    width: 58,
+    height: 70,
+    borderRadius: 14,
+    backgroundColor: HOST_COLORS.card,
   },
+  heading: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: HOST_COLORS.paper,
+  },
+  subtitle: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: HOST_COLORS.grey,
+    marginTop: 4,
+  },
+  groupLabel: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 13,
+    color: HOST_COLORS.grey,
+    marginBottom: 10,
+  },
+  groupCard: {
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+    borderRadius: 20,
+    paddingHorizontal: 14,
+  },
+  detailRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14 },
   iconCircle: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: colors.black,
+    backgroundColor: '#262629',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 14,
+    marginRight: 12,
   },
-  rowContent: {
-    flex: 1,
+  rowCopy: { flex: 1, paddingRight: 8 },
+  rowTitle: { fontFamily: HOST_FONTS.bold, fontSize: 14.5, color: HOST_COLORS.paper },
+  rowSub: { fontFamily: HOST_FONTS.regular, fontSize: 12, color: HOST_COLORS.grey, marginTop: 2 },
+  rowRight: { alignItems: 'center', justifyContent: 'center' },
+  savedBadge: {
+    backgroundColor: HOST_COLORS.paper,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
-  waiverNoticeText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 13,
-    color: '#333333',
-  },
-  rowTitle: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 16,
-    color: colors.black,
-  },
-  rowSubtitle: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 12,
-    color: '#666666',
-    marginTop: 2,
-  },
-  actionBtnRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  actionBtnText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 14,
-    color: colors.black,
-  },
-  actionBtnActive: {
-    color: colors.orange,
-  },
-  bottomSection: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 24,
-    paddingTop: 8,
-  },
-  directPublishTouch: {
-    marginTop: 12,
-    paddingVertical: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#1E1E1E',
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: colors.orange,
-  },
-  directPublishText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 13,
-    color: colors.orange,
-    letterSpacing: 1.2,
-  },
+  savedBadgeText: { fontFamily: HOST_FONTS.bold, fontSize: 11.5, color: HOST_COLORS.black },
+  divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.10)' },
+  bottomBar: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 22 },
 });
-
-export default HostEventDetailsScreen;

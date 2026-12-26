@@ -5,8 +5,8 @@ import {
   TouchableOpacity,
   Pressable,
   TextInput,
-  NativeSyntheticEvent,
-  TextInputKeyPressEventData,
+  TextInputInstance,
+  TextInputKeyPressEvent,
   Alert,
   Platform,
 } from 'react-native';
@@ -18,6 +18,7 @@ import { ScreenContainer } from '../../components/common/ScreenContainer';
 import { AppText } from '../../components/common/AppText';
 import { useResponsive } from '../../utils/responsive';
 import { SmoothBackButton } from '../../components/common/SmoothBackButton';
+import { formatIndianMobileDisplay, validateIndianMobile } from '../../utils/phoneValidation';
 
 interface Screen02SignInProps {
   initialMode?: 'phone' | 'email';
@@ -42,11 +43,18 @@ export const Screen02SignIn: React.FC<Screen02SignInProps> = ({
   const [isContactFocused, setIsContactFocused] = useState(false);
   const [isNameFocused, setIsNameFocused] = useState(false);
 
-  const phoneInputRef = useRef<TextInput | null>(null);
-  const emailInputRef = useRef<TextInput | null>(null);
-  const nameInputRef = useRef<TextInput | null>(null);
-  const otpInputs = useRef<Array<TextInput | null>>([]);
+  const phoneInputRef = useRef<TextInputInstance | null>(null);
+  const emailInputRef = useRef<TextInputInstance | null>(null);
+  const nameInputRef = useRef<TextInputInstance | null>(null);
+  const otpInputs = useRef<Array<TextInputInstance | null>>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     setMode(initialMode);
@@ -66,23 +74,18 @@ export const Screen02SignIn: React.FC<Screen02SignInProps> = ({
     };
   }, [resendTimer]);
 
-  const cleanPhone = phone.replace(/[^0-9]/g, '');
+  const phoneCheck = validateIndianMobile(phone);
+  const cleanPhone = phoneCheck.digits;
 
   const handlePhoneChange = (val: string) => {
-    const raw = val.replace(/[^0-9]/g, '');
-    if (raw.length <= 10) {
-      if (raw.length > 5) {
-        setPhone(`${raw.slice(0, 5)} ${raw.slice(5)}`);
-      } else {
-        setPhone(raw);
-      }
-    }
+    setPhone(formatIndianMobileDisplay(val));
   };
 
   const handleSendCode = () => {
     if (mode === 'phone') {
-      if (cleanPhone.length < 10) {
-        Alert.alert('Mobile Number Required', 'Please enter a valid 10-digit mobile number.');
+      const check = validateIndianMobile(phone);
+      if (!check.valid) {
+        Alert.alert('Invalid Mobile Number', check.error || 'Please enter a valid 10-digit Indian mobile number (+91).');
         return;
       }
     } else {
@@ -96,21 +99,22 @@ export const Screen02SignIn: React.FC<Screen02SignInProps> = ({
     const contact = mode === 'phone' ? `+91 ${cleanPhone}` : email.trim().toLowerCase();
     setCodeSent(true);
     setResendTimer(30);
-    // Auto-fill demonstration verification code so phone users can sign in immediately
-    setOtp(['1', '2', '3', '4', '5', '6']);
+    setOtp(['', '', '', '', '', '']);
     if (!name.trim()) {
-      setName(mode === 'phone' ? 'Athlete' : (email.split('@')[0] || 'Athlete'));
+      setName(mode === 'phone' ? '' : (email.split('@')[0] || ''));
     }
-    // Request code from backend service (auto-fills devCode)
+    // Request code from backend service (auto-fills devCode only when backend returns it in dev mode)
     authService.requestOtp(contact, mode).then((res) => {
       if (res?.devCode && res.devCode.length === 6) {
         setOtp(res.devCode.split(''));
       }
-    }).catch(() => {
-      setOtp(['1', '2', '3', '4', '5', '6']);
+    }).catch((err: any) => {
+      setCodeSent(false);
+      Alert.alert('OTP Request Failed', err?.message || 'Unable to send verification code. Please try again.');
     });
-    setTimeout(() => {
-      otpInputs.current[5]?.focus();
+    if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+    focusTimerRef.current = setTimeout(() => {
+      otpInputs.current[0]?.focus();
     }, 150);
   };
 
@@ -163,7 +167,7 @@ export const Screen02SignIn: React.FC<Screen02SignInProps> = ({
   };
 
   const handleOtpKeyPress = (
-    e: NativeSyntheticEvent<TextInputKeyPressEventData>,
+    e: TextInputKeyPressEvent,
     index: number
   ) => {
     if (e.nativeEvent.key === 'Backspace' && !otp[index] && index > 0) {
@@ -173,21 +177,32 @@ export const Screen02SignIn: React.FC<Screen02SignInProps> = ({
 
   const handleVerify = async () => {
     const enteredOtp = otp.join('').trim();
-    const activeOtp = enteredOtp.length === 6 ? enteredOtp : '123456';
-    const activePhone = cleanPhone.length >= 10
-      ? cleanPhone
-      : (cleanPhone.length > 0 ? cleanPhone.padEnd(10, '0') : '9515233587');
-    const contact = mode === 'phone' ? `+91 ${activePhone}` : (email.trim() || 'athlete@altcrew.app');
-    const finalName = name.trim() || 'Athlete';
+    if (enteredOtp.length !== 6) {
+      Alert.alert('Verification Code Required', 'Please enter the full 6-digit verification code.');
+      return;
+    }
+    if (mode === 'phone') {
+      const check = validateIndianMobile(phone);
+      if (!check.valid) {
+        Alert.alert('Invalid Mobile Number', check.error || 'Please enter a valid 10-digit Indian mobile number (+91).');
+        return;
+      }
+    } else {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!email.trim() || !emailRegex.test(email.trim())) {
+        Alert.alert('Invalid Email', 'Please enter a valid email address.');
+        return;
+      }
+    }
+    const contact = mode === 'phone' ? (cleanPhone ? `+91 ${cleanPhone}` : '') : email.trim().toLowerCase();
+    const finalName = name.trim();
 
     try {
-      await authService.verifyOtp(contact, mode, activeOtp, finalName);
-    } catch (err) {
-      console.log('[AUTH] Local verify fallback:', err);
+      await authService.verifyOtp(contact, mode, enteredOtp, finalName);
+      onCodeVerified(finalName, contact, mode);
+    } catch (err: any) {
+      Alert.alert('Verification Failed', err?.message || 'Incorrect or expired verification code.');
     }
-
-    // Always navigate smoothly to Screen 03 (Pick Activities)
-    onCodeVerified(finalName, contact, mode);
   };
 
   return (
@@ -256,7 +271,7 @@ export const Screen02SignIn: React.FC<Screen02SignInProps> = ({
               keyboardType="phone-pad"
               placeholder="Enter your mobile number"
               placeholderTextColor="#A8A29E"
-              maxLength={11}
+              maxLength={14}
               style={styles.phoneInput}
             />
           </View>

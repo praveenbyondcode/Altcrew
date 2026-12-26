@@ -1,53 +1,147 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Linking,
-  Platform,
+  Image,
+  StatusBar,
+  Modal,
+  Pressable,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  VectorSneakerGraphic,
-  VectorAthleteAvatar,
-} from '../../components/common/AltCrewGraphics';
+import { AltCrewLogo } from '../../components/common/AltCrewGraphics';
+import { ONBOARDING_COLORS, ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { resolveMediaUrl } from '../../services/apiClient';
+import { useApp } from '../../store/AppContext';
+import { Ticket } from '../../types';
+import { shoeLockerStore, ShoePairItem, promptShoePhotoSource } from '../shoes/shoeLockerState';
 import { Screen76LogoutSheet } from './Screen76LogoutSheet';
+import { ModeSwitchConfirmSheet } from '../../components/common/ModeSwitchConfirmSheet';
 
 export interface Screen70YouTabProps {
   userName?: string;
   userPhone?: string;
+  avatarUrl?: string | null;
+  eventsDoneCount?: number;
+  crewsCount?: number;
+  kmLogged?: number;
+  membershipTitle?: string;
+  membershipSubtitle?: string;
   onEditProfile?: () => void;
   onOpenTickets?: () => void;
   onOpenSaved?: () => void;
   onOpenCrews?: () => void;
   onOpenShoeLocker?: () => void;
+  onOpenFlashAlbum?: (ticket: Ticket, isLocked: boolean) => void;
   onOpenNotifications?: () => void;
+  onOpenWallet?: () => void;
   onOpenLogout?: () => void;
   onOpenDeleteAccount?: () => void;
   onNavigateBoard9Screen?: (screenId: string) => void;
 }
 
 export const Screen70YouTab: React.FC<Screen70YouTabProps> = ({
-  userName = 'RIYA',
-  userPhone = '+91 98765 43210',
+  userName = '',
+  userPhone = '',
+  avatarUrl = null,
+  eventsDoneCount = 0,
+  crewsCount = 0,
+  kmLogged = 0,
+  membershipTitle = 'Memberships',
+  membershipSubtitle = 'Manage crew memberships',
   onEditProfile,
-  onOpenTickets,
   onOpenSaved,
-  onOpenCrews,
   onOpenShoeLocker,
+  onOpenFlashAlbum,
   onOpenNotifications,
+  onOpenWallet,
   onOpenLogout,
-  onOpenDeleteAccount,
   onNavigateBoard9Screen,
 }) => {
+  const insets = useSafeAreaInsets();
+  const { user, savedEventIds, tickets } = useApp();
   const [logoutModalVisible, setLogoutModalVisible] = useState(false);
+  const [albumsModalVisible, setAlbumsModalVisible] = useState(false);
+  const [modeSwitchVisible, setModeSwitchVisible] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
+  const [activeShoe, setActiveShoe] = useState<ShoePairItem | undefined>(() =>
+    shoeLockerStore.getSelectedShoe()
+  );
 
-  const handleWhatsAppHelp = () => {
-    const text = encodeURIComponent('Hi AltCrew team, I need help with my account/tickets.');
-    Linking.openURL(`https://wa.me/919876543210?text=${text}`).catch(() => {});
-  };
+  React.useEffect(() => {
+    setAvatarLoadError(false);
+  }, [avatarUrl]);
+
+  useEffect(() => {
+    setActiveShoe(shoeLockerStore.getSelectedShoe());
+    shoeLockerStore.hydrate().catch(() => {});
+    return shoeLockerStore.subscribe(() => {
+      setActiveShoe(shoeLockerStore.getSelectedShoe());
+    });
+  }, []);
+
+  const trimmedName = (userName || '').trim();
+  const isPlaceholder = [
+    'guest',
+    'athlete',
+    'altcrew athlete',
+    'host',
+    'host captain',
+    'user',
+  ].includes(trimmedName.toLowerCase());
+  const displayName =
+    trimmedName && !isPlaceholder
+      ? trimmedName === trimmedName.toUpperCase()
+        ? trimmedName
+            .split(/\s+/)
+            .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+            .join(' ')
+        : trimmedName.charAt(0).toUpperCase() + trimmedName.slice(1)
+      : 'Guest';
+  const displayPhone = userPhone && userPhone.trim() ? userPhone : 'No phone number added';
+  const topInterests = useMemo(
+    () => (user?.activityInterests || []).slice(0, 3),
+    [user?.activityInterests]
+  );
+
+  const flashAlbums = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{ ticket: Ticket; isLocked: boolean; remainingLabel: string }> = [];
+    for (const t of tickets || []) {
+      const checkedInAtRaw = (t as any).checkedInAt;
+      const isCheckedIn = t.status === ('checked_in' as any) || Boolean(checkedInAtRaw);
+      if (!isCheckedIn || !t.eventId || seen.has(t.eventId)) continue;
+      seen.add(t.eventId);
+      const checkedInAtMs = checkedInAtRaw ? new Date(checkedInAtRaw).getTime() : NaN;
+      const msLeft = Number.isNaN(checkedInAtMs)
+        ? 24 * 60 * 60 * 1000
+        : checkedInAtMs + 24 * 60 * 60 * 1000 - Date.now();
+      const isLocked = msLeft <= 0;
+      const hrsLeft = Math.max(0, Math.floor(msLeft / (60 * 60 * 1000)));
+      const minsLeft = Math.max(0, Math.floor((msLeft % (60 * 60 * 1000)) / (60 * 1000)));
+      list.push({
+        ticket: t,
+        isLocked,
+        remainingLabel: isLocked ? 'Locked' : `${hrsLeft}h ${minsLeft}m left`,
+      });
+    }
+    return list;
+  }, [tickets]);
+
+  const liveAlbumsCount = flashAlbums.filter((a) => !a.isLocked).length;
+  const lockedAlbumsCount = flashAlbums.filter((a) => a.isLocked).length;
+  const flashAlbumsSubtitle =
+    flashAlbums.length === 0
+      ? 'Check in to unlock for 24 hours'
+      : [
+          liveAlbumsCount > 0 ? `${liveAlbumsCount} live` : '',
+          lockedAlbumsCount > 0 ? `${lockedAlbumsCount} locked` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
 
   const handleLogoutPress = () => {
     if (onOpenLogout) {
@@ -58,466 +152,771 @@ export const Screen70YouTab: React.FC<Screen70YouTabProps> = ({
   };
 
   return (
-    <View style={styles.container}>
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
+
+      {/* Hanging Lanyard Strap behind top center */}
+      <View style={styles.lanyardStrap} pointerEvents="none" />
+
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingTop: Math.max(insets.top, 12) + 8 },
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* --- 1. USER PROFILE HEADER --- */}
-        <View style={styles.profileHeaderRow}>
-          <View style={styles.avatarWrap}>
-            <VectorAthleteAvatar size={58} gender="female" />
-          </View>
-
-          <View style={styles.profileInfoCol}>
-            <Text style={styles.userNameText}>{userName.toUpperCase()}</Text>
-            <Text style={styles.userPhoneText}>{userPhone}</Text>
-          </View>
-
+        {/* Top Header */}
+        <View style={styles.topHeader}>
+          <Text style={styles.pageTitle}>You</Text>
           <TouchableOpacity
-            style={styles.editProfileBtn}
+            style={styles.editProfilePill}
             onPress={onEditProfile}
-            activeOpacity={0.8}
-            accessibilityLabel="Edit profile"
+            activeOpacity={0.85}
           >
-            <Ionicons name="pencil" size={15} color="#FFF2DC" />
+            <Ionicons name="pencil-outline" size={14} color="#0A0A0B" />
+            <Text style={styles.editProfileText}>Edit profile</Text>
           </TouchableOpacity>
         </View>
 
-        {/* --- 2. THREE STATS CARDS --- */}
-        <View style={styles.statsRow}>
-          {/* Card 1 */}
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>6</Text>
-            <Text style={styles.statLabel}>EVENTS DONE</Text>
+        {/* Hanging Member Lanyard Pass Card */}
+        <View style={styles.passCard}>
+          <View style={styles.slotCutout} />
+
+          <View style={styles.passBrandRow}>
+            <AltCrewLogo size={20} textColor="#0A0A0B" showText />
+            <Text style={styles.guestLabel}>Guest</Text>
           </View>
 
-          {/* Card 2 */}
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>2</Text>
-            <Text style={styles.statLabel}>CREWS</Text>
+          <View style={styles.identityRow}>
+            <TouchableOpacity onPress={onEditProfile} activeOpacity={0.84}>
+              {resolveMediaUrl(avatarUrl) && !avatarLoadError ? (
+                <Image
+                  source={{ uri: resolveMediaUrl(avatarUrl)! }}
+                  style={styles.avatarImg}
+                  resizeMode="cover"
+                  onError={() => setAvatarLoadError(true)}
+                />
+              ) : (
+                <View style={[styles.avatarImg, styles.avatarPlaceholder]}>
+                  {displayName !== 'Guest' ? (
+                    <Text style={styles.avatarInitialText}>
+                      {displayName.charAt(0).toUpperCase()}
+                    </Text>
+                  ) : (
+                    <Ionicons name="person-outline" size={26} color="#FFFFFF" />
+                  )}
+                </View>
+              )}
+            </TouchableOpacity>
+
+            <View style={styles.identityInfo}>
+              <Text style={styles.userNameText} numberOfLines={1}>
+                {displayName}
+              </Text>
+              <Text style={styles.userPhoneText} numberOfLines={1}>
+                {displayPhone}
+              </Text>
+              {topInterests.length > 0 && (
+                <View style={styles.interestRow}>
+                  {topInterests.map((interest) => (
+                    <View key={interest} style={styles.interestPill}>
+                      <Text style={styles.interestText} numberOfLines={1}>
+                        {interest}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
           </View>
 
-          {/* Card 3 */}
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>94</Text>
-            <Text style={styles.statLabel}>KM LOGGED</Text>
+          {/* Integrated 3-Column Stats Strip */}
+          <View style={styles.statsStrip}>
+            <View style={styles.statCell}>
+              <Text style={styles.statValue}>{eventsDoneCount}</Text>
+              <Text style={styles.statLabel}>Events done</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.statCell}>
+              <Text style={styles.statValue}>{crewsCount}</Text>
+              <Text style={styles.statLabel}>Crews</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.statCell}>
+              <Text style={styles.statValue}>{kmLogged}</Text>
+              <Text style={styles.statLabel}>km logged</Text>
+            </View>
           </View>
         </View>
 
-        {/* --- 3. FIRST GROUPED MENU (Cream Card) --- */}
-        <View style={styles.groupedMenuCard}>
-          {/* Item 1: Tickets */}
-          <TouchableOpacity
-            style={styles.menuRow}
-            onPress={onOpenTickets}
-            activeOpacity={0.7}
-          >
-            <View style={styles.menuIconCircle}>
-              <Ionicons name="ticket" size={17} color="#FFF2DC" />
-            </View>
-            <View style={styles.menuTextCol}>
-              <Text style={styles.menuItemTitle}>Tickets</Text>
-              <Text style={styles.menuItemSubtitle}>2 upcoming</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#08090C" />
-          </TouchableOpacity>
-
-          <View style={styles.menuDivider} />
-
-          {/* Item 2: Saved events */}
-          <TouchableOpacity
-            style={styles.menuRow}
-            onPress={onOpenSaved}
-            activeOpacity={0.7}
-          >
-            <View style={styles.menuIconCircle}>
-              <Ionicons name="bookmark" size={16} color="#FFF2DC" />
-            </View>
-            <View style={styles.menuTextCol}>
-              <Text style={styles.menuItemTitle}>Saved events</Text>
-              <Text style={styles.menuItemSubtitle}>3 saved</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#08090C" />
-          </TouchableOpacity>
-
-          <View style={styles.menuDivider} />
-
-          {/* Item 3: Crews you follow */}
-          <TouchableOpacity
-            style={styles.menuRow}
-            onPress={onOpenCrews}
-            activeOpacity={0.7}
-          >
-            <View style={styles.menuIconCircle}>
-              <Ionicons name="people" size={17} color="#FFF2DC" />
-            </View>
-            <View style={styles.menuTextCol}>
-              <Text style={styles.menuItemTitle}>Crews you follow</Text>
-              <Text style={styles.menuItemSubtitle}>Stride Collective, Pedal Club</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#08090C" />
-          </TouchableOpacity>
-        </View>
-
-        {/* --- 4. FEATURE HIGHLIGHT BANNER: SHOE LOCKER --- */}
+        {/* Shoe Locker Card */}
         <TouchableOpacity
-          style={styles.shoeLockerBanner}
+          style={styles.shoeLockerCard}
           onPress={onOpenShoeLocker}
           activeOpacity={0.85}
         >
-          <View style={styles.shoeIconBox}>
-            <VectorSneakerGraphic width={40} height={22} color="#08090C" soleColor="#FF6B00" />
+          <View style={styles.shoeWhiteCircle}>
+            {activeShoe?.photoUrl ? (
+              <Image
+                source={{ uri: resolveMediaUrl(activeShoe.photoUrl) || activeShoe.photoUrl }}
+                style={styles.shoePhotoThumb}
+              />
+            ) : (
+              <Ionicons name="footsteps-outline" size={20} color="#0A0A0B" />
+            )}
           </View>
-          <View style={styles.shoeBannerTextCol}>
-            <View style={styles.shoeBannerTitleRow}>
-              <Text style={styles.shoeWordWhite}>SHOE </Text>
-              <Text style={styles.shoeWordOrange}>LOCKER</Text>
-            </View>
-            <Text style={styles.shoeBannerSubtitle}>
-              For runners. Know when a pair is worn out.
+          <View style={styles.shoeTextCol}>
+            <Text style={styles.shoeTitle}>Shoe locker</Text>
+            <Text style={styles.shoeSubtitle} numberOfLines={2}>
+              {activeShoe
+                ? `${activeShoe.name} · ${activeShoe.currentKm} km`
+                : 'For runners. Know when a pair is worn out.'}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={19} color="#94A3B8" />
+          <TouchableOpacity
+            style={styles.shoeCameraBtn}
+            onPress={(e) => {
+              e?.stopPropagation?.();
+              promptShoePhotoSource((photoDataUrl) => {
+                if (activeShoe?.id) {
+                  shoeLockerStore.updatePhoto(activeShoe.id, photoDataUrl);
+                } else {
+                  shoeLockerStore.setPendingPhotoUrl(photoDataUrl);
+                  onNavigateBoard9Screen?.('72_add_pair');
+                }
+              });
+            }}
+            activeOpacity={0.8}
+            accessibilityLabel="Add shoe photo"
+          >
+            <Ionicons name="camera-outline" size={18} color="#FFFFFF" />
+          </TouchableOpacity>
+          <Ionicons name="chevron-forward" size={17} color="#8E929B" />
         </TouchableOpacity>
 
-        {/* --- 5. SECOND GROUPED MENU (Cream Card) --- */}
-        <View style={styles.groupedMenuCard}>
-          {/* Notifications */}
+        {/* Grouped Settings Menu Card */}
+        <View style={styles.menuCard}>
+          <TouchableOpacity
+            style={styles.menuRow}
+            onPress={() => onNavigateBoard9Screen?.('19_membership')}
+            activeOpacity={0.78}
+          >
+            <View style={styles.iconBadge}>
+              <Ionicons name="star-outline" size={18} color="#FFFFFF" />
+            </View>
+            <View style={styles.menuTextCol}>
+              <Text style={styles.menuTitle}>{membershipTitle}</Text>
+              <Text style={styles.menuSub}>{membershipSubtitle}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={17} color="#8E929B" />
+          </TouchableOpacity>
+
+          <View style={styles.menuDivider} />
+
+          <TouchableOpacity
+            style={styles.menuRow}
+            onPress={() => setAlbumsModalVisible(true)}
+            activeOpacity={0.78}
+          >
+            <View style={styles.iconBadge}>
+              <Ionicons
+                name={
+                  flashAlbums.length > 0 && liveAlbumsCount === 0
+                    ? 'lock-closed-outline'
+                    : 'images-outline'
+                }
+                size={18}
+                color="#FFFFFF"
+              />
+            </View>
+            <View style={styles.menuTextCol}>
+              <Text style={styles.menuTitle}>Flash albums</Text>
+              <Text style={styles.menuSub}>{flashAlbumsSubtitle}</Text>
+            </View>
+            <Ionicons
+              name={
+                flashAlbums.length > 0 && liveAlbumsCount === 0
+                  ? 'lock-closed-outline'
+                  : 'chevron-forward'
+              }
+              size={17}
+              color="#8E929B"
+            />
+          </TouchableOpacity>
+
+          <View style={styles.menuDivider} />
+
+          <TouchableOpacity
+            style={styles.menuRow}
+            onPress={onOpenSaved}
+            activeOpacity={0.78}
+          >
+            <View style={styles.iconBadge}>
+              <Ionicons name="bookmark-outline" size={18} color="#FFFFFF" />
+            </View>
+            <View style={styles.menuTextCol}>
+              <Text style={styles.menuTitle}>Saved events</Text>
+            </View>
+            {savedEventIds.length > 0 && (
+              <View style={styles.countCirclePill}>
+                <Text style={styles.countCircleText}>{savedEventIds.length}</Text>
+              </View>
+            )}
+            <Ionicons name="chevron-forward" size={17} color="#8E929B" />
+          </TouchableOpacity>
+
+          <View style={styles.menuDivider} />
+
           <TouchableOpacity
             style={styles.menuRow}
             onPress={onOpenNotifications}
-            activeOpacity={0.7}
+            activeOpacity={0.78}
           >
-            <View style={styles.menuIconCircle}>
-              <Ionicons name="notifications" size={17} color="#FFF2DC" />
+            <View style={styles.iconBadge}>
+              <Ionicons name="notifications-outline" size={18} color="#FFFFFF" />
             </View>
             <View style={styles.menuTextCol}>
-              <Text style={styles.menuItemTitle}>Notifications</Text>
-              <Text style={styles.menuItemSubtitle}>Waitlists, checkout, album, shoes</Text>
+              <Text style={styles.menuTitle}>Notifications</Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color="#08090C" />
+            <Ionicons name="chevron-forward" size={17} color="#8E929B" />
           </TouchableOpacity>
 
           <View style={styles.menuDivider} />
 
-          {/* Help */}
           <TouchableOpacity
             style={styles.menuRow}
-            onPress={handleWhatsAppHelp}
-            activeOpacity={0.7}
+            onPress={() => {
+              if (onOpenWallet) onOpenWallet();
+              else onNavigateBoard9Screen?.('wallet');
+            }}
+            activeOpacity={0.78}
           >
-            <View style={styles.menuIconCircle}>
-              <Ionicons name="chatbubbles" size={16} color="#FFF2DC" />
+            <View style={styles.iconBadge}>
+              <Ionicons name="wallet-outline" size={18} color="#FFFFFF" />
             </View>
             <View style={styles.menuTextCol}>
-              <Text style={styles.menuItemTitle}>Help</Text>
-              <Text style={styles.menuItemSubtitle}>Chat with us on WhatsApp</Text>
+              <Text style={styles.menuTitle}>Wallet</Text>
+              <Text style={styles.menuSub}>Your saved event passes</Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color="#08090C" />
+            {(tickets || []).filter((t) => (t.status as string) !== 'cancelled' && t.status !== 'past').length > 0 && (
+              <View style={styles.countCirclePill}>
+                <Text style={styles.countCircleText}>
+                  {(tickets || []).filter((t) => (t.status as string) !== 'cancelled' && t.status !== 'past').length}
+                </Text>
+              </View>
+            )}
+            <Ionicons name="chevron-forward" size={17} color="#8E929B" />
           </TouchableOpacity>
 
           <View style={styles.menuDivider} />
 
-          {/* Log out */}
+          <TouchableOpacity
+            style={styles.menuRow}
+            onPress={() => setModeSwitchVisible(true)}
+            activeOpacity={0.78}
+          >
+            <View style={styles.iconBadge}>
+              <Ionicons name="swap-horizontal-outline" size={18} color="#FFFFFF" />
+            </View>
+            <View style={styles.menuTextCol}>
+              <Text style={styles.menuTitle}>Host your own events</Text>
+              <Text style={styles.menuSub}>Switch to host mode</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={17} color="#8E929B" />
+          </TouchableOpacity>
+
+          <View style={styles.menuDivider} />
+
           <TouchableOpacity
             style={styles.menuRow}
             onPress={handleLogoutPress}
-            activeOpacity={0.7}
+            activeOpacity={0.78}
           >
-            <View style={styles.menuIconCircle}>
-              <Ionicons name="log-out" size={16} color="#FFF2DC" />
+            <View style={[styles.iconBadge, styles.logoutBadge]}>
+              <Ionicons name="log-out-outline" size={18} color="#F87171" />
             </View>
             <View style={styles.menuTextCol}>
-              <Text style={styles.menuItemTitle}>Log out</Text>
+              <Text style={[styles.menuTitle, { color: '#F87171' }]}>Log out</Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color="#08090C" />
           </TouchableOpacity>
-
-          <View style={styles.menuDivider} />
-
-          {/* Delete account */}
-          <TouchableOpacity
-            style={styles.menuRow}
-            onPress={onOpenDeleteAccount}
-            activeOpacity={0.7}
-          >
-            <View style={styles.menuIconCircle}>
-              <Ionicons name="close" size={17} color="#FFF2DC" />
-            </View>
-            <View style={styles.menuTextCol}>
-              <Text style={styles.menuItemTitle}>Delete account</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#08090C" />
-          </TouchableOpacity>
-        </View>
-
-        {/* --- BOARD 9 QUICK SWITCHER STRIP (FOR TESTING / FIGMA BOARD REVIEW) --- */}
-        <View style={styles.boardSwitcherSection}>
-          <Text style={styles.boardSwitcherHeader}>BOARD 9 · YOU & SHOE LOCKER SCREENS</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.boardSwitcherScroll}>
-            {[
-              { id: '70_you_tab', label: '70 You' },
-              { id: '71_shoe_locker', label: '71 Locker' },
-              { id: '72_add_pair', label: '72 Add Pair' },
-              { id: '73_after_session_prompt', label: '73 Prompt' },
-              { id: '74_shoe_health', label: '74 Health' },
-              { id: '75_edit_profile', label: '75 Edit' },
-              { id: '76_logout', label: '76 Logout' },
-              { id: '77_delete_account', label: '77 Delete' },
-            ].map(btn => (
-              <TouchableOpacity
-                key={btn.id}
-                style={[
-                  styles.boardChip,
-                  btn.id === '70_you_tab' && styles.boardChipActive,
-                ]}
-                onPress={() => onNavigateBoard9Screen && onNavigateBoard9Screen(btn.id)}
-                activeOpacity={0.8}
-              >
-                <Text
-                  style={[
-                    styles.boardChipText,
-                    btn.id === '70_you_tab' && styles.boardChipTextActive,
-                  ]}
-                >
-                  {btn.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
         </View>
       </ScrollView>
 
-      {/* Screen 76 Logout Modal Sheet */}
+      {/* Flash Albums Bottom Sheet */}
+      <Modal
+        visible={albumsModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setAlbumsModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable style={{ flex: 1 }} onPress={() => setAlbumsModalVisible(false)} />
+          <View style={styles.albumsSheet}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.albumsHeader}>
+              <Text style={styles.albumsHeading}>Flash albums</Text>
+              <TouchableOpacity
+                style={styles.sheetCloseBtn}
+                onPress={() => setAlbumsModalVisible(false)}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="close" size={18} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.albumsSub}>
+              Albums stay open for 24 hours after check-in, then switch to lock mode.
+            </Text>
+
+            {flashAlbums.length === 0 ? (
+              <View style={styles.emptyAlbumsBox}>
+                <Ionicons name="lock-closed-outline" size={22} color="#8E929B" />
+                <Text style={styles.emptyAlbumsText}>
+                  No flash albums yet. Check in at an event to unlock its 24-hour album.
+                </Text>
+              </View>
+            ) : (
+              <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+                {flashAlbums.map(({ ticket, isLocked, remainingLabel }) => (
+                  <TouchableOpacity
+                    key={ticket.id}
+                    style={styles.albumItemRow}
+                    activeOpacity={0.82}
+                    onPress={() => {
+                      setAlbumsModalVisible(false);
+                      onOpenFlashAlbum?.(ticket, isLocked);
+                    }}
+                  >
+                    <View style={[styles.albumIconCircle, isLocked && styles.albumIconCircleLocked]}>
+                      <Ionicons
+                        name={isLocked ? 'lock-closed' : 'images-outline'}
+                        size={18}
+                        color={isLocked ? '#8E929B' : '#0A0A0B'}
+                      />
+                    </View>
+                    <View style={styles.menuTextCol}>
+                      <Text style={styles.menuTitle} numberOfLines={1}>
+                        {ticket.eventTitle || 'Event album'}
+                      </Text>
+                      <Text style={styles.menuSub} numberOfLines={1}>
+                        {ticket.eventDateDisplay || ticket.eventDate || 'Checked in'}
+                      </Text>
+                    </View>
+                    <View style={[styles.albumStatusPill, isLocked && styles.albumStatusPillLocked]}>
+                      {isLocked ? (
+                        <Ionicons name="lock-closed" size={11} color="#8E929B" />
+                      ) : (
+                        <View style={styles.liveDot} />
+                      )}
+                      <Text
+                        style={[
+                          styles.albumStatusText,
+                          isLocked && styles.albumStatusTextLocked,
+                        ]}
+                      >
+                        {remainingLabel}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
       <Screen76LogoutSheet
         visible={logoutModalVisible}
         onClose={() => setLogoutModalVisible(false)}
         onConfirmLogout={() => {
           setLogoutModalVisible(false);
-          if (onOpenLogout) onOpenLogout();
+          if (onOpenLogout) {
+            onOpenLogout();
+          } else {
+            onNavigateBoard9Screen?.('76_logout');
+          }
         }}
+      />
+
+      <ModeSwitchConfirmSheet
+        visible={modeSwitchVisible}
+        targetMode="host"
+        onConfirm={() => {
+          setModeSwitchVisible(false);
+          onNavigateBoard9Screen?.('host_welcome');
+        }}
+        onCancel={() => setModeSwitchVisible(false)}
       />
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: '#08090C',
+    backgroundColor: '#0A0A0B',
+  },
+  lanyardStrap: {
+    position: 'absolute',
+    top: 0,
+    alignSelf: 'center',
+    width: 28,
+    height: 92,
+    backgroundColor: '#191C22',
+    borderBottomLeftRadius: 6,
+    borderBottomRightRadius: 6,
   },
   scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'ios' ? 14 : 18,
-    paddingBottom: 110,
+    paddingHorizontal: 18,
+    paddingBottom: 112,
   },
-
-  /* 1. Header */
-  profileHeaderRow: {
+  topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 18,
+  },
+  pageTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    color: '#FFFFFF',
+  },
+  editProfilePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  editProfileText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13,
+    color: '#0A0A0B',
+  },
+  passCard: {
+    backgroundColor: '#F5F4F0',
+    borderRadius: 24,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 16,
+    marginBottom: 14,
+  },
+  slotCutout: {
+    alignSelf: 'center',
+    width: 44,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#0A0A0B',
+    marginBottom: 12,
+  },
+  passBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  guestLabel: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 12.5,
+    color: '#5F5E59',
+  },
+  identityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
     marginBottom: 16,
   },
-  avatarWrap: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    borderWidth: 2,
-    borderColor: '#FFF2DC',
-    overflow: 'hidden',
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#1E293B',
+  avatarImg: {
+    width: 68,
+    height: 68,
+    borderRadius: 20,
   },
-  profileInfoCol: {
+  avatarPlaceholder: {
+    backgroundColor: '#1E2129',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarInitialText: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 26,
+    color: '#FFFFFF',
+  },
+  identityInfo: {
     flex: 1,
-    marginLeft: 14,
   },
   userNameText: {
-    fontFamily: 'Anton',
-    fontSize: 26,
-    color: '#FFF2DC',
-    letterSpacing: 0.5,
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 28,
+    lineHeight: 32,
+    color: '#0A0A0B',
   },
   userPhoneText: {
-    fontFamily: 'Archivo',
-    fontSize: 13,
-    color: '#E6A23C',
-    fontWeight: '700',
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    color: '#63625C',
     marginTop: 2,
-    letterSpacing: 0.2,
   },
-  editProfileBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#FF6B00',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  /* 2. Stats Row */
-  statsRow: {
+  interestRow: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 16,
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
   },
-  statCard: {
-    flex: 1,
-    backgroundColor: '#FFF2DC',
-    borderRadius: 14,
+  interestPill: {
+    backgroundColor: '#E5E3DD',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  interestText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 11,
+    color: '#2B2B27',
+  },
+  statsStrip: {
+    flexDirection: 'row',
+    backgroundColor: '#EAE8E2',
+    borderRadius: 16,
     paddingVertical: 12,
-    paddingHorizontal: 8,
     alignItems: 'center',
-    justifyContent: 'center',
   },
-  statNumber: {
-    fontFamily: 'Anton',
-    fontSize: 24,
-    color: '#08090C',
-    lineHeight: 28,
+  statCell: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  statDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: 'rgba(10,10,11,0.1)',
+  },
+  statValue: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 22,
+    color: '#0A0A0B',
   },
   statLabel: {
-    fontFamily: 'Archivo',
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#475569',
-    letterSpacing: 0.4,
-    marginTop: 2,
-    textAlign: 'center',
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 11,
+    color: '#63625C',
+    marginTop: 1,
   },
-
-  /* 3. Grouped Menu (Cream Card) */
-  groupedMenuCard: {
-    backgroundColor: '#FFF2DC',
-    borderRadius: 18,
-    paddingVertical: 4,
-    paddingHorizontal: 14,
+  shoeLockerCard: {
+    backgroundColor: '#14161B',
+    borderWidth: 1,
+    borderColor: '#242730',
+    borderRadius: 20,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
     marginBottom: 14,
+  },
+  shoeWhiteCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  shoePhotoThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+  },
+  shoeCameraBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#1E2129',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shoeTextCol: {
+    flex: 1,
+  },
+  shoeTitle: {
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  shoeSubtitle: {
+    color: '#8E929B',
+    fontSize: 12,
+    lineHeight: 16.5,
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 2,
+  },
+  menuCard: {
+    backgroundColor: '#14161B',
+    borderWidth: 1,
+    borderColor: '#242730',
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
   },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 11,
+    paddingVertical: 13,
+    gap: 12,
   },
-  menuIconCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#08090C',
-    justifyContent: 'center',
+  iconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#1E2129',
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoutBadge: {
+    backgroundColor: 'rgba(248, 113, 113, 0.12)',
   },
   menuTextCol: {
     flex: 1,
-    marginLeft: 12,
   },
-  menuItemTitle: {
-    fontFamily: 'Archivo',
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#08090C',
-    letterSpacing: 0.1,
+  menuTitle: {
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontFamily: ONBOARDING_FONTS.semibold,
   },
-  menuItemSubtitle: {
-    fontFamily: 'Archivo',
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '600',
-    marginTop: 1,
+  menuSub: {
+    color: '#8E929B',
+    fontSize: 12,
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 2,
+  },
+  countCirclePill: {
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  countCircleText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 11.5,
+    color: '#0A0A0B',
   },
   menuDivider: {
     height: 1,
-    backgroundColor: 'rgba(8, 9, 12, 0.08)',
-    marginLeft: 44,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    marginLeft: 62,
   },
-
-  /* 4. Shoe Locker Banner */
-  shoeLockerBanner: {
-    backgroundColor: '#12141A',
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: '#242938',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+    justifyContent: 'flex-end',
+  },
+  albumsSheet: {
+    backgroundColor: '#14161B',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderWidth: 1,
+    borderColor: '#242730',
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 28,
+  },
+  sheetHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#3A3D47',
+    alignSelf: 'center',
     marginBottom: 14,
   },
-  shoeIconBox: {
-    width: 48,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: '#FFF2DC',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  shoeBannerTextCol: {
-    flex: 1,
-  },
-  shoeBannerTitleRow: {
+  albumsHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
   },
-  shoeWordWhite: {
-    fontFamily: 'Anton',
-    fontSize: 16,
-    color: '#FFF2DC',
-    letterSpacing: 0.5,
+  albumsHeading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 22,
+    color: '#FFFFFF',
   },
-  shoeWordOrange: {
-    fontFamily: 'Anton',
-    fontSize: 16,
-    color: '#FF6B00',
-    letterSpacing: 0.5,
+  sheetCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#1E2129',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  shoeBannerSubtitle: {
-    fontFamily: 'Archivo',
-    fontSize: 11,
-    color: '#94A3B8',
-    fontWeight: '600',
-    marginTop: 2,
+  albumsSub: {
+    fontSize: 12.5,
+    color: '#8E929B',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginBottom: 14,
+    lineHeight: 18,
   },
-
-  /* Board Switcher */
-  boardSwitcherSection: {
-    marginTop: 16,
-    paddingTop: 12,
+  emptyAlbumsBox: {
+    alignItems: 'center',
+    paddingVertical: 28,
+    paddingHorizontal: 16,
+    gap: 10,
+  },
+  emptyAlbumsText: {
+    fontSize: 13,
+    color: '#8E929B',
+    fontFamily: ONBOARDING_FONTS.regular,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  albumItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
     borderTopWidth: 1,
-    borderTopColor: '#1E232F',
+    borderTopColor: 'rgba(255,255,255,0.06)',
   },
-  boardSwitcherHeader: {
-    fontFamily: 'Anton',
-    fontSize: 11,
-    color: '#64748B',
-    letterSpacing: 0.8,
-    marginBottom: 8,
+  albumIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  boardSwitcherScroll: {
-    gap: 6,
-    paddingBottom: 6,
-  },
-  boardChip: {
-    backgroundColor: '#181B22',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
+  albumIconCircleLocked: {
+    backgroundColor: '#1E2129',
     borderWidth: 1,
-    borderColor: '#2C3242',
+    borderColor: '#242730',
   },
-  boardChipActive: {
-    backgroundColor: '#FF6B00',
-    borderColor: '#FF6B00',
+  albumStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(110,231,183,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(110,231,183,0.35)',
   },
-  boardChipText: {
-    fontFamily: 'Archivo',
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#CBD5E1',
+  albumStatusPillLocked: {
+    backgroundColor: '#1E2129',
+    borderColor: '#242730',
   },
-  boardChipTextActive: {
-    color: '#FFF2DC',
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#6EE7B7',
+  },
+  albumStatusText: {
+    fontSize: 11.5,
+    color: '#6EE7B7',
+    fontFamily: ONBOARDING_FONTS.semibold,
+  },
+  albumStatusTextLocked: {
+    color: '#8E929B',
   },
 });

@@ -1,18 +1,25 @@
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Platform,
   Alert,
   Linking,
+  Image,
+  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AltEvent, Ticket } from '../../types';
-import { colors, fonts, radius, spacing } from '../../theme/headliner';
-import { VectorQRCode } from '../../components/common/AltCrewGraphics';
+import { useApp } from '../../store/AppContext';
+import { copyTextToClipboard } from '../../services/instagramService';
+import { ticketService } from '../../services/ticketService';
+import { ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { STONE_BG, resolveBookingPoster } from './BookingConfirmationViews';
+
+const WelcomeCollageImg = require('../../../assets/welcome_collage.jpg');
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
 
 export interface Screen45MultiTicketsProps {
   event?: AltEvent;
@@ -27,91 +34,113 @@ export interface Screen45MultiTicketsProps {
 export const Screen45MultiTickets: React.FC<Screen45MultiTicketsProps> = ({
   event,
   primaryTicket,
-  friendName = 'Rahul',
-  friendPhone = '+91 99667 88211',
+  friendName = 'Guest',
+  friendPhone = '',
   onBack,
-  onOpenMyTickets,
   onResendLink,
 }) => {
-  const eventTitle = (event?.title || 'SUNDAY SUNRISE 10K').toUpperCase();
-  const dateStr = event?.dateDisplay || 'Sun 18 Oct · 5:30 to 7:30 AM';
-  const venueStr = event?.meetingPoint || 'Beach Road, Gate 3';
+  const { user } = useApp();
+  const [linkCopied, setLinkCopied] = useState(false);
 
-  const handleShareLink = () => {
-    const text = `Hey ${friendName}, here is your pass for ${eventTitle}: https://altcrew.club/pass/${primaryTicket?.id || 'tkt_20413'}`;
-    const url = `whatsapp://send?phone=${friendPhone}&text=${encodeURIComponent(text)}`;
+  const eventTitle = event?.title || primaryTicket?.eventTitle || 'Event';
+  const dateDisplay = event?.dateDisplay || primaryTicket?.eventDateDisplay || 'Date TBA';
+  const timeDisplay = event?.time || primaryTicket?.eventTime || '';
+  const venueStr = event?.meetingPoint || event?.locationName || primaryTicket?.eventLocation || 'Location TBA';
+  const shortVenue = venueStr.includes(',') ? venueStr.split(',').slice(-1)[0].trim() : venueStr;
+  const posterSource = useMemo(() => resolveBookingPoster(event), [event]);
+
+  const firstName = (user?.name || 'You').trim().split(/\s+/)[0];
+  const ticketQty = primaryTicket?.quantity && primaryTicket.quantity > 1 ? primaryTicket.quantity : 2;
+  const passLink = `https://altcrew.in/pass/${primaryTicket?.id || 'pass'}`;
+
+  const handleResendLink = () => {
+    const cleanPhone = friendPhone.replace(/[^0-9+]/g, '');
+    const text = `Hey ${friendName}, claim your pass and sign the waiver for ${eventTitle}: ${passLink}`;
+    const url = `whatsapp://send?phone=${cleanPhone}&text=${encodeURIComponent(text)}`;
+    if (primaryTicket?.id) {
+      ticketService.inviteGroupSeat(primaryTicket.id, 2, friendName, friendPhone).catch(() => {});
+    }
     Linking.openURL(url).catch(() => {
-      Alert.alert('Notice', `Share link copied for ${friendName}: ${text}`);
+      Alert.alert('Link sent', `WhatsApp invite ready for ${friendName}.`);
     });
+    if (onResendLink) onResendLink();
+  };
+
+  const handleCopyLink = () => {
+    copyTextToClipboard(passLink);
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 2200);
   };
 
   return (
-    <View style={styles.container}>
-      {/* Top Header */}
+    <View style={styles.root}>
+      <StatusBar barStyle="dark-content" />
+
       <View style={styles.topHeader}>
-        <TouchableOpacity onPress={onBack} style={styles.circleBtn} activeOpacity={0.8}>
-          <Ionicons name="chevron-back" size={20} color={colors.black} />
+        <TouchableOpacity style={styles.whiteCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="chevron-back" size={18} color="#111214" />
         </TouchableOpacity>
-        <Text style={styles.topMiniLabel}>{eventTitle}</Text>
+        <Text style={styles.topCenterTitle}>{ticketQty} tickets</Text>
+        <View style={styles.topSpacer} />
       </View>
 
       <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={styles.scrollPad}
+        style={styles.flexOne}
+        contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Display Title: 2 TICKETS */}
-        <Text style={styles.displayHeadline}>
-          2 <Text style={{ color: colors.orange }}>TICKETS</Text>
-        </Text>
-
-        {/* Ticket 1: Primary Holographic Iridescent Pass */}
-        <View style={styles.holographicPassCard}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.holoEventHeading}>{eventTitle}</Text>
-            <Text style={styles.holoMetaText}>{dateStr}</Text>
-            <Text style={styles.holoMetaText}>{venueStr}</Text>
-            <Text style={styles.holoPaceTag}>MEDIUM PACE · YOU</Text>
-          </View>
-          <View style={styles.holoQrBox}>
-            <VectorQRCode code={`ALT-${primaryTicket?.id || '20413'}`} size={62} />
+        {/* Event Summary Card */}
+        <View style={styles.eventCard}>
+          <Image source={posterSource} style={styles.eventThumb} resizeMode="cover" />
+          <View style={styles.flexOne}>
+            <Text style={styles.eventTitle} numberOfLines={1}>
+              {eventTitle}
+            </Text>
+            <Text style={styles.eventMeta} numberOfLines={1}>
+              {dateDisplay}, {timeDisplay}, {shortVenue}
+            </Text>
           </View>
         </View>
 
-        {/* Ticket 2: Friend Pass (Waiting for Sign) */}
-        <View style={styles.friendTicketCard}>
-          <View style={styles.friendHeaderRow}>
-            <Text style={styles.friendNameHeading}>{friendName.toUpperCase()}</Text>
-            <View style={styles.waitingBadge}>
-              <Text style={styles.waitingBadgeText}>WAITING FOR SIGN</Text>
+        {/* Guests Waiver Status Card */}
+        <View style={styles.guestsCard}>
+          <View style={styles.guestRow}>
+            <Image source={WelcomeCollageImg} style={styles.guestAvatar} />
+            <View style={styles.flexOne}>
+              <Text style={styles.guestName}>{firstName} (you)</Text>
+              <Text style={styles.guestSub}>Medium. Waiver signed. Ready</Text>
             </View>
+            <Ionicons name="checkmark" size={18} color="#217C53" />
           </View>
 
-          <Text style={styles.friendNoticeText}>
-            His ticket works once he signs. Link sent on WhatsApp. Resend link via chat.
-          </Text>
+          <View style={styles.divider} />
+
+          <View style={styles.guestRowTop}>
+            <Image source={DiscoverPoster1} style={styles.guestAvatar} />
+            <View style={styles.flexOne}>
+              <Text style={styles.guestName}>{friendName}</Text>
+              <Text style={styles.waiverMissingLabel}>Waiver not signed</Text>
+              <Text style={styles.guestSubMulti}>
+                His ticket works once he signs. Link sent on WhatsApp, Thu 7:10 PM
+              </Text>
+            </View>
+          </View>
         </View>
       </ScrollView>
 
-      {/* Bottom Actions */}
-      <View style={styles.bottomBar}>
-        {/* Dark Outline: Send link on Instagram / WhatsApp */}
-        <TouchableOpacity
-          onPress={handleShareLink}
-          style={styles.darkOutlineBtn}
-          activeOpacity={0.85}
-        >
-          <Ionicons name="logo-whatsapp" size={17} color={colors.cream} style={{ marginRight: 8 }} />
-          <Text style={styles.darkOutlineBtnText}>Resend link to {friendName}</Text>
+      <View style={styles.bottomActions}>
+        <TouchableOpacity style={styles.blackPillBtn} onPress={handleResendLink} activeOpacity={0.88}>
+          <Ionicons name="chatbubble-outline" size={16} color="#FFFFFF" />
+          <Text style={styles.blackPillText}>Send the link again</Text>
         </TouchableOpacity>
 
-        {/* Cream Pill: OPEN MY TICKETS → */}
-        <TouchableOpacity
-          onPress={onOpenMyTickets}
-          style={styles.creamPillBtn}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.creamPillBtnText}>OPEN MY TICKETS  →</Text>
+        <TouchableOpacity style={styles.whitePillBtn} onPress={handleCopyLink} activeOpacity={0.88}>
+          <Ionicons
+            name={linkCopied ? 'checkmark-outline' : 'copy-outline'}
+            size={16}
+            color="#111214"
+          />
+          <Text style={styles.whitePillText}>{linkCopied ? 'Link copied' : 'Copy link'}</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -119,161 +148,149 @@ export const Screen45MultiTickets: React.FC<Screen45MultiTicketsProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: {
+  flexOne: {
     flex: 1,
-    backgroundColor: colors.black,
+  },
+  root: {
+    flex: 1,
+    backgroundColor: STONE_BG,
   },
   topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.gutter,
-    paddingTop: Platform.OS === 'ios' ? 44 : 14,
-    paddingBottom: 8,
-    gap: 12,
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 10,
   },
-  circleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
+  whiteCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  topMiniLabel: {
-    fontFamily: fonts.display,
-    fontSize: 13,
-    color: colors.mutedOnBlack,
-    letterSpacing: 0.5,
+  topCenterTitle: {
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  scrollPad: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
+  topSpacer: {
+    width: 36,
+  },
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
     paddingBottom: 24,
   },
-  displayHeadline: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.cream,
-    letterSpacing: 0.2,
-    marginTop: 8,
-    marginBottom: 18,
-  },
-
-  /* Holographic Pass Card */
-  holographicPassCard: {
-    borderRadius: 20,
-    padding: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 14,
-    backgroundColor: '#FF739D',
-    borderWidth: 1.5,
-    borderColor: '#FFA5C2',
-  },
-  holoEventHeading: {
-    fontFamily: fonts.display,
-    fontSize: 20,
-    color: colors.black,
-    letterSpacing: 0.5,
-    marginBottom: 4,
-  },
-  holoMetaText: {
-    fontFamily: fonts.text500,
-    fontSize: 11,
-    color: '#2A0815',
-    lineHeight: 15,
-  },
-  holoPaceTag: {
-    fontFamily: fonts.display,
-    fontSize: 12,
-    color: '#750B37',
-    marginTop: 6,
-    letterSpacing: 0.5,
-  },
-  holoQrBox: {
+  eventCard: {
     backgroundColor: '#FFFFFF',
-    padding: 6,
-    borderRadius: 12,
-    marginLeft: 10,
-  },
-
-  /* Friend Ticket Card */
-  friendTicketCard: {
-    backgroundColor: '#141416',
     borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: '#2A2A2E',
-    padding: 16,
-    marginBottom: 20,
-  },
-  friendHeaderRow: {
+    padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
+    gap: 12,
+    marginBottom: 12,
   },
-  friendNameHeading: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    color: colors.cream,
-    letterSpacing: 0.5,
+  eventThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
   },
-  waitingBadge: {
-    backgroundColor: colors.orange,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+  eventTitle: {
+    fontSize: 15,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  waitingBadgeText: {
-    fontFamily: fonts.display,
-    fontSize: 10,
-    color: colors.black,
-    letterSpacing: 0.5,
+  eventMeta: {
+    fontSize: 12.5,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 2,
   },
-  friendNoticeText: {
-    fontFamily: fonts.text400,
+  guestsCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  guestRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+  },
+  guestRowTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingVertical: 12,
+  },
+  guestAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+  },
+  guestName: {
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  guestSub: {
+    fontSize: 12.5,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 1,
+  },
+  waiverMissingLabel: {
+    fontSize: 12.5,
+    color: '#B82E26',
+    fontFamily: ONBOARDING_FONTS.semibold,
+    marginTop: 2,
+  },
+  guestSubMulti: {
     fontSize: 12,
     lineHeight: 17,
-    color: '#999999',
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 3,
   },
-
-  /* Bottom Actions */
-  bottomBar: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 16,
-    backgroundColor: colors.black,
-    borderTopWidth: 1,
-    borderTopColor: '#1C1C1E',
+  divider: {
+    height: 1,
+    backgroundColor: '#EFEFEA',
+  },
+  bottomActions: {
+    paddingHorizontal: 18,
+    paddingBottom: 22,
     gap: 10,
   },
-  darkOutlineBtn: {
-    height: 48,
-    borderRadius: radius.pill,
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: '#333333',
+  blackPillBtn: {
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#111214',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
   },
-  darkOutlineBtnText: {
-    fontFamily: fonts.text600,
-    fontSize: 14,
-    color: colors.cream,
+  blackPillText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  creamPillBtn: {
+  whitePillBtn: {
     height: 52,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
+    borderRadius: 26,
+    backgroundColor: '#FFFFFF',
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
   },
-  creamPillBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 17,
-    color: colors.black,
-    letterSpacing: 0.5,
+  whitePillText: {
+    color: '#111214',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
 });

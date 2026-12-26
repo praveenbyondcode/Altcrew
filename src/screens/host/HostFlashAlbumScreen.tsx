@@ -10,82 +10,54 @@ import {
   Image,
   Modal,
   Pressable,
-  Dimensions,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, typography, spacing, radius } from '../../theme/headliner';
+import * as ImagePicker from 'expo-image-picker';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG } from '../../features/tickets/BookingConfirmationViews';
 import { albumService } from '../../services/albumService';
+import { resolveMediaUrl } from '../../services/apiClient';
+import {
+  ALTRCEW_INSTAGRAM_HANDLE,
+  buildPublicRsvpUrl,
+  shareToInstagramStory,
+} from '../../services/instagramService';
 import { AlbumPhoto } from '../../types';
 import { FlashAlbumRemovalRequest } from './HostFlashAlbumRemovalRequestsScreen';
 
-const GRID_GAP = 6;
-const COLS = 3;
-const screenWidth = Dimensions.get('window').width;
-const gridPad = spacing.gutter * 2;
-const cellSize = Math.floor(
-  (Math.min(screenWidth, 460) - gridPad - GRID_GAP * (COLS - 1)) / COLS
-);
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
+const DiscoverPoster2 = require('../../../assets/discover_poster_2.jpg');
+const DiscoverPoster3 = require('../../../assets/discover_poster_3.jpg');
+const WelcomeCollageImg = require('../../../assets/welcome_collage.jpg');
+const HostWelcomeHero = require('../../../assets/host_welcome_hero.jpg');
+const RunnerSunriseBg = require('../../../assets/runner_sunrise_bg.jpg');
 
-/* ── Demo data ── */
-const DEMO_PHOTOS: AlbumPhoto[] = [
-  {
-    id: 'demo_1', eventId: 'demo', uploaderId: 'u1', uploaderName: 'Priya',
-    uri: 'https://images.unsplash.com/photo-1517649763962-0c623266ddc0?w=400',
-    timestamp: new Date().toISOString(), uploadStatus: 'completed',
-  },
-  {
-    id: 'demo_2', eventId: 'demo', uploaderId: 'u2', uploaderName: 'Alex',
-    uri: 'https://images.unsplash.com/photo-1571019614242-c5c5dee9f50c?w=400',
-    timestamp: new Date().toISOString(), uploadStatus: 'completed',
-  },
-  {
-    id: 'demo_3', eventId: 'demo', uploaderId: 'u3', uploaderName: 'Sam',
-    uri: 'https://images.unsplash.com/photo-1476480862126-209bfaa8edc8?w=400',
-    timestamp: new Date().toISOString(), uploadStatus: 'completed',
-  },
-  {
-    id: 'demo_4', eventId: 'demo', uploaderId: 'u4', uploaderName: 'Jordan',
-    uri: 'https://images.unsplash.com/photo-1552674605-db6ffd4facb5?w=400',
-    timestamp: new Date().toISOString(), uploadStatus: 'completed',
-  },
-  {
-    id: 'demo_5', eventId: 'demo', uploaderId: 'u5', uploaderName: 'Riya',
-    uri: 'https://images.unsplash.com/photo-1544717297-fa95b6ee9643?w=400',
-    timestamp: new Date().toISOString(), uploadStatus: 'completed',
-  },
-  {
-    id: 'demo_6', eventId: 'demo', uploaderId: 'u6', uploaderName: 'Chris',
-    uri: 'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?w=400',
-    timestamp: new Date().toISOString(), uploadStatus: 'completed',
-  },
-];
-
-export const DEFAULT_FLASH_REMOVAL_REQUESTS: FlashAlbumRemovalRequest[] = [
-  {
-    id: 'req_1',
-    photoId: 'demo_1',
-    photoUri: 'https://images.unsplash.com/photo-1517649763962-0c623266ddc0?w=400',
-    reason: "I'm in the background, would rather not be up.",
-    addedBy: 'Priya',
-    addedAtLabel: 'Subtotal 7.00 AM',
-  },
-  {
-    id: 'req_2',
-    photoId: 'demo_5',
-    photoUri: 'https://images.unsplash.com/photo-1544717297-fa95b6ee9643?w=400',
-    reason: 'Could you take this one down? Thanks!',
-    addedBy: 'Guest',
-    addedAtLabel: 'Subtotal 7.15 AM',
-  },
+const FALLBACK_POSTERS = [
+  DiscoverPoster2,
+  DiscoverPoster3,
+  DiscoverPoster1,
+  WelcomeCollageImg,
+  HostWelcomeHero,
+  RunnerSunriseBg,
 ];
 
 function formatCountdown(totalSeconds: number): string {
   const h = Math.floor(totalSeconds / 3600);
   const m = Math.floor((totalSeconds % 3600) / 60);
   const s = totalSeconds % 60;
-  return [h, m, s].map(n => String(n).padStart(2, '0')).join(':');
+  return [h, m, s].map((n) => String(n).padStart(2, '0')).join(':');
 }
+
+const formatEventLabel = (raw: string): string => {
+  const cleaned = (raw || 'Event').replace(/\n/g, ' ').trim();
+  if (!cleaned) return 'Event';
+  if (cleaned === cleaned.toUpperCase()) {
+    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase();
+  }
+  return cleaned;
+};
 
 export interface HostFlashAlbumScreenProps {
   eventId?: string;
@@ -99,8 +71,8 @@ export interface HostFlashAlbumScreenProps {
 
 export const HostFlashAlbumScreen: React.FC<HostFlashAlbumScreenProps> = ({
   eventId = '',
-  eventName = 'SUNRISE BIKE TREK',
-  checkedInCount = 20,
+  eventName = '',
+  checkedInCount = 0,
   removalRequests: removalRequestsProp,
   onBack,
   onOpenRemovalRequests,
@@ -108,15 +80,16 @@ export const HostFlashAlbumScreen: React.FC<HostFlashAlbumScreenProps> = ({
 }) => {
   const [photos, setPhotos] = useState<AlbumPhoto[]>([]);
   const [loading, setLoading] = useState(true);
-  const [secondsLeft, setSecondsLeft] = useState(21 * 3600 + 60 + 49);
+  const [secondsLeft, setSecondsLeft] = useState(21 * 3600 + 14 * 60);
   const [localRequests, setLocalRequests] = useState<FlashAlbumRemovalRequest[]>(
-    removalRequestsProp ?? DEFAULT_FLASH_REMOVAL_REQUESTS
+    removalRequestsProp ?? []
   );
   const [deleteTarget, setDeleteTarget] = useState<AlbumPhoto | null>(null);
+  const [uploading, setUploading] = useState(false);
 
   const removalRequests = removalRequestsProp ?? localRequests;
   const pendingPhotoIds = useMemo(
-    () => new Set(removalRequests.map(r => r.photoId)),
+    () => new Set(removalRequests.map((r) => r.photoId)),
     [removalRequests]
   );
 
@@ -124,21 +97,24 @@ export const HostFlashAlbumScreen: React.FC<HostFlashAlbumScreenProps> = ({
     setLoading(true);
     try {
       const fetched = eventId ? await albumService.getPhotos(eventId) : [];
-      setPhotos(
-        fetched.length > 0
-          ? fetched
-          : DEMO_PHOTOS.map(p => ({ ...p, eventId: eventId || 'demo' }))
-      );
+      setPhotos(fetched);
+      if (eventId) {
+        const removals = await albumService.getRemovalRequests(eventId);
+        if (onRemovalRequestsChange) onRemovalRequestsChange(removals);
+        else setLocalRequests(removals);
+      }
     } finally {
       setLoading(false);
     }
-  }, [eventId]);
+  }, [eventId, onRemovalRequestsChange]);
 
-  useEffect(() => { loadPhotos(); }, [loadPhotos]);
+  useEffect(() => {
+    loadPhotos();
+  }, [loadPhotos]);
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setSecondsLeft(prev => (prev > 0 ? prev - 1 : 0));
+      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(timer);
   }, []);
@@ -148,90 +124,171 @@ export const HostFlashAlbumScreen: React.FC<HostFlashAlbumScreenProps> = ({
     else setLocalRequests(next);
   };
 
+  const handleAddPhotos = async () => {
+    if (!eventId || uploading) return;
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission needed', 'Photo library access is required to add event photos.');
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        selectionLimit: 25,
+        quality: 0.6,
+        base64: true,
+      });
+      if (!res.canceled && res.assets?.length) {
+        setUploading(true);
+        const uris = res.assets
+          .map((a) => (a.base64 ? `data:image/jpeg;base64,${a.base64}` : a.uri))
+          .filter(Boolean);
+        const result = await albumService.uploadBatch(eventId, 'usr_host', 'Host', uris);
+        if (result?.uploaded?.length) {
+          setPhotos((prev) => [...result.uploaded, ...prev]);
+        }
+      }
+    } catch (err: any) {
+      Alert.alert('Upload', err?.message || 'Could not upload photos right now.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     await albumService.deletePhoto(deleteTarget.id, eventId);
-    setPhotos(prev => prev.filter(p => p.id !== deleteTarget.id));
-    updateRequests(removalRequests.filter(r => r.photoId !== deleteTarget.id));
+    setPhotos((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+    updateRequests(removalRequests.filter((r) => r.photoId !== deleteTarget.id));
     setDeleteTarget(null);
   };
 
+  const handleShareInstagram = async () => {
+    try {
+      const trackingUrl = buildPublicRsvpUrl(displayEventName, 'ig_story');
+      const caption = `⚡ ${displayEventName.toUpperCase()} — Flash Album\n📸 ${displayPhotoTotal} photos from ${displayCheckedIn} people checked in\n🔗 ${trackingUrl}\n\nTag ${ALTRCEW_INSTAGRAM_HANDLE} to get featured!\n#AltCrew #FlashAlbum`;
+      const result = await shareToInstagramStory(caption, trackingUrl);
+      if (result?.message) {
+        Alert.alert('Share to Instagram', result.message);
+      }
+    } catch {
+      Alert.alert('Share to Instagram', 'Could not open Instagram right now.');
+    }
+  };
+
   const openCount = removalRequests.length;
+  const displayEventName = formatEventLabel(eventName);
+  const displayCheckedIn = checkedInCount;
+  const displayPhotoTotal = photos.length;
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="light-content" />
       <View style={styles.container}>
-
-        {/* ── Top bar: back button + event name ── */}
-        <View style={styles.topBar}>
+        {/* Top Bar */}
+        <View style={styles.topHeader}>
           <TouchableOpacity
             onPress={onBack}
-            style={styles.backBtn}
-            accessibilityLabel="Go back"
+            activeOpacity={0.82}
+            style={styles.backCircleBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
           >
-            <Ionicons name="chevron-back" size={22} color={colors.black} />
+            <Ionicons name="chevron-back" size={20} color="#FFFFFF" />
           </TouchableOpacity>
-          <Text style={styles.eventNameHeader} numberOfLines={1}>
-            {eventName}
-          </Text>
-          <View style={styles.topBarSpacer} />
+
+          <View style={styles.countdownWrap}>
+            <Text style={styles.closesInLabel}>Closes in</Text>
+            <Text style={styles.countdownVal}>{formatCountdown(secondsLeft)}</Text>
+          </View>
         </View>
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
+          bounces={false}
           showsVerticalScrollIndicator={false}
         >
-          {/* ── Title row: FLASH ALBUM (orange) + countdown ── */}
-          <View style={styles.titleRow}>
-            <Text style={styles.flashTitle}>FLASH ALBUM</Text>
-            <Text style={styles.countdown}>{formatCountdown(secondsLeft)}</Text>
-          </View>
-
-          {/* ── Photo count + checked-in line ── */}
-          <Text style={styles.footerCaption}>
-            {photos.length} photos and videos · {checkedInCount} checked-in. Tap any to remove.
+          <Text style={styles.heading}>Flash album</Text>
+          <Text style={styles.subtitle}>
+            {displayEventName}. {displayPhotoTotal} photos and videos from {displayCheckedIn} people checked in
           </Text>
 
-          {/* ── Removal requests banner (orange pill) ── */}
-          {openCount > 0 && (
-            <TouchableOpacity
-              style={styles.removalBanner}
-              onPress={onOpenRemovalRequests}
-              activeOpacity={0.85}
-            >
-              <View style={styles.removalBannerContent}>
-                <View>
-                  <Text style={styles.removalBannerTitle}>
-                    {openCount} Removal request{openCount === 1 ? '' : 's'}
-                  </Text>
-                  <Text style={styles.removalBannerSub}>
-                    Guest asked you to take these down
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={20} color={colors.black} />
-              </View>
-            </TouchableOpacity>
-          )}
+          {/* Removal Requests White Card */}
+          <TouchableOpacity
+            onPress={onOpenRemovalRequests}
+            activeOpacity={0.88}
+            style={styles.requestsCard}
+          >
+            <View style={styles.reqCountBadge}>
+              <Text style={styles.reqCountText}>{openCount}</Text>
+            </View>
+            <View style={styles.reqCopy}>
+              <Text style={styles.reqTitle}>Removal requests</Text>
+              <Text style={styles.reqSub}>
+                {openCount > 0
+                  ? 'Guests asked you to take these down'
+                  : 'All clear for now'}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#6D6C67" />
+          </TouchableOpacity>
 
-          {/* ── Photo grid ── */}
+          <Text style={styles.gridCaption}>You can remove any photo. Tap to open.</Text>
+
+          <TouchableOpacity
+            onPress={handleAddPhotos}
+            disabled={uploading || !eventId}
+            activeOpacity={0.86}
+            style={styles.addPhotosBtn}
+          >
+            {uploading ? (
+              <ActivityIndicator size="small" color="#111214" />
+            ) : (
+              <>
+                <Ionicons name="add" size={18} color="#111214" />
+                <Text style={styles.addPhotosText}>Add photos</Text>
+              </>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={handleShareInstagram}
+            activeOpacity={0.86}
+            style={styles.shareInstagramBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Share to Instagram"
+          >
+            <Ionicons name="logo-instagram" size={18} color="#FFFFFF" />
+            <Text style={styles.shareInstagramText}>Share to Instagram</Text>
+          </TouchableOpacity>
+
           {loading ? (
-            <ActivityIndicator color={colors.orange} style={{ marginVertical: 40 }} />
+            <ActivityIndicator color="#FFFFFF" style={{ marginTop: 32 }} />
+          ) : photos.length === 0 ? (
+            <View style={{ paddingVertical: 32, alignItems: 'center' }}>
+              <Text style={styles.subtitle}>No photos shared yet.</Text>
+            </View>
           ) : (
-            <View style={styles.grid}>
-              {photos.map(photo => {
-                const flagged = pendingPhotoIds.has(photo.id);
+            <View style={styles.gridWrap}>
+              {photos.map((photo, idx) => {
+                const isAsked = pendingPhotoIds.has(photo.id);
+                const resolvedUri = resolveMediaUrl(photo.uri);
+                const imgSource = resolvedUri
+                  ? { uri: resolvedUri }
+                  : FALLBACK_POSTERS[idx % FALLBACK_POSTERS.length];
+
                 return (
                   <TouchableOpacity
                     key={photo.id}
-                    style={styles.gridCell}
-                    activeOpacity={0.9}
                     onPress={() => setDeleteTarget(photo)}
+                    activeOpacity={0.86}
+                    style={styles.gridTile}
                   >
-                    <Image source={{ uri: photo.uri }} style={styles.gridImage} />
-                    {flagged && (
-                      <View style={styles.flaggedOverlay}>
-                        <Text style={styles.flaggedText}>ASKED TO{'\n'}REMOVE</Text>
+                    <Image source={imgSource} style={styles.gridImg} resizeMode="cover" />
+                    {isAsked && (
+                      <View style={styles.askedPill}>
+                        <Text style={styles.askedText}>Asked</Text>
                       </View>
                     )}
                   </TouchableOpacity>
@@ -242,51 +299,41 @@ export const HostFlashAlbumScreen: React.FC<HostFlashAlbumScreenProps> = ({
         </ScrollView>
       </View>
 
-      {/* ── Screen 59c: Delete confirmation modal sheet ── */}
+      {/* H64b: Delete a photo floating modal */}
       <Modal
-        visible={deleteTarget != null}
+        visible={Boolean(deleteTarget)}
         transparent
-        animationType="slide"
+        animationType="fade"
         onRequestClose={() => setDeleteTarget(null)}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setDeleteTarget(null)}>
-          <Pressable style={styles.modalSheet} onPress={e => e.stopPropagation()}>
-            {/* X close button */}
-            <TouchableOpacity
-              style={styles.modalCloseBtn}
-              onPress={() => setDeleteTarget(null)}
-              accessibilityLabel="Close"
-            >
-              <Ionicons name="close" size={20} color={colors.black} />
-            </TouchableOpacity>
+        <Pressable style={styles.sheetBackdrop} onPress={() => setDeleteTarget(null)}>
+          <Pressable style={styles.sheetCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.trashIconCircle}>
+              <Ionicons name="trash-outline" size={20} color="#111214" />
+            </View>
 
-            {/* Title: DELETE PRIYA'S PHOTO? */}
-            <Text style={styles.modalTitle}>
-              DELETE {(deleteTarget?.uploaderName ?? 'GUEST').toUpperCase()}&apos;S{'\n'}PHOTO?
+            <Text style={styles.deleteHeading}>
+              Delete {deleteTarget?.uploaderName ? `${deleteTarget.uploaderName}'s` : 'this'} photo?
             </Text>
-
-            {/* Body text */}
-            <Text style={styles.modalBody}>
+            <Text style={styles.deleteSubtitle}>
               As the host you can remove any photo, whoever added it.{' '}
-              {deleteTarget?.uploaderName || 'They'} gets told it was taken down. People who saved it keep their copy.
+              {deleteTarget?.uploaderName || 'The uploader'} gets told it was taken down. People who saved it keep their copy.
             </Text>
 
-            {/* DELETE FOR EVERYONE — red */}
             <TouchableOpacity
-              style={styles.deleteEveryoneBtn}
               onPress={confirmDelete}
-              activeOpacity={0.85}
+              activeOpacity={0.88}
+              style={styles.redPillBtn}
             >
-              <Text style={styles.deleteEveryoneText}>DELETE FOR EVERYONE</Text>
+              <Text style={styles.redPillText}>Delete for everyone</Text>
             </TouchableOpacity>
 
-            {/* Keep it — cream outline */}
             <TouchableOpacity
-              style={styles.keepModalBtn}
               onPress={() => setDeleteTarget(null)}
-              activeOpacity={0.85}
+              activeOpacity={0.75}
+              style={styles.keepBtn}
             >
-              <Text style={styles.keepModalText}>Keep it</Text>
+              <Text style={styles.keepText}>Keep it</Text>
             </TouchableOpacity>
           </Pressable>
         </Pressable>
@@ -298,213 +345,231 @@ export const HostFlashAlbumScreen: React.FC<HostFlashAlbumScreenProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: '#0B0C0E',
   },
   container: {
     flex: 1,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: '#0B0C0E',
   },
-
-  /* ── Top bar ── */
-  topBar: {
+  topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 10,
-    paddingBottom: 10,
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 6,
   },
-  backBtn: {
+  backCircleBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: colors.cream,
+    backgroundColor: '#222327',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  eventNameHeader: {
-    flex: 1,
-    fontFamily: typography.chip.fontFamily,
-    fontSize: 13,
-    color: colors.cream,
-    textAlign: 'center',
-    letterSpacing: 0.8,
-    marginHorizontal: 8,
-    textTransform: 'uppercase',
+  countdownWrap: {
+    alignItems: 'flex-end',
   },
-  topBarSpacer: { width: 40 },
-
-  /* ── Scroll ── */
+  closesInLabel: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 11,
+    color: '#9A9994',
+  },
+  countdownVal: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 16,
+    color: '#FFFFFF',
+  },
   scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 32,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 28,
   },
-
-  /* ── Title row: FLASH ALBUM + countdown ── */
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  flashTitle: {
-    fontFamily: typography.posterMd.fontFamily,
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
     fontSize: 32,
-    lineHeight: 34,
-    color: colors.orange,
-    letterSpacing: 0.4,
+    lineHeight: 36,
+    color: '#FFFFFF',
   },
-  countdown: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    color: colors.cream,
-    letterSpacing: 1.2,
-    fontWeight: '700',
+  subtitle: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#9A9994',
+    marginTop: 6,
+    marginBottom: 16,
   },
-
-  /* ── Caption ── */
-  footerCaption: {
-    fontFamily: typography.meta.fontFamily,
-    fontSize: 12,
-    color: '#8A8A8E',
-    marginBottom: 14,
-  },
-
-  /* ── Removal requests banner ── */
-  removalBanner: {
-    backgroundColor: colors.orange,
-    borderRadius: radius.card,
-    padding: 16,
-    marginBottom: 14,
-    borderWidth: 2,
-    borderColor: colors.black,
-  },
-  removalBannerContent: {
+  requestsCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    marginBottom: 14,
   },
-  removalBannerTitle: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    color: colors.black,
-    fontWeight: '700',
-    marginBottom: 3,
+  reqCountBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#0F1012',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
   },
-  removalBannerSub: {
-    fontFamily: typography.body.fontFamily,
+  reqCountText: {
+    fontFamily: ONBOARDING_FONTS.bold,
     fontSize: 13,
-    color: colors.black,
-    opacity: 0.82,
+    color: '#FFFFFF',
   },
-
-  /* ── Photo grid ── */
-  grid: {
+  reqCopy: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  reqTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
+    color: '#111214',
+  },
+  reqSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#7A7974',
+    marginTop: 2,
+  },
+  gridCaption: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#9A9994',
+    marginBottom: 12,
+  },
+  addPhotosBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    height: 44,
+    gap: 6,
+    marginBottom: 10,
+  },
+  addPhotosText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#111214',
+  },
+  shareInstagramBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#181A1F',
+    borderWidth: 1,
+    borderColor: '#2B2E38',
+    borderRadius: 999,
+    height: 44,
+    gap: 8,
+    marginBottom: 14,
+  },
+  shareInstagramText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#FFFFFF',
+  },
+  gridWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: GRID_GAP,
+    justifyContent: 'space-between',
+    rowGap: 8,
   },
-  gridCell: {
-    width: cellSize,
-    height: cellSize,
-    borderRadius: 8,
+  gridTile: {
+    width: '32%',
+    aspectRatio: 1,
+    borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#1E1E1E',
+    backgroundColor: '#1E1F23',
   },
-  gridImage: {
+  gridImg: {
     width: '100%',
     height: '100%',
   },
-  flaggedOverlay: {
+  askedPill: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(242, 107, 29, 0.85)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 4,
+    left: 6,
+    bottom: 6,
+    backgroundColor: 'rgba(15, 16, 18, 0.86)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
   },
-  flaggedText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 10,
-    lineHeight: 12,
-    color: colors.cream,
-    textAlign: 'center',
-    letterSpacing: 0.4,
+  askedText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 10.5,
+    color: '#FFFFFF',
   },
 
-  /* ── Modal / Sheet (59c) ── */
-  modalBackdrop: {
+  /* H64b Delete modal */
+  sheetBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'rgba(0,0,0,0.56)',
     justifyContent: 'flex-end',
+    paddingHorizontal: 18,
+    paddingBottom: 42,
   },
-  modalSheet: {
-    backgroundColor: colors.cream,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: 24,
-    paddingTop: 16,
-    paddingBottom: 36,
-    borderWidth: 2,
-    borderColor: colors.black,
+  sheetCard: {
+    backgroundColor: STONE_BG,
+    borderRadius: 28,
+    paddingHorizontal: 22,
+    paddingTop: 22,
+    paddingBottom: 22,
+    alignItems: 'center',
   },
-  modalCloseBtn: {
-    alignSelf: 'flex-end',
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#E8E0D0',
+  trashIconCircle: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 12,
+    marginBottom: 14,
   },
-  modalTitle: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 28,
-    lineHeight: 30,
-    color: colors.black,
-    marginBottom: 12,
+  deleteHeading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 24,
+    lineHeight: 28,
+    color: '#111214',
+    textAlign: 'center',
   },
-  modalBody: {
-    fontFamily: typography.body.fontFamily,
+  deleteSubtitle: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#6D6C67',
+    textAlign: 'center',
+    marginTop: 8,
+    marginBottom: 20,
+  },
+  redPillBtn: {
+    width: '100%',
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: '#B4281E',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+  },
+  redPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#FFFFFF',
+  },
+  keepBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+  },
+  keepText: {
+    fontFamily: ONBOARDING_FONTS.bold,
     fontSize: 14,
-    lineHeight: 21,
-    color: '#44403C',
-    marginBottom: 24,
-  },
-  deleteEveryoneBtn: {
-    backgroundColor: colors.red,
-    borderRadius: 16,
-    paddingVertical: 16,
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: colors.black,
-    marginBottom: 10,
-  },
-  deleteEveryoneText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 18,
-    color: colors.cream,
-    letterSpacing: 0.4,
-  },
-  keepModalBtn: {
-    backgroundColor: colors.cream,
-    borderRadius: 16,
-    paddingVertical: 16,
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: colors.black,
-  },
-  keepModalText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 17,
-    color: colors.black,
-    fontWeight: '600',
+    color: '#111214',
+    textDecorationLine: 'underline',
   },
 });
-
-export default HostFlashAlbumScreen;

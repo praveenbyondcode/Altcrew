@@ -7,21 +7,19 @@ import {
   StatusBar,
   ScrollView,
   TouchableOpacity,
+  Image,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  StepHeader,
-  Button,
-  Sticker,
-} from '../../components/headliner';
-import { HostPhotoSheet } from './HostPhotoSheet';
+import * as ImagePicker from 'expo-image-picker';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { EventBuilderHeader, STONE_BG } from './EventBuilderHeader';
+
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
+const DiscoverPoster2 = require('../../../assets/discover_poster_2.jpg');
+const DiscoverPoster3 = require('../../../assets/discover_poster_3.jpg');
+const WelcomeCollageImg = require('../../../assets/welcome_collage.jpg');
+const HostWelcomeHero = require('../../../assets/host_welcome_hero.jpg');
 
 export type CoverTheme = 'orange' | 'cobalt' | 'green' | 'pink' | 'gray';
 
@@ -29,42 +27,88 @@ export interface HostEventCoverScreenProps {
   eventName?: string;
   dateTime?: string;
   initialTheme?: CoverTheme;
+  initialCoverUri?: string | null;
   onBack: () => void;
-  onNext: (theme: CoverTheme) => void;
-  onQuickPublish?: (theme: CoverTheme) => void;
+  onExitBuilder?: () => void;
+  onDeleteDraft?: () => void;
+  onNext: (theme: CoverTheme, customUri?: string | null) => void;
+  onQuickPublish?: (theme: CoverTheme, customUri?: string | null) => void;
   onOpenPhotoPicker?: () => void;
+  onOpenPastPhotos?: (theme: CoverTheme, customUri?: string | null) => void;
 }
 
-export const HostEventCoverScreen: React.FC<HostEventCoverScreenProps> = ({
-  eventName = 'YOUR EVENT',
-  dateTime = '',
-  initialTheme = 'orange',
-  onBack,
-  onNext,
-  onQuickPublish,
-  onOpenPhotoPicker,
-}) => {
-  const [selectedTheme, setSelectedTheme] = useState<CoverTheme>(initialTheme);
-  const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
+const COVER_OPTIONS: { id: CoverTheme; image: any }[] = [
+  { id: 'orange', image: DiscoverPoster1 },
+  { id: 'cobalt', image: DiscoverPoster2 },
+  { id: 'green', image: DiscoverPoster3 },
+  { id: 'pink', image: WelcomeCollageImg },
+  { id: 'gray', image: HostWelcomeHero },
+];
 
-  const themeOptions: { id: CoverTheme; bgColor: string; icon: string }[] = [
-    { id: 'orange', bgColor: colors.orange, icon: 'triangle' },
-    { id: 'cobalt', bgColor: colors.cobalt, icon: 'image' },
-    { id: 'green', bgColor: colors.green, icon: 'bicycle' },
-    { id: 'pink', bgColor: colors.pink, icon: 'body' },
-    { id: 'gray', bgColor: '#2C2C2C', icon: 'walk' },
-  ];
+export const HostEventCoverScreen: React.FC<HostEventCoverScreenProps> = ({
+  eventName,
+  initialTheme = 'orange',
+  initialCoverUri = null,
+  onBack,
+  onExitBuilder,
+  onDeleteDraft,
+  onNext,
+  onOpenPastPhotos,
+}) => {
+  const [selectedTheme, setSelectedTheme] = useState<CoverTheme>(initialTheme || 'orange');
+  const [customUri, setCustomUri] = useState<string | null>(initialCoverUri);
+
+  const handleUploadCover = async () => {
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(
+          'Permission needed',
+          'Photo library access is required to upload a cover image.'
+        );
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [4, 5],
+        quality: 0.72,
+        base64: true,
+      });
+      if (!res.canceled && res.assets?.[0]) {
+        const asset = res.assets[0];
+        let nextUri = asset.base64
+          ? `data:image/jpeg;base64,${asset.base64}`
+          : asset.uri;
+        if (nextUri && nextUri.startsWith('blob:') && typeof fetch !== 'undefined' && typeof FileReader !== 'undefined') {
+          try {
+            const blob = await (await fetch(nextUri)).blob();
+            nextUri = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve(String(reader.result || asset.uri));
+              reader.onerror = reject;
+              reader.readAsDataURL(blob);
+            });
+          } catch {}
+        }
+        setCustomUri(nextUri);
+      }
+    } catch {
+      Alert.alert('Upload', 'Could not open photo library.');
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="light-content" />
       <View style={styles.container}>
-        {/* Step 6/8 Header */}
-        <StepHeader
+        <EventBuilderHeader
           currentStep={6}
-          totalSteps={9}
+          totalSteps={8}
           onBack={onBack}
-          icon="back"
+          onExitBuilder={onExitBuilder}
+          onDeleteDraft={onDeleteDraft}
+          eventName={eventName}
         />
 
         <ScrollView
@@ -72,141 +116,92 @@ export const HostEventCoverScreen: React.FC<HostEventCoverScreenProps> = ({
           bounces={false}
           showsVerticalScrollIndicator={false}
         >
-          {/* Main Title */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleCream}>PICK A</Text>
-            <Text style={styles.titleOrange}>COVER</Text>
-            <Text style={styles.subtitle}>
-              Choose one of ours, or upload your own photo.
-            </Text>
-          </View>
+          <Text style={styles.heading}>Pick a cover</Text>
+          <Text style={styles.subtitle}>Choose one, or upload your own photo.</Text>
 
-          {/* Large Poster Preview Card */}
-          <View style={styles.posterPreviewWrapper}>
-            <View
-              style={[
-                styles.posterCard,
-                {
-                  backgroundColor:
-                    selectedTheme === 'orange'
-                      ? colors.orange
-                      : selectedTheme === 'cobalt'
-                      ? colors.cobalt
-                      : selectedTheme === 'green'
-                      ? colors.green
-                      : selectedTheme === 'pink'
-                      ? colors.pink
-                      : '#2C2C2C',
-                },
-              ]}
-            >
-              {/* Dotted sky pattern */}
-              <View style={styles.skyDotsGrid}>
-                {Array.from({ length: 48 }).map((_, i) => (
-                  <View key={i} style={styles.skyDot} />
-                ))}
-              </View>
-
-              {/* Date & Time pill badge */}
-              <View style={styles.dateTimeBadge}>
-                <Text style={styles.dateTimeText}>{dateTime}</Text>
-              </View>
-
-              {/* Mountain Silhouettes */}
-              <View style={styles.mountainGraphic}>
-                <View style={styles.mountainPeakLeft} />
-                <View style={styles.mountainPeakRight} />
-              </View>
-
-              {/* Event Name text across the mountain */}
-              <View style={styles.posterTitleContainer}>
-                <Text style={styles.posterTitleText}>{eventName}</Text>
-              </View>
-
-              {/* PREVIEW Pink Sticker */}
-              <View style={styles.previewStickerWrapper}>
-                <Sticker
-                  text="PREVIEW"
-                  color="#FF80BF"
-                  textColor={colors.black}
-                  rotation="5deg"
-                />
-              </View>
-            </View>
-          </View>
-
-          {/* Theme Selector Thumbnails */}
-          <View style={styles.thumbnailsRow}>
-            {themeOptions.map((item) => {
-              const isSelected = selectedTheme === item.id;
+          {/* 3x2 Cover Grid */}
+          <View style={styles.gridWrap}>
+            {COVER_OPTIONS.map((opt) => {
+              const isSelected = !customUri && selectedTheme === opt.id;
               return (
                 <TouchableOpacity
-                  key={item.id}
-                  onPress={() => setSelectedTheme(item.id)}
-                  style={[
-                    styles.thumbnailCard,
-                    { backgroundColor: item.bgColor },
-                    isSelected && styles.thumbnailSelected,
-                  ]}
-                  activeOpacity={0.8}
+                  key={opt.id}
+                  onPress={() => {
+                    setCustomUri(null);
+                    setSelectedTheme(opt.id);
+                  }}
+                  activeOpacity={0.88}
+                  style={[styles.gridTile, isSelected && styles.gridTileSelected]}
                 >
-                  <View style={styles.thumbMountain} />
+                  <Image source={opt.image} style={styles.tileImage} resizeMode="cover" />
+                  {isSelected && (
+                    <View style={styles.checkBadge}>
+                      <Ionicons name="checkmark" size={12} color="#FFFFFF" />
+                    </View>
+                  )}
                 </TouchableOpacity>
               );
             })}
 
-            {/* Custom upload thumbnail */}
+            {/* 6th Tile: Upload */}
             <TouchableOpacity
-              style={styles.thumbnailCustom}
-              activeOpacity={0.8}
-              onPress={() => {
-                if (onOpenPhotoPicker) {
-                  onOpenPhotoPicker();
-                } else {
-                  setPhotoSheetVisible(true);
-                }
-              }}
+              onPress={handleUploadCover}
+              activeOpacity={0.85}
+              style={[
+                styles.gridTile,
+                styles.uploadTile,
+                Boolean(customUri) && styles.gridTileSelected,
+              ]}
             >
-              <Ionicons name="add" size={24} color={colors.cream} />
+              {customUri ? (
+                <>
+                  <Image source={{ uri: customUri }} style={styles.tileImage} resizeMode="cover" />
+                  <View style={styles.checkBadge}>
+                    <Ionicons name="checkmark" size={12} color="#FFFFFF" />
+                  </View>
+                </>
+              ) : (
+                <View style={styles.uploadInner}>
+                  <Ionicons name="share-outline" size={20} color="#F3F4F2" />
+                  <Text style={styles.uploadText}>Upload</Text>
+                </View>
+              )}
             </TouchableOpacity>
           </View>
 
-          {/* Caption */}
           <Text style={styles.captionText}>
             This shows on your event page and when people share it.
           </Text>
+
+          {/* Add past event photos card */}
+          <TouchableOpacity
+            onPress={() => {
+              if (onOpenPastPhotos) onOpenPastPhotos(selectedTheme, customUri);
+              else onNext(selectedTheme, customUri);
+            }}
+            activeOpacity={0.86}
+            style={styles.pastPhotosCard}
+          >
+            <Ionicons name="images-outline" size={20} color="#111214" style={{ marginRight: 12 }} />
+            <View style={styles.pastPhotosCopy}>
+              <Text style={styles.pastPhotosTitle}>Add past event photos</Text>
+              <Text style={styles.pastPhotosSub}>
+                Optional. People book more when they can see it.
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#6D6C67" />
+          </TouchableOpacity>
         </ScrollView>
 
-        {/* Bottom CTA */}
-        <View style={styles.bottomSection}>
-          <Button
-            title="CONTINUE (6/9) →"
-            onPress={() => onNext(selectedTheme)}
-            variant="cream"
-          />
-          {onQuickPublish && (
-            <TouchableOpacity
-              onPress={() => onQuickPublish(selectedTheme)}
-              style={styles.quickPublishTouch}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.quickPublishText}>⚡ QUICK PUBLISH NOW (FREE SESSION)</Text>
-            </TouchableOpacity>
-          )}
+        <View style={styles.bottomBar}>
+          <TouchableOpacity
+            onPress={() => onNext(selectedTheme, customUri)}
+            activeOpacity={0.88}
+            style={styles.blackPillBtn}
+          >
+            <Text style={styles.blackPillText}>Next</Text>
+          </TouchableOpacity>
         </View>
-
-        {/* Add a Photo Bottom Sheet Modal */}
-        <HostPhotoSheet
-          visible={photoSheetVisible}
-          title="ADD A PHOTO"
-          subtitle="A clear photo of your face works best."
-          onClose={() => setPhotoSheetVisible(false)}
-          onPhotoSelected={(uri) => {
-            // Set custom photo or gray theme
-            setSelectedTheme('gray');
-            setPhotoSheetVisible(false);
-          }}
-        />
       </View>
     </SafeAreaView>
   );
@@ -215,204 +210,125 @@ export const HostEventCoverScreen: React.FC<HostEventCoverScreenProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
+    paddingHorizontal: 20,
+    paddingTop: 14,
     paddingBottom: 24,
   },
-  headlineContainer: {
-    marginBottom: 20,
-  },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.orange,
-    letterSpacing: 0.5,
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: '#F3F4F2',
   },
   subtitle: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    color: colors.cream,
-    opacity: 0.85,
-    marginTop: 8,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    color: '#B9BCBF',
+    marginTop: 6,
+    marginBottom: 18,
   },
-  posterPreviewWrapper: {
-    alignItems: 'center',
-    marginVertical: 12,
-  },
-  posterCard: {
-    width: 250,
-    height: 330,
-    borderRadius: 16,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
-    overflow: 'hidden',
-    position: 'relative',
-    backgroundColor: colors.orange,
-  },
-  skyDotsGrid: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 200,
+  gridWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 14,
-    padding: 12,
-    opacity: 0.8,
-  },
-  skyDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.black,
-  },
-  dateTimeBadge: {
-    position: 'absolute',
-    top: 14,
-    left: 14,
-    backgroundColor: colors.cream,
-    borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    zIndex: 2,
-  },
-  dateTimeText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 11,
-    color: colors.black,
-    letterSpacing: 0.5,
-  },
-  mountainGraphic: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 220,
-  },
-  mountainPeakLeft: {
-    position: 'absolute',
-    bottom: 0,
-    left: -20,
-    width: 170,
-    height: 200,
-    backgroundColor: colors.black,
-    transform: [{ rotate: '45deg' }],
-  },
-  mountainPeakRight: {
-    position: 'absolute',
-    bottom: 0,
-    right: -25,
-    width: 180,
-    height: 180,
-    backgroundColor: colors.black,
-    transform: [{ rotate: '45deg' }],
-  },
-  posterTitleContainer: {
-    position: 'absolute',
-    bottom: 16,
-    left: 16,
-    right: 16,
-    zIndex: 3,
-  },
-  posterTitleText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 32,
-    lineHeight: 34,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  previewStickerWrapper: {
-    position: 'absolute',
-    top: 8,
-    right: 6,
-    zIndex: 4,
-  },
-  thumbnailsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 20,
-    marginBottom: 12,
+    rowGap: 10,
   },
-  thumbnailCard: {
-    flex: 1,
-    height: 60,
-    borderRadius: 10,
+  gridTile: {
+    width: '31.5%',
+    aspectRatio: 0.85,
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: '#1D1D1F',
     borderWidth: 2,
     borderColor: 'transparent',
-    overflow: 'hidden',
-    position: 'relative',
-    backgroundColor: colors.orange,
   },
-  thumbnailSelected: {
-    borderColor: colors.orange,
-    borderWidth: 2.5,
+  gridTileSelected: {
+    borderColor: '#F3F4F2',
   },
-  thumbMountain: {
+  tileImage: {
+    width: '100%',
+    height: '100%',
+  },
+  checkBadge: {
     position: 'absolute',
-    bottom: -10,
-    left: 4,
-    right: 4,
-    height: 40,
-    backgroundColor: colors.black,
-    transform: [{ rotate: '45deg' }],
-  },
-  thumbnailCustom: {
-    flex: 1,
-    height: 60,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: colors.cream,
-    borderStyle: 'dashed',
+    top: 6,
+    right: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#0F1012',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  uploadTile: {
+    backgroundColor: '#1D1D1F',
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(243,244,242,0.36)',
+  },
+  uploadInner: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  uploadText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 12.5,
+    color: '#F3F4F2',
   },
   captionText: {
-    fontFamily: typography.info.fontFamily,
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 12,
-    color: '#8A8A8A',
-    textAlign: 'center',
-    marginTop: 6,
-    marginBottom: 12,
-  },
-  bottomSection: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 24,
-    paddingTop: 8,
-  },
-  quickPublishTouch: {
+    color: '#B9BCBF',
     marginTop: 12,
-    paddingVertical: 12,
+    marginBottom: 16,
+  },
+  pastPhotosCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+  },
+  pastPhotosCopy: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  pastPhotosTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#111214',
+  },
+  pastPhotosSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#7A7974',
+    marginTop: 2,
+  },
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 22,
+  },
+  blackPillBtn: {
+    height: 56,
+    borderRadius: 999,
+    backgroundColor: '#F3F4F2',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1E1E1E',
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: colors.orange,
   },
-  quickPublishText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 13,
-    color: colors.orange,
-    letterSpacing: 1.2,
+  blackPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15.5,
+    color: '#0A0A0B',
   },
 });
-
-export default HostEventCoverScreen;

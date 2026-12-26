@@ -1,292 +1,321 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   Modal,
   TouchableOpacity,
-  Pressable,
+  SafeAreaView,
+  StatusBar,
+  ScrollView,
+  Image,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  typography,
-  radius,
-} from '../../theme/headliner';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG } from '../../features/tickets/BookingConfirmationViews';
+
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
 
 export interface HostDeleteAccountSheetProps {
   visible: boolean;
   eventName?: string;
+  eventDateStr?: string;
   ticketsSold?: number;
   pendingPayout?: string;
+  membershipName?: string;
+  membershipMembers?: number;
   onClose: () => void;
   onGoToEvent?: () => void;
-  onConfirmDelete?: () => void;
+  onGoToMembership?: () => void;
+  onConfirmDelete?: () => Promise<void> | void;
 }
 
 export const HostDeleteAccountSheet: React.FC<HostDeleteAccountSheetProps> = ({
   visible,
   eventName = '',
+  eventDateStr = '',
   ticketsSold = 0,
-  pendingPayout = '₹0',
+  membershipName = '',
+  membershipMembers = 0,
   onClose,
   onGoToEvent,
+  onGoToMembership,
   onConfirmDelete,
 }) => {
-  const hasPendingObligations = Boolean(
-    (eventName && ticketsSold > 0) ||
-    (pendingPayout && pendingPayout !== '₹0' && pendingPayout !== '₹0.00')
-  );
+  const [isDeleting, setIsDeleting] = useState(false);
+  const isBlocked = Boolean(ticketsSold > 0 || membershipMembers > 0);
+  const displayEventTitle =
+    eventName && eventName.trim()
+      ? eventName.trim() === eventName.trim().toUpperCase()
+        ? eventName.trim().charAt(0).toUpperCase() + eventName.trim().slice(1).toLowerCase()
+        : eventName.trim()
+      : 'Active event';
+  const displayTickets = ticketsSold;
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <Pressable style={styles.modalOverlay} onPress={onClose}>
-        <Pressable
-          style={styles.sheetContainer}
-          onPress={(e) => e.stopPropagation()}
-        >
-          {/* Top Drag Handle */}
-          <View style={styles.handleBar} />
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar barStyle="dark-content" />
+        <View style={styles.container}>
+          <View style={styles.topHeader}>
+            <TouchableOpacity
+              onPress={onClose}
+              activeOpacity={0.82}
+              style={styles.closeCircleBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+            >
+              <Ionicons name="close" size={20} color="#111214" />
+            </TouchableOpacity>
+          </View>
 
-          {hasPendingObligations ? (
-            <>
-              {/* Header Title in 2 lines */}
-              <Text style={styles.headerTitle}>
-                YOU CAN'T DELETE{'\n'}YOUR ACCOUNT YET
-              </Text>
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            bounces={false}
+            showsVerticalScrollIndicator={false}
+          >
+            {isBlocked ? (
+              <>
+                <Text style={styles.heading}>You can&apos;t delete your account yet</Text>
+                <Text style={styles.subtitle}>
+                  People have paid for your events. Sort these out first so nobody loses money.
+                </Text>
 
-              {/* Subtitle description */}
-              <Text style={styles.subtitle}>
-                People have paid for your events. Sort these out first so nobody loses their money.
-              </Text>
+                {/* Blocking Reasons White Card */}
+                <View style={styles.whiteCard}>
+                  {ticketsSold > 0 && (
+                    <TouchableOpacity
+                      onPress={onGoToEvent || onClose}
+                      activeOpacity={0.82}
+                      style={styles.reasonRow}
+                    >
+                      <Image source={DiscoverPoster1} style={styles.eventThumb} resizeMode="cover" />
+                      <View style={styles.reasonCopy}>
+                        <Text style={styles.reasonTitle}>{displayEventTitle}</Text>
+                        <Text style={styles.reasonSub}>
+                          {displayTickets} paid {displayTickets === 1 ? 'ticket' : 'tickets'}
+                          {eventDateStr ? `. ${eventDateStr}` : ''}
+                        </Text>
+                      </View>
+                      <Text style={styles.goLink}>Go</Text>
+                    </TouchableOpacity>
+                  )}
 
-              {/* Blocking reasons list */}
-              <View style={styles.reasonsList}>
-                {/* Reason 1: Event with sold tickets */}
-                {Boolean(eventName && ticketsSold > 0) && (
-                  <TouchableOpacity
-                    onPress={onGoToEvent}
-                    activeOpacity={0.7}
-                    style={styles.reasonRow}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${eventName}. ${ticketsSold} ticket sold. Cancel it or hand it to a co-host`}
-                  >
-                    <View style={styles.iconCircle}>
-                      <Ionicons name="ticket-outline" size={18} color={colors.cream} />
-                    </View>
-                    <View style={styles.reasonTextCol}>
-                      <Text style={styles.reasonTitle}>{eventName}</Text>
-                      <Text style={styles.reasonSubtitle}>
-                        {ticketsSold} ticket sold · Cancel it or hand it to a co-host
-                      </Text>
-                    </View>
-                    <Ionicons name="chevron-forward" size={18} color={colors.black} />
-                  </TouchableOpacity>
-                )}
+                  {ticketsSold > 0 && membershipMembers > 0 && <View style={styles.divider} />}
 
-                {/* Reason 2: Pending payout */}
-                {Boolean(pendingPayout && pendingPayout !== '₹0' && pendingPayout !== '₹0.00') && (
-                  <View style={styles.reasonRow}>
-                    <View style={styles.iconCircle}>
-                      <Ionicons name="cash-outline" size={18} color={colors.cream} />
-                    </View>
-                    <View style={styles.reasonTextCol}>
-                      <Text style={styles.reasonTitle}>{pendingPayout} waiting to be paid out</Text>
-                      <Text style={styles.reasonSubtitle}>Arrives after the event</Text>
-                    </View>
-                  </View>
-                )}
-              </View>
+                  {membershipMembers > 0 && (
+                    <TouchableOpacity
+                      onPress={onGoToMembership || onGoToEvent || onClose}
+                      activeOpacity={0.82}
+                      style={styles.reasonRow}
+                    >
+                      <View style={styles.starIconBox}>
+                        <Ionicons name="star-outline" size={18} color="#111214" />
+                      </View>
+                      <View style={styles.reasonCopy}>
+                        <Text style={styles.reasonTitle}>{membershipName || 'Crew membership'}</Text>
+                        <Text style={styles.reasonSub}>
+                          {membershipMembers} active {membershipMembers === 1 ? 'member' : 'members'}
+                        </Text>
+                      </View>
+                      <Text style={styles.goLink}>Go</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
 
-              {/* Primary Action Button: GO TO MY EVENT */}
-              {onGoToEvent && (
-                <TouchableOpacity
-                  onPress={onGoToEvent}
-                  activeOpacity={0.85}
-                  style={styles.primaryBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Go to my event"
-                >
-                  <Text style={styles.primaryBtnText}>GO TO MY EVENT</Text>
-                </TouchableOpacity>
-              )}
+                <Text style={styles.footerNote}>
+                  With no events or money left, deleting takes one tap and a code check.
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.heading}>Delete your account?</Text>
+                <Text style={styles.subtitle}>
+                  This removes your host account and hosted crews. This action cannot be undone.
+                </Text>
+              </>
+            )}
+          </ScrollView>
 
-              {/* Secondary Action Button: Close */}
+          <View style={styles.bottomBar}>
+            {isBlocked ? (
               <TouchableOpacity
-                onPress={onClose}
-                activeOpacity={0.8}
-                style={styles.closeBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
+                onPress={onGoToEvent || onClose}
+                activeOpacity={0.88}
+                style={styles.blackPillBtn}
               >
-                <Text style={styles.closeBtnText}>Close</Text>
+                <Text style={styles.blackPillText}>Go to my event</Text>
               </TouchableOpacity>
-
-              {/* Footer note */}
-              <Text style={styles.footerNote}>
-                With no events or money left, deleting takes one tap and a code check.
-              </Text>
-            </>
-          ) : (
-            <>
-              {/* Header Title */}
-              <Text style={styles.headerTitle}>
-                DELETE YOUR{'\n'}ACCOUNT?
-              </Text>
-
-              {/* Subtitle description */}
-              <Text style={styles.subtitle}>
-                This will remove your host account and deactivate your hosted crews. This cannot be undone.
-              </Text>
-
-              {/* Confirm Delete Button */}
+            ) : (
               <TouchableOpacity
-                onPress={onConfirmDelete || onClose}
-                activeOpacity={0.85}
-                style={styles.primaryBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Confirm delete account"
+                disabled={isDeleting}
+                onPress={async () => {
+                  if (isDeleting) return;
+                  if (!onConfirmDelete) {
+                    onClose();
+                    return;
+                  }
+                  setIsDeleting(true);
+                  try {
+                    await onConfirmDelete();
+                  } catch (err: any) {
+                    Alert.alert('Delete Failed', err?.message || 'Could not delete account. Please try again.');
+                  } finally {
+                    setIsDeleting(false);
+                  }
+                }}
+                activeOpacity={0.88}
+                style={[styles.redPillBtn, isDeleting && { opacity: 0.7 }]}
               >
-                <Text style={styles.primaryBtnText}>DELETE MY ACCOUNT</Text>
+                <Text style={styles.blackPillText}>{isDeleting ? 'Deleting...' : 'Delete my account'}</Text>
               </TouchableOpacity>
+            )}
 
-              {/* Cancel Button */}
-              <TouchableOpacity
-                onPress={onClose}
-                activeOpacity={0.8}
-                style={styles.closeBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Keep my account"
-              >
-                <Text style={styles.closeBtnText}>Keep my account</Text>
-              </TouchableOpacity>
-
-              {/* Footer note */}
-              <Text style={styles.footerNote}>
-                All your past hosted event data will be permanently cleared.
-              </Text>
-            </>
-          )}
-        </Pressable>
-      </Pressable>
+            <TouchableOpacity onPress={onClose} activeOpacity={0.75} style={styles.closeTextBtn}>
+              <Text style={styles.closeLinkText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </SafeAreaView>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  modalOverlay: {
+  safeArea: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.78)',
-    justifyContent: 'flex-end',
+    backgroundColor: STONE_BG,
   },
-  sheetContainer: {
-    backgroundColor: colors.cream,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: 20,
+  container: {
+    flex: 1,
+    backgroundColor: STONE_BG,
+  },
+  topHeader: {
+    paddingHorizontal: 18,
     paddingTop: 12,
-    paddingBottom: 28,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    paddingBottom: 6,
   },
-  handleBar: {
-    width: 44,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: '#C5BBA7',
-    alignSelf: 'center',
-    marginBottom: 16,
+  closeCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  headerTitle: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 32,
-    lineHeight: 34,
-    color: colors.black,
-    letterSpacing: 0.5,
-    marginBottom: 10,
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 24,
+  },
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 30,
+    lineHeight: 35,
+    color: '#111214',
   },
   subtitle: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 14.5,
-    lineHeight: 20,
-    color: '#1A1A1A',
-    marginBottom: 20,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#6D6C67',
+    marginTop: 8,
+    marginBottom: 18,
   },
-  reasonsList: {
-    marginBottom: 22,
-    gap: 14,
+  whiteCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    paddingHorizontal: 16,
   },
   reasonRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    paddingVertical: 15,
   },
-  iconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.black,
+  eventThumb: {
+    width: 42,
+    height: 46,
+    borderRadius: 10,
+    backgroundColor: '#111214',
+    marginRight: 12,
+  },
+  starIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: STONE_BG,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 14,
+    marginRight: 12,
   },
-  reasonTextCol: {
+  reasonCopy: {
     flex: 1,
+    paddingRight: 8,
   },
   reasonTitle: {
-    fontFamily: typography.bodyStrong.fontFamily,
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.black,
-    marginBottom: 2,
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
+    color: '#111214',
   },
-  reasonSubtitle: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 12.5,
-    color: '#746D5F',
+  reasonSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#7A7974',
+    marginTop: 2,
   },
-  primaryBtn: {
-    backgroundColor: colors.black,
-    borderRadius: radius.pill,
-    paddingVertical: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
+  goLink: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13.5,
+    color: '#111214',
+    textDecorationLine: 'underline',
+    paddingHorizontal: 4,
   },
-  primaryBtnText: {
-    fontFamily: typography.button.fontFamily,
-    fontSize: 19,
-    letterSpacing: 0.8,
-    color: colors.cream,
-    textTransform: 'uppercase',
-  },
-  closeBtn: {
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: colors.black,
-    borderRadius: radius.pill,
-    paddingVertical: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  closeBtnText: {
-    fontFamily: typography.bodyStrong.fontFamily,
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: colors.black,
+  divider: {
+    height: 1,
+    backgroundColor: '#ECEBE6',
   },
   footerNote: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 12.5,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
     lineHeight: 17,
-    color: '#7E7769',
-    textAlign: 'center',
-    paddingHorizontal: 12,
+    color: '#7A7974',
+    marginTop: 14,
+  },
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 22,
+  },
+  blackPillBtn: {
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  redPillBtn: {
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: '#B4281E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  blackPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#FFFFFF',
+  },
+  closeTextBtn: {
+    alignSelf: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginTop: 4,
+  },
+  closeLinkText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#111214',
+    textDecorationLine: 'underline',
   },
 });

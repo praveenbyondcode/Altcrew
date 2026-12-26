@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -13,8 +13,44 @@ import {
   Keyboard,
   Platform,
 } from 'react-native';
+
+export function useWebModalBackHandler(visible: boolean, onClose?: () => void) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'web' || typeof window === 'undefined' || !onCloseRef.current) {
+      return;
+    }
+    const modalKey = `modal_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    let closedByPop = false;
+    try {
+      window.history.pushState({ ...(window.history.state || {}), altcrewModal: modalKey }, '', window.location.href);
+    } catch {
+      return;
+    }
+
+    const onPopState = () => {
+      if (window.history.state?.altcrewModal !== modalKey) {
+        closedByPop = true;
+        onCloseRef.current?.();
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (!closedByPop && window.history.state?.altcrewModal === modalKey) {
+        try {
+          window.history.back();
+        } catch {}
+      }
+    };
+  }, [visible]);
+}
 import { Ionicons } from '@expo/vector-icons';
-import { borderRadius } from '../../theme';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { googleMapsService, PlaceSuggestion } from '../../services/googleMapsService';
 import { locationService, POPULAR_LOCATIONS, UserLocation } from '../../services/locationService';
 
 interface LocationSelectorModalProps {
@@ -33,52 +69,202 @@ export const LocationSelectorModal: React.FC<LocationSelectorModalProps> = ({
   compulsory = false,
 }) => {
   const [isDetectingGPS, setIsDetectingGPS] = useState(false);
-  const [customInput, setCustomInput] = useState('');
+  const [isSearching, setIsSearching] = useState(false);
+  const [isResolvingConfirm, setIsResolvingConfirm] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
   const [tempLocation, setTempLocation] = useState<UserLocation | null>(currentSelected || null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchRequestIdRef = useRef(0);
+
+  useWebModalBackHandler(visible && !compulsory, onClose);
 
   useEffect(() => {
-    if (currentSelected) {
-      setTempLocation(currentSelected);
-      setCustomInput(currentSelected.address || '');
+    if (visible) {
+      setTempLocation(currentSelected || null);
+      setSearchQuery('');
+      setSuggestions([]);
+      setErrorMessage(null);
+      setIsSearching(false);
+      setIsResolvingConfirm(false);
     }
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
   }, [currentSelected, visible]);
+
+  const handleQueryChange = (text: string) => {
+    setSearchQuery(text);
+    setErrorMessage(null);
+
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    const trimmed = text.trim();
+
+    if (trimmed.length < 2) {
+      setSuggestions([]);
+      setIsSearching(false);
+      return;
+    }
+
+    setIsSearching(true);
+    const reqId = ++searchRequestIdRef.current;
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const results = await googleMapsService.searchPlaces(
+          trimmed,
+          undefined,
+          currentSelected?.coordinates
+        );
+        if (reqId === searchRequestIdRef.current) {
+          setSuggestions(results.slice(0, 5));
+        }
+      } catch {
+        if (reqId === searchRequestIdRef.current) {
+          setSuggestions([]);
+        }
+      } finally {
+        if (reqId === searchRequestIdRef.current) {
+          setIsSearching(false);
+        }
+      }
+    }, 260);
+  };
 
   const handleUseCurrentLocation = async () => {
     setIsDetectingGPS(true);
-    setStatusMessage('Acquiring satellite GPS fix...');
+    setErrorMessage(null);
     try {
       const loc = await locationService.getCurrentLocation();
+      const hasValidCoords =
+        !!loc.coordinates &&
+        (Math.abs(loc.coordinates.latitude) > 0.001 ||
+          Math.abs(loc.coordinates.longitude) > 0.001);
+
+      if (!loc.isCurrentLocation || loc.address === 'Location unavailable' || !hasValidCoords) {
+        setErrorMessage(
+          'Could not access device GPS. Allow location permission or pick your area below.'
+        );
+        return;
+      }
+
       setTempLocation(loc);
-      setStatusMessage(`Detected: ${loc.address}`);
       onSelectLocation(loc);
       if (onClose) onClose();
     } catch {
-      setStatusMessage('Using local region fallback');
+      setErrorMessage('Could not detect your current GPS position. Search your area below.');
     } finally {
       setIsDetectingGPS(false);
     }
   };
 
-  const handleSelectMentioned = (mention: string) => {
-    const loc = locationService.fromMentionedLocation(mention);
+  const handleSelectSuggestion = (item: PlaceSuggestion) => {
+    const main = (item.mainText || item.description.split(',')[0] || '').trim();
+    const resolvedCity = (
+      item.city ||
+      item.description.split(',').slice(-2, -1)[0] ||
+      main
+    ).trim();
+    const formattedAddress =
+      resolvedCity && main.toLowerCase() !== resolvedCity.toLowerCase()
+        ? `${main}, ${resolvedCity}`
+        : main || item.description;
+
+    const loc: UserLocation = {
+      address: formattedAddress,
+      city: resolvedCity || main,
+      neighborhood: main || resolvedCity,
+      coordinates: item.coordinates,
+      isCurrentLocation: false,
+    };
+
+    if (!loc.coordinates) {
+      // Geocode if a Google Places prediction lacked coordinates
+      setIsResolvingConfirm(true);
+      googleMapsService
+        .geocodeAddress(item.description, loc.city)
+        .then((geo) => {
+          const finalLoc: UserLocation = geo
+            ? {
+                ...loc,
+                address: geo.formattedAddress || loc.address,
+                coordinates: { latitude: geo.latitude, longitude: geo.longitude },
+              }
+            : loc;
+          setTempLocation(finalLoc);
+          onSelectLocation(finalLoc);
+          if (onClose) onClose();
+        })
+        .finally(() => setIsResolvingConfirm(false));
+      return;
+    }
+
     setTempLocation(loc);
-    setCustomInput(mention);
-    setStatusMessage(`Location set: ${loc.address}`);
     onSelectLocation(loc);
     if (onClose) onClose();
   };
 
-  const handleConfirm = () => {
+  const handleSelectHub = (locItem: (typeof POPULAR_LOCATIONS)[number]) => {
+    const isPanIndia = locItem.city === 'All Cities';
+    const area = isPanIndia ? 'Pan-India' : locItem.name.split(',')[0].trim();
+    const loc: UserLocation = {
+      address: locItem.name,
+      city: locItem.city,
+      neighborhood: area,
+      coordinates: locItem.coordinates,
+      isCurrentLocation: false,
+    };
+    setTempLocation(loc);
+    setErrorMessage(null);
+    onSelectLocation(loc);
+    if (onClose) onClose();
+  };
+
+  const handleConfirm = async () => {
+    const typed = searchQuery.trim();
+    if (typed.length >= 2) {
+      setIsResolvingConfirm(true);
+      setErrorMessage(null);
+      try {
+        if (suggestions.length > 0) {
+          handleSelectSuggestion(suggestions[0]);
+          return;
+        }
+        const geo = await googleMapsService.geocodeAddress(typed);
+        if (geo) {
+          const parsedParts = geo.formattedAddress.split(',').map((s) => s.trim()).filter(Boolean);
+          const neighborhood = parsedParts[0] || typed;
+          const city = parsedParts[1] || parsedParts[0] || typed;
+          const loc: UserLocation = {
+            address: geo.formattedAddress,
+            city,
+            neighborhood,
+            coordinates: { latitude: geo.latitude, longitude: geo.longitude },
+            isCurrentLocation: false,
+          };
+          setTempLocation(loc);
+          onSelectLocation(loc);
+          if (onClose) onClose();
+          return;
+        }
+        const fallbackLoc = locationService.fromMentionedLocation(typed);
+        onSelectLocation(fallbackLoc);
+        if (onClose) onClose();
+      } finally {
+        setIsResolvingConfirm(false);
+      }
+      return;
+    }
+
     if (tempLocation) {
       onSelectLocation(tempLocation);
       if (onClose) onClose();
-    } else if (customInput.trim().length > 0) {
-      const loc = locationService.fromMentionedLocation(customInput);
-      onSelectLocation(loc);
-      if (onClose) onClose();
     }
   };
+
+  const activeLabel = searchQuery.trim()
+    ? searchQuery.trim()
+    : tempLocation?.neighborhood || tempLocation?.city || '';
 
   return (
     <Modal
@@ -93,26 +279,28 @@ export const LocationSelectorModal: React.FC<LocationSelectorModalProps> = ({
         style={styles.overlay}
       >
         <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
-          <View style={styles.card}>
+          <View style={styles.sheet}>
+            <View style={styles.handle} />
+
             {/* Header */}
-            <View style={styles.header}>
-              <View style={{ flex: 1 }}>
-                <View style={styles.badgeRow}>
+            <View style={styles.headerRow}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <View style={styles.titleRow}>
                   {compulsory && (
                     <View style={styles.compulsoryBadge}>
-                      <Text style={styles.compulsoryBadgeText}>COMPULSORY</Text>
+                      <Text style={styles.compulsoryBadgeText}>Required</Text>
                     </View>
                   )}
-                  <Text style={styles.title}>CHOOSE YOUR LOCATION</Text>
+                  <Text style={styles.sheetTitle}>Choose location</Text>
                 </View>
                 <Text style={styles.subtitle}>
-                  We use your location to calculate real distances and show nearby athletic crews.
+                  Used to calculate event distances and show nearby crews.
                 </Text>
               </View>
 
               {!compulsory && onClose && (
-                <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-                  <Ionicons name="close" size={20} color="#08090C" />
+                <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.8}>
+                  <Ionicons name="close" size={18} color="#090A0D" />
                 </TouchableOpacity>
               )}
             </View>
@@ -123,400 +311,440 @@ export const LocationSelectorModal: React.FC<LocationSelectorModalProps> = ({
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
             >
-            {/* OPTION 1: Use Current Location */}
-            <TouchableOpacity
-              onPress={handleUseCurrentLocation}
-              disabled={isDetectingGPS}
-              style={[
-                styles.optionBox,
-                tempLocation?.isCurrentLocation && styles.optionBoxActive,
-              ]}
-              activeOpacity={0.85}
-            >
-              <View style={styles.optionTopRow}>
-                <View style={styles.iconCircle}>
-                  <Ionicons name="navigate" size={18} color="#FF5500" />
+              {/* Current Location Card */}
+              <TouchableOpacity
+                onPress={handleUseCurrentLocation}
+                disabled={isDetectingGPS || isResolvingConfirm}
+                style={[
+                  styles.gpsCard,
+                  tempLocation?.isCurrentLocation && !searchQuery.trim() && styles.gpsCardActive,
+                ]}
+                activeOpacity={0.85}
+              >
+                <View style={styles.gpsIconCircle}>
+                  {isDetectingGPS ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Ionicons name="navigate" size={16} color="#FFFFFF" />
+                  )}
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.optionTitle}>USE CURRENT LOCATION</Text>
-                  <Text style={styles.optionDesc}>
-                    Auto-detect via GPS for live proximity sorting
+                  <Text style={styles.gpsTitle}>
+                    {isDetectingGPS ? 'Detecting location...' : 'Use my current location'}
+                  </Text>
+                  <Text style={styles.gpsSubtitle} numberOfLines={1}>
+                    {tempLocation?.isCurrentLocation
+                      ? `Active: ${tempLocation.address}`
+                      : 'Uses device GPS for nearby proximity sorting'}
                   </Text>
                 </View>
-                {isDetectingGPS ? (
-                  <ActivityIndicator size="small" color="#FF5500" />
-                ) : tempLocation?.isCurrentLocation ? (
-                  <Ionicons name="checkmark-circle" size={22} color="#FF5500" />
+                {tempLocation?.isCurrentLocation ? (
+                  <Ionicons name="checkmark-circle" size={20} color="#090A0D" />
                 ) : (
-                  <Ionicons name="chevron-forward" size={18} color="#71717A" />
+                  <Ionicons name="chevron-forward" size={18} color="#9A9994" />
                 )}
-              </View>
+              </TouchableOpacity>
 
-              {tempLocation?.isCurrentLocation && (
-                <View style={styles.detectedBanner}>
-                  <Ionicons name="radio" size={14} color="#10B981" />
-                  <Text style={styles.detectedText} numberOfLines={1}>
-                    {tempLocation.address}
-                  </Text>
+              {/* Inline GPS / Search feedback if needed */}
+              {errorMessage && (
+                <View style={styles.errorBanner}>
+                  <Ionicons name="alert-circle-outline" size={16} color="#B91C1C" />
+                  <Text style={styles.errorBannerText}>{errorMessage}</Text>
                 </View>
               )}
-            </TouchableOpacity>
 
-            <View style={styles.orDivider}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.orText}>OR MENTION YOUR LOCATION</Text>
-              <View style={styles.dividerLine} />
-            </View>
-
-            {/* OPTION 2: Mention custom location */}
-            <View style={styles.mentionBox}>
-              <Text style={styles.inputLabel}>TYPE AREA, NEIGHBORHOOD OR CITY</Text>
-              <View style={styles.inputRow}>
-                <Ionicons name="search" size={16} color="#71717A" style={{ marginLeft: 12 }} />
+              {/* Search Area */}
+              <Text style={styles.sectionLabel}>Search area or city</Text>
+              <View style={styles.searchPill}>
+                <Ionicons name="search" size={16} color="#71717A" style={{ marginLeft: 14 }} />
                 <TextInput
-                  value={customInput}
-                  onChangeText={(txt) => {
-                    setCustomInput(txt);
-                    if (txt.trim().length > 2) {
-                      setTempLocation(locationService.fromMentionedLocation(txt));
-                    }
-                  }}
-                  returnKeyType="done"
-                  onSubmitEditing={() => {
-                    if (customInput.trim().length > 0) {
-                      handleSelectMentioned(customInput);
-                    }
-                  }}
-                  placeholder="e.g. Indiranagar, Koramangala, Bandra..."
-                  placeholderTextColor="#71717A"
+                  value={searchQuery}
+                  onChangeText={handleQueryChange}
+                  returnKeyType="search"
+                  onSubmitEditing={handleConfirm}
+                  placeholder="Try Gajuwaka, Indiranagar, Bandra..."
+                  placeholderTextColor="#9A9994"
                   style={styles.textInput}
                 />
-                {customInput.length > 0 && (
+                {isSearching ? (
+                  <ActivityIndicator size="small" color="#090A0D" style={{ marginRight: 12 }} />
+                ) : searchQuery.length > 0 ? (
                   <TouchableOpacity
-                    onPress={() => handleSelectMentioned(customInput)}
-                    style={styles.applyBtn}
+                    onPress={() => {
+                      setSearchQuery('');
+                      setSuggestions([]);
+                      setErrorMessage(null);
+                    }}
+                    style={styles.clearSearchBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
-                    <Text style={styles.applyBtnText}>SET</Text>
+                    <Ionicons name="close-circle" size={18} color="#9A9994" />
                   </TouchableOpacity>
-                )}
+                ) : null}
               </View>
 
-              {/* Quick Select Chips */}
-              <Text style={styles.chipsLabel}>POPULAR HUBS:</Text>
-              <View style={styles.chipsRow}>
+              {/* Live Suggestions Dropdown */}
+              {searchQuery.trim().length >= 2 && (
+                <View style={styles.suggestionsCard}>
+                  {isSearching && suggestions.length === 0 ? (
+                    <View style={styles.suggestionLoadingRow}>
+                      <ActivityIndicator size="small" color="#090A0D" />
+                      <Text style={styles.suggestionMutedText}>
+                        Finding "{searchQuery.trim()}"...
+                      </Text>
+                    </View>
+                  ) : suggestions.length > 0 ? (
+                    suggestions.map((item, idx) => (
+                      <React.Fragment key={item.placeId || `${item.description}_${idx}`}>
+                        <TouchableOpacity
+                          onPress={() => handleSelectSuggestion(item)}
+                          activeOpacity={0.78}
+                          style={styles.suggestionRow}
+                        >
+                          <View style={styles.suggestionPinWrap}>
+                            <Ionicons name="location-outline" size={16} color="#090A0D" />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.suggestionMain} numberOfLines={1}>
+                              {item.mainText || item.description}
+                            </Text>
+                            {!!item.secondaryText && (
+                              <Text style={styles.suggestionSub} numberOfLines={1}>
+                                {item.secondaryText}
+                              </Text>
+                            )}
+                          </View>
+                          <Ionicons name="chevron-forward" size={16} color="#9A9994" />
+                        </TouchableOpacity>
+                        {idx < suggestions.length - 1 && <View style={styles.suggestionDivider} />}
+                      </React.Fragment>
+                    ))
+                  ) : (
+                    <TouchableOpacity
+                      onPress={handleConfirm}
+                      activeOpacity={0.78}
+                      style={styles.suggestionRow}
+                    >
+                      <View style={styles.suggestionPinWrap}>
+                        <Ionicons name="search-outline" size={15} color="#090A0D" />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.suggestionMain} numberOfLines={1}>
+                          Search & locate "{searchQuery.trim()}"
+                        </Text>
+                        <Text style={styles.suggestionSub}>
+                          Lookup exact coordinates on map
+                        </Text>
+                      </View>
+                      <Ionicons name="arrow-forward" size={16} color="#090A0D" />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
+
+              {/* Popular Hubs */}
+              <Text style={styles.sectionLabel}>Popular hubs</Text>
+              <View style={styles.pillWrap}>
                 {POPULAR_LOCATIONS.map((loc) => {
+                  const shortName = loc.name.split(',')[0].trim();
                   const isSelected =
-                    tempLocation && !tempLocation.isCurrentLocation && tempLocation.address.includes(loc.name.split(',')[0]);
+                    !searchQuery.trim() &&
+                    !!tempLocation &&
+                    !tempLocation.isCurrentLocation &&
+                    (tempLocation.address.toLowerCase().includes(shortName.toLowerCase()) ||
+                      (loc.city === 'All Cities' && tempLocation.city === 'All Cities'));
 
                   return (
                     <TouchableOpacity
                       key={loc.name}
-                      onPress={() => handleSelectMentioned(loc.name)}
-                      style={[styles.chip, isSelected && styles.chipSelected]}
-                      activeOpacity={0.75}
+                      onPress={() => handleSelectHub(loc)}
+                      style={[styles.pill, isSelected && styles.pillSelected]}
+                      activeOpacity={0.82}
                     >
-                      <Text style={[styles.chipText, isSelected && styles.chipTextSelected]}>
-                        {loc.name.split(',')[0]}
+                      <Text style={[styles.pillText, isSelected && styles.pillTextSelected]}>
+                        {shortName}
                       </Text>
                     </TouchableOpacity>
                   );
                 })}
               </View>
+            </ScrollView>
+
+            {/* Footer CTA */}
+            <View style={styles.footer}>
+              <TouchableOpacity
+                onPress={handleConfirm}
+                disabled={(!tempLocation && searchQuery.trim().length < 2) || isResolvingConfirm}
+                style={[
+                  styles.confirmBtn,
+                  !tempLocation && searchQuery.trim().length < 2 && styles.confirmBtnDisabled,
+                ]}
+                activeOpacity={0.88}
+              >
+                {isResolvingConfirm ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.confirmBtnText} numberOfLines={1}>
+                    {activeLabel ? `Confirm · ${activeLabel}` : 'Select a location'}
+                  </Text>
+                )}
+              </TouchableOpacity>
             </View>
-
-            {/* Status Message */}
-            {statusMessage && (
-              <View style={styles.statusBox}>
-                <Ionicons name="information-circle-outline" size={16} color="#08090C" />
-                <Text style={styles.statusBoxText}>{statusMessage}</Text>
-              </View>
-            )}
-          </ScrollView>
-
-          {/* Confirm Footer */}
-          <View style={styles.footer}>
-            <TouchableOpacity
-              onPress={handleConfirm}
-              disabled={!tempLocation}
-              style={[styles.confirmBtn, !tempLocation && styles.confirmBtnDisabled]}
-              activeOpacity={0.88}
-            >
-              <Text style={[styles.confirmBtnText, !tempLocation && styles.confirmBtnTextDisabled]}>
-                {tempLocation
-                  ? `CONFIRM: ${tempLocation.address.split(',')[0].toUpperCase()} →`
-                  : 'SELECT LOCATION TO CONTINUE'}
-              </Text>
-            </TouchableOpacity>
           </View>
-        </View>
-      </TouchableWithoutFeedback>
-    </KeyboardAvoidingView>
-  </Modal>
+        </TouchableWithoutFeedback>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 };
 
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.85)',
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
     justifyContent: 'flex-end',
   },
-  card: {
-    backgroundColor: '#FFF2DC',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingTop: 20,
-    maxHeight: '90%',
-    borderWidth: 2,
-    borderColor: '#08090C',
+  sheet: {
+    backgroundColor: '#F3F2EE',
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    paddingTop: 10,
+    maxHeight: '88%',
   },
-  header: {
+  handle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#C4C4C9',
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  headerRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'flex-start',
+    justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingBottom: 12,
-    borderBottomWidth: 1.5,
-    borderColor: '#D4C9B7',
+    paddingBottom: 14,
   },
-  badgeRow: {
+  titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 4,
   },
   compulsoryBadge: {
-    backgroundColor: '#FF5500',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
+    backgroundColor: '#090A0D',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
   },
   compulsoryBadgeText: {
-    fontSize: 9,
-    fontWeight: '900',
-    color: '#08090C',
-    fontFamily: 'sans-serif-condensed',
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 10,
+    color: '#FFFFFF',
   },
-  title: {
-    fontSize: 19,
-    fontWeight: '900',
-    color: '#08090C',
-    fontFamily: 'sans-serif-condensed',
-    letterSpacing: 0.5,
+  sheetTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 24,
+    color: '#090A0D',
   },
   subtitle: {
-    fontSize: 12,
-    color: '#475569',
-    fontWeight: '600',
-    lineHeight: 16,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    color: '#6E6D68',
+    marginTop: 4,
+    lineHeight: 17,
   },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#E5E7EB',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5E5EA',
     alignItems: 'center',
     justifyContent: 'center',
   },
   content: {
     paddingHorizontal: 20,
-    paddingVertical: 16,
+    paddingBottom: 14,
   },
-  optionBox: {
+  gpsCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    padding: 14,
-    borderWidth: 1.5,
-    borderColor: '#08090C',
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderWidth: 1,
+    borderColor: '#E5E5EA',
+    gap: 12,
     marginBottom: 14,
   },
-  optionBoxActive: {
-    borderColor: '#FF5500',
-    backgroundColor: '#FFF8EE',
+  gpsCardActive: {
+    borderColor: '#090A0D',
   },
-  optionTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  iconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#FFF2DC',
+  gpsIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#090A0D',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#FF5500',
   },
-  optionTitle: {
+  gpsTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
     fontSize: 14,
-    fontWeight: '900',
-    color: '#08090C',
-    fontFamily: 'sans-serif-condensed',
-    letterSpacing: 0.4,
+    color: '#090A0D',
   },
-  optionDesc: {
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '600',
+  gpsSubtitle: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#71717A',
     marginTop: 2,
   },
-  detectedBanner: {
+  errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E0F2FE',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    marginTop: 10,
-    gap: 6,
-  },
-  detectedText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#0284C7',
-    flex: 1,
-  },
-  orDivider: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 10,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: '#D4C9B7',
-  },
-  orText: {
-    fontSize: 11,
-    fontWeight: '900',
-    color: '#64748B',
-    paddingHorizontal: 10,
-    letterSpacing: 0.5,
-    fontFamily: 'sans-serif-condensed',
-  },
-  mentionBox: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1.5,
-    borderColor: '#08090C',
-  },
-  inputLabel: {
-    fontSize: 11,
-    fontWeight: '900',
-    color: '#08090C',
-    fontFamily: 'sans-serif-condensed',
-    marginBottom: 8,
-    letterSpacing: 0.4,
-  },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: '#FECACA',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 8,
+    marginBottom: 14,
+  },
+  errorBannerText: {
+    flex: 1,
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 12,
+    color: '#B91C1C',
+    lineHeight: 16,
+  },
+  sectionLabel: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13,
+    color: '#090A0D',
+    marginBottom: 8,
+    marginTop: 2,
+  },
+  searchPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E2E6',
+    height: 46,
     marginBottom: 12,
   },
   textInput: {
     flex: 1,
-    paddingVertical: 10,
     paddingHorizontal: 10,
-    fontSize: 13,
-    color: '#08090C',
-    fontWeight: '600',
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 14,
+    color: '#090A0D',
   },
-  applyBtn: {
-    backgroundColor: '#FF5500',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
-    marginRight: 6,
+  clearSearchBtn: {
+    paddingRight: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  applyBtnText: {
-    fontSize: 11,
-    fontWeight: '900',
-    color: '#08090C',
-    fontFamily: 'sans-serif-condensed',
-  },
-  chipsLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#64748B',
-    marginBottom: 6,
-    letterSpacing: 0.5,
-  },
-  chipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  chip: {
-    backgroundColor: '#F1F5F9',
-    borderRadius: borderRadius.full,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+  suggestionsCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#E5E5EA',
+    overflow: 'hidden',
+    marginBottom: 16,
   },
-  chipSelected: {
-    backgroundColor: '#FF5500',
-    borderColor: '#08090C',
-  },
-  chipText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#334155',
-  },
-  chipTextSelected: {
-    color: '#08090C',
-    fontWeight: '900',
-  },
-  statusBox: {
+  suggestionLoadingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FDE68A',
-    borderRadius: 10,
-    padding: 10,
-    marginTop: 12,
-    gap: 8,
+    padding: 14,
+    gap: 10,
   },
-  statusBoxText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#08090C',
-    flex: 1,
+  suggestionMutedText: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 13,
+    color: '#71717A',
+  },
+  suggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  suggestionPinWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F3F2EE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  suggestionMain: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 14,
+    color: '#090A0D',
+  },
+  suggestionSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#71717A',
+    marginTop: 2,
+  },
+  suggestionDivider: {
+    height: 1,
+    backgroundColor: '#F0EFEA',
+    marginLeft: 58,
+  },
+  pillWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 8,
+  },
+  pill: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E2E6',
+  },
+  pillSelected: {
+    backgroundColor: '#090A0D',
+    borderColor: '#090A0D',
+  },
+  pillText: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 13,
+    color: '#27272A',
+  },
+  pillTextSelected: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    color: '#FFFFFF',
   },
   footer: {
     paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderTopWidth: 1.5,
-    borderColor: '#D4C9B7',
-    backgroundColor: '#FFF2DC',
+    paddingTop: 10,
+    paddingBottom: 24,
   },
   confirmBtn: {
-    backgroundColor: '#FF5500',
-    height: 52,
-    borderRadius: borderRadius.full,
+    backgroundColor: '#090A0D',
+    height: 50,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: '#08090C',
+    paddingHorizontal: 20,
   },
   confirmBtnDisabled: {
-    backgroundColor: '#CBD5E1',
-    borderColor: '#94A3B8',
+    opacity: 0.4,
   },
   confirmBtnText: {
-    fontSize: 15,
-    fontWeight: '900',
-    color: '#08090C',
-    fontFamily: 'sans-serif-condensed',
-    letterSpacing: 0.6,
-  },
-  confirmBtnTextDisabled: {
-    color: '#64748B',
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
+    color: '#FFFFFF',
   },
 });

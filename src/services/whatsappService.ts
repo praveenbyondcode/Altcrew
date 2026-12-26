@@ -9,11 +9,11 @@ export interface WhatsAppNotificationPayload {
 }
 
 export const ALTCREW_OFFICIAL_WHATSAPP = {
-  PHONE: '919515233587',
-  DISPLAY_PHONE: '+91 95152 33587',
-  PROFILE_NAME: 'Alt Crew Athletics Official',
+  PHONE: process.env.EXPO_PUBLIC_WHATSAPP_SUPPORT || '',
+  DISPLAY_PHONE: process.env.EXPO_PUBLIC_WHATSAPP_DISPLAY || '',
+  PROFILE_NAME: 'Alt Crew',
   HANDLE: '@altcrew_app',
-  COMMUNITY_INVITE: 'https://chat.whatsapp.com/demo-altcrew',
+  COMMUNITY_INVITE: process.env.EXPO_PUBLIC_WHATSAPP_COMMUNITY_URL || '',
 };
 
 export const whatsappService = {
@@ -146,21 +146,50 @@ export const whatsappService = {
    */
   async launchWhatsAppUrl(deepLinkUrl: string, fallbackUrl: string): Promise<boolean> {
     // Attempt 1: Direct native scheme
-    try {
-      await Linking.openURL(deepLinkUrl);
-      return true;
-    } catch {
-      // Direct deep link was not handled
+    if (deepLinkUrl && deepLinkUrl.trim()) {
+      try {
+        await Linking.openURL(deepLinkUrl.trim());
+        return true;
+      } catch {
+        // Direct deep link was not handled
+      }
     }
 
     // Attempt 2: Universal link fallback
-    try {
-      await Linking.openURL(fallbackUrl);
-      return true;
-    } catch (fallbackErr) {
-      console.log('[WHATSAPP] Unable to open WhatsApp URL:', fallbackErr);
-      return false;
+    if (fallbackUrl && fallbackUrl.trim()) {
+      try {
+        await Linking.openURL(fallbackUrl.trim());
+        return true;
+      } catch (fallbackErr) {
+        console.log('[WHATSAPP] Unable to open WhatsApp URL:', fallbackErr);
+      }
     }
+    return false;
+  },
+
+  /**
+   * Opens a WhatsApp community invite link when configured, or falls back cleanly
+   * to launching WhatsApp with a pre-filled invite message.
+   */
+  async openCommunityGroup(
+    inviteUrl?: string,
+    message: string = 'Join the Alt Crew Athletics WhatsApp group!'
+  ): Promise<boolean> {
+    const cleanInvite = (inviteUrl || '').trim();
+    if (cleanInvite) {
+      try {
+        await Linking.openURL(cleanInvite);
+        return true;
+      } catch {
+        // Fall back to WhatsApp share message
+      }
+    }
+
+    const encoded = encodeURIComponent(message);
+    return this.launchWhatsAppUrl(
+      `whatsapp://send?text=${encoded}`,
+      `https://wa.me/?text=${encoded}`
+    );
   },
 
   /**

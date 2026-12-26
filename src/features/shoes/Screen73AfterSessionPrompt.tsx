@@ -1,16 +1,22 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   Modal,
-  TouchableWithoutFeedback,
+  Image,
+  StatusBar,
   ScrollView,
-  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { VectorSneakerGraphic } from '../../components/common/AltCrewGraphics';
+import { ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { resolveMediaUrl } from '../../services/apiClient';
+import { shoeLockerStore, ShoePairItem } from './shoeLockerState';
+
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
+const PASTEL_TINTS = ['#DCE7ED', '#DDDCD4', '#E0D4CC', '#D6DCE6'];
 
 export interface Screen73AfterSessionPromptProps {
   visible?: boolean;
@@ -27,487 +33,374 @@ export interface Screen73AfterSessionPromptProps {
 
 export const Screen73AfterSessionPrompt: React.FC<Screen73AfterSessionPromptProps> = ({
   visible = true,
-  eventName = 'Sunday Sunrise 10K',
-  checkInTime = '7:11 AM',
-  distanceKm = 10,
+  eventName = 'Recent session',
+  distanceKm = 5,
   onClose,
   onAddKmToShoe,
   onNotToday,
-  onStopAsking,
   isStandaloneScreen = false,
-  onNavigateBoard9Screen,
 }) => {
-  const [selectedShoeId, setSelectedShoeId] = useState<string>('shoe_blue');
+  const insets = useSafeAreaInsets();
+  const [shoes, setShoes] = useState<ShoePairItem[]>(() => shoeLockerStore.getShoes());
+  const [selectedShoeId, setSelectedShoeId] = useState<string>(
+    () => shoeLockerStore.getShoes()[0]?.id || ''
+  );
+  const [kmToAdd, setKmToAdd] = useState<number>(distanceKm > 0 ? distanceKm : 5);
+  const [confirmedTotal, setConfirmedTotal] = useState<number | null>(null);
+
+  useEffect(() => {
+    const initial = shoeLockerStore.getShoes();
+    setShoes(initial);
+    if (initial.length > 0 && !initial.some((s) => s.id === selectedShoeId)) {
+      setSelectedShoeId(initial[0].id);
+    }
+    return shoeLockerStore.subscribe(() => {
+      const updated = [...shoeLockerStore.getShoes()];
+      setShoes(updated);
+      setSelectedShoeId((curr) =>
+        updated.some((s) => s.id === curr) ? curr : updated[0]?.id || ''
+      );
+    });
+  }, []);
+
+  const selectedIndex = Math.max(
+    0,
+    shoes.findIndex((s) => s.id === selectedShoeId)
+  );
+  const selectedShoe = shoes[selectedIndex];
+  const activeTint = PASTEL_TINTS[selectedIndex % PASTEL_TINTS.length];
+  const activePhotoUri = selectedShoe?.photoUrl
+    ? resolveMediaUrl(selectedShoe.photoUrl) || selectedShoe.photoUrl
+    : undefined;
 
   const handleConfirm = () => {
-    if (onAddKmToShoe) {
-      onAddKmToShoe(selectedShoeId);
-    } else if (onClose) {
-      onClose();
+    if (!selectedShoe) {
+      onClose?.();
+      return;
     }
+    const newTotal = Math.round((selectedShoe.currentKm + kmToAdd) * 10) / 10;
+    shoeLockerStore.addKm(selectedShoe.id, kmToAdd);
+    setConfirmedTotal(newTotal);
+    setTimeout(() => {
+      setConfirmedTotal(null);
+      if (onAddKmToShoe) onAddKmToShoe(selectedShoe.id);
+      else onClose?.();
+    }, 950);
   };
 
-  const handleDismiss = () => {
-    if (onNotToday) {
-      onNotToday();
-    } else if (onClose) {
-      onClose();
-    }
-  };
-
-  const content = (
-    <View style={styles.sheetContainer}>
-      {/* Drag handle */}
-      <View style={styles.dragHandle} />
-
-      {/* Top row with close button */}
-      <View style={styles.topRow}>
-        <View style={{ flex: 1 }} />
-        <TouchableOpacity
-          style={styles.closeBtn}
-          onPress={onClose}
-          activeOpacity={0.7}
-        >
-          <Ionicons name="close" size={18} color="#FFF2DC" />
-        </TouchableOpacity>
+  const content =
+    confirmedTotal !== null ? (
+      <View style={[styles.root, styles.confirmCenter]}>
+        <StatusBar barStyle="light-content" />
+        <View style={styles.confirmCircle}>
+          <Ionicons name="checkmark" size={32} color="#0A0A0B" />
+        </View>
+        <Text style={styles.confirmHeading}>Added</Text>
+        <Text style={styles.confirmSub}>
+          {confirmedTotal} km on your {selectedShoe?.name || 'pair'}
+        </Text>
       </View>
+    ) : (
+      <View style={styles.root}>
+        <StatusBar barStyle="light-content" />
 
-      {/* Headline: ADD TODAY'S 10 KM TO YOUR SHOES? */}
-      <View style={styles.headlineBlock}>
-        <Text style={styles.titleBlack}>ADD TODAY'S {distanceKm} KM TO</Text>
-        <Text style={styles.titleOrange}>YOUR SHOES?</Text>
-      </View>
-
-      {/* Subtitle */}
-      <Text style={styles.subtitleText}>
-        {eventName}, checked in {checkInTime}.
-      </Text>
-
-      {/* --- SHOE OPTION 1: Blue daily trainers --- */}
-      <TouchableOpacity
-        style={[
-          styles.shoeOptionCard,
-          selectedShoeId === 'shoe_blue' && styles.shoeOptionCardSelected,
-        ]}
-        onPress={() => setSelectedShoeId('shoe_blue')}
-        activeOpacity={0.8}
-      >
-        <View style={styles.shoeIconBox}>
-          <VectorSneakerGraphic width={42} height={22} color="#08090C" soleColor="#FF6B00" />
+        {/* Header */}
+        <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) + 6 }]}>
+          <TouchableOpacity style={styles.circleBtn} onPress={onClose} activeOpacity={0.82}>
+            <Ionicons name="close" size={19} color="#FFFFFF" />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Which pair did you wear?</Text>
+          <View style={{ width: 40 }} />
         </View>
-        <View style={styles.shoeTextCol}>
-          <Text style={styles.shoeNameText}>Blue daily trainers</Text>
-          <Text style={styles.shoeStatsText}>640 of 800 km</Text>
-        </View>
-        <View
-          style={[
-            styles.radioCircle,
-            selectedShoeId === 'shoe_blue' && styles.radioCircleSelected,
-          ]}
-        >
-          {selectedShoeId === 'shoe_blue' && (
-            <Ionicons name="checkmark" size={14} color="#FFF2DC" />
-          )}
-        </View>
-      </TouchableOpacity>
 
-      {/* --- SHOE OPTION 2: Trail pair --- */}
-      <TouchableOpacity
-        style={[
-          styles.shoeOptionCard,
-          selectedShoeId === 'shoe_trail' && styles.shoeOptionCardSelected,
-        ]}
-        onPress={() => setSelectedShoeId('shoe_trail')}
-        activeOpacity={0.8}
-      >
-        <View style={styles.shoeIconBox}>
-          <VectorSneakerGraphic width={42} height={22} color="#08090C" soleColor="#10B981" />
-        </View>
-        <View style={styles.shoeTextCol}>
-          <Text style={styles.shoeNameText}>Trail pair</Text>
-          <Text style={styles.shoeStatsText}>120 of 700 km</Text>
-        </View>
-        <View
-          style={[
-            styles.radioCircle,
-            selectedShoeId === 'shoe_trail' && styles.radioCircleSelected,
-          ]}
-        >
-          {selectedShoeId === 'shoe_trail' && (
-            <Ionicons name="checkmark" size={14} color="#FFF2DC" />
-          )}
-        </View>
-      </TouchableOpacity>
-
-      {/* Primary Action Button: ADD 10 KM  → */}
-      <TouchableOpacity
-        style={styles.addKmBtn}
-        onPress={handleConfirm}
-        activeOpacity={0.85}
-      >
-        <Text style={styles.addKmBtnText}>ADD {distanceKm} KM  →</Text>
-      </TouchableOpacity>
-
-      {/* Secondary Button: Not today */}
-      <TouchableOpacity
-        style={styles.notTodayBtn}
-        onPress={handleDismiss}
-        activeOpacity={0.8}
-      >
-        <Text style={styles.notTodayBtnText}>Not today</Text>
-      </TouchableOpacity>
-
-      {/* Footer link: Stop asking after runs */}
-      <TouchableOpacity
-        style={styles.stopAskingLink}
-        onPress={onStopAsking || onClose}
-        activeOpacity={0.7}
-      >
-        <Text style={styles.stopAskingText}>Stop asking after runs</Text>
-      </TouchableOpacity>
-
-      {/* Board 9 Quick Switcher if viewed standalone */}
-      {isStandaloneScreen && (
-        <View style={styles.boardSwitcherSection}>
-          <Text style={styles.boardSwitcherHeader}>BOARD 9 · SWITCH SCREEN</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.boardSwitcherScroll}>
-            {[
-              { id: '70_you_tab', label: '70 You' },
-              { id: '71_shoe_locker', label: '71 Locker' },
-              { id: '72_add_pair', label: '72 Add Pair' },
-              { id: '73_after_session_prompt', label: '73 Prompt' },
-              { id: '74_shoe_health', label: '74 Health' },
-              { id: '75_edit_profile', label: '75 Edit' },
-              { id: '76_logout', label: '76 Logout' },
-              { id: '77_delete_account', label: '77 Delete' },
-            ].map(btn => (
-              <TouchableOpacity
-                key={btn.id}
-                style={[
-                  styles.boardChip,
-                  btn.id === '73_after_session_prompt' && styles.boardChipActive,
-                ]}
-                onPress={() => onNavigateBoard9Screen && onNavigateBoard9Screen(btn.id)}
-                activeOpacity={0.8}
-              >
-                <Text
-                  style={[
-                    styles.boardChipText,
-                    btn.id === '73_after_session_prompt' && styles.boardChipTextActive,
-                  ]}
-                >
-                  {btn.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-      )}
-    </View>
-  );
-
-  if (isStandaloneScreen) {
-    return (
-      <View style={styles.standaloneContainer}>
-        {/* Mock background representing Tickets screen from Board 9 Screen 73 */}
-        <View style={styles.mockTicketsBackdrop}>
-          <Text style={styles.mockTicketsHeader}>TICKETS</Text>
-          <View style={styles.mockTabRow}>
-            <View style={styles.mockTabPill}><Text style={styles.mockTabText}>UPCOMING · 2</Text></View>
-            <View style={styles.mockTabPill}><Text style={styles.mockTabText}>PAST · 3</Text></View>
-          </View>
-          <View style={styles.mockTicketCard}>
-            <Text style={styles.mockTicketTitle}>SUNDAY SUNRISE 10K</Text>
-            <Text style={styles.mockTicketMeta}>Sun, 12 Oct · Checked in 7:11 AM</Text>
-            <View style={styles.mockOrangeBanner}>
-              <Text style={styles.mockOrangeBannerText}>Add today's 10 km to your shoes? [YES]</Text>
+        <View style={styles.body}>
+          {/* Event Banner */}
+          <View style={styles.eventBanner}>
+            <Image source={DiscoverPoster1} style={styles.eventThumb} resizeMode="cover" />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.eventName} numberOfLines={1}>
+                {eventName}
+              </Text>
+              <Text style={styles.eventSub}>Done this morning</Text>
             </View>
           </View>
-        </View>
 
-        <View style={styles.bottomWrapper}>{content}</View>
+          {/* Center Stage */}
+          <View style={styles.centerStage}>
+            <View style={[styles.shoePreviewCard, { backgroundColor: activeTint }]}>
+              {activePhotoUri ? (
+                <Image
+                  source={{ uri: activePhotoUri }}
+                  style={styles.shoePreviewImg}
+                  resizeMode="contain"
+                />
+              ) : (
+                <Ionicons name="footsteps-outline" size={64} color="rgba(10,10,11,0.35)" />
+              )}
+              <Text style={styles.previewPairLabel} numberOfLines={1}>
+                {selectedShoe?.name || 'Add a pair in Shoe locker'}
+              </Text>
+            </View>
+
+            {/* Bold - {km} km + Stepper */}
+            <View style={styles.stepperRow}>
+              <TouchableOpacity
+                style={styles.stepCircle}
+                onPress={() => setKmToAdd((v) => Math.max(1, Math.round((v - 1) * 10) / 10))}
+                activeOpacity={0.82}
+              >
+                <Ionicons name="remove" size={22} color="#FFFFFF" />
+              </TouchableOpacity>
+
+              <Text style={styles.stepperKmText}>{kmToAdd} km</Text>
+
+              <TouchableOpacity
+                style={styles.stepCircle}
+                onPress={() => setKmToAdd((v) => Math.round((v + 1) * 10) / 10)}
+                activeOpacity={0.82}
+              >
+                <Ionicons name="add" size={22} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Mini Shoe Thumbnail Selector */}
+            {shoes.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.thumbRow}
+              >
+                {shoes.map((shoe, idx) => {
+                  const active = shoe.id === selectedShoe?.id;
+                  const tint = PASTEL_TINTS[idx % PASTEL_TINTS.length];
+                  const uri = shoe.photoUrl ? resolveMediaUrl(shoe.photoUrl) || shoe.photoUrl : undefined;
+                  return (
+                    <TouchableOpacity
+                      key={shoe.id}
+                      onPress={() => {
+                        setSelectedShoeId(shoe.id);
+                        shoeLockerStore.setSelectedShoeId(shoe.id);
+                      }}
+                      style={[
+                        styles.thumbTile,
+                        { backgroundColor: tint },
+                        active && styles.thumbTileActive,
+                      ]}
+                    >
+                      {uri ? (
+                        <Image source={{ uri }} style={styles.thumbImg} resizeMode="contain" />
+                      ) : (
+                        <Ionicons name="footsteps-outline" size={18} color="#0A0A0B" />
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+
+          {/* Footer */}
+          <View
+            style={[
+              styles.footer,
+              { paddingBottom: Math.max(insets.bottom, 16) + 8 },
+            ]}
+          >
+            <TouchableOpacity
+              style={styles.whiteCtaBtn}
+              onPress={handleConfirm}
+              activeOpacity={0.88}
+            >
+              <Text style={styles.whiteCtaText}>Add {kmToAdd} km</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={onNotToday || onClose}
+              style={styles.notTodayBtn}
+              activeOpacity={0.78}
+            >
+              <Text style={styles.notTodayText}>Not today</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </View>
     );
+
+  if (isStandaloneScreen) {
+    return content;
   }
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={styles.modalOverlay}>
-          <TouchableWithoutFeedback>
-            <View style={styles.bottomWrapper}>{content}</View>
-          </TouchableWithoutFeedback>
-        </View>
-      </TouchableWithoutFeedback>
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      {content}
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
-    justifyContent: 'flex-end',
+  root: { flex: 1, backgroundColor: '#0A0A0B' },
+  confirmCenter: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
   },
-  standaloneContainer: {
-    flex: 1,
-    backgroundColor: '#08090C',
-    justifyContent: 'flex-end',
-  },
-  mockTicketsBackdrop: {
-    flex: 1,
-    padding: 20,
-    paddingTop: Platform.OS === 'ios' ? 50 : 30,
-    opacity: 0.35,
-  },
-  mockTicketsHeader: {
-    fontFamily: 'Anton',
-    fontSize: 26,
-    color: '#FFF2DC',
-    letterSpacing: 0.5,
-    marginBottom: 12,
-  },
-  mockTabRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 16,
-  },
-  mockTabPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 14,
-    backgroundColor: '#1E232F',
-  },
-  mockTabText: {
-    fontFamily: 'Anton',
-    fontSize: 11,
-    color: '#CBD5E1',
-  },
-  mockTicketCard: {
-    backgroundColor: '#141822',
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#242938',
-  },
-  mockTicketTitle: {
-    fontFamily: 'Anton',
-    fontSize: 16,
-    color: '#FFF2DC',
-  },
-  mockTicketMeta: {
-    fontFamily: 'Archivo',
-    fontSize: 11,
-    color: '#94A3B8',
-    marginTop: 2,
-    marginBottom: 8,
-  },
-  mockOrangeBanner: {
-    backgroundColor: '#FF6B00',
-    paddingVertical: 5,
-    paddingHorizontal: 8,
-    borderRadius: 6,
-  },
-  mockOrangeBannerText: {
-    fontFamily: 'Anton',
-    fontSize: 10,
-    color: '#FFF2DC',
-  },
-
-  bottomWrapper: {
-    width: '100%',
-  },
-  sheetContainer: {
-    backgroundColor: '#FFF2DC',
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    paddingHorizontal: 22,
-    paddingTop: 10,
-    paddingBottom: 28,
-  },
-  dragHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#CBD5E1',
-    alignSelf: 'center',
-    marginBottom: 8,
-  },
-  topRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
+  confirmCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 4,
   },
-  closeBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#08090C',
-    justifyContent: 'center',
-    alignItems: 'center',
+  confirmHeading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 30,
+    color: '#FFFFFF',
   },
-  headlineBlock: {
-    marginBottom: 6,
+  confirmSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14,
+    color: '#8E929B',
   },
-  titleBlack: {
-    fontFamily: 'Anton',
-    fontSize: 22,
-    color: '#08090C',
-    letterSpacing: 0.4,
-    lineHeight: 26,
-  },
-  titleOrange: {
-    fontFamily: 'Anton',
-    fontSize: 22,
-    color: '#FF6B00',
-    letterSpacing: 0.4,
-    lineHeight: 26,
-  },
-  subtitleText: {
-    fontFamily: 'Archivo',
-    fontSize: 12,
-    color: '#64748B',
-    fontWeight: '600',
-    marginBottom: 16,
-  },
-
-  /* Shoe Selection Cards */
-  shoeOptionCard: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFF2DC',
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    marginBottom: 10,
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingBottom: 14,
   },
-  shoeOptionCardSelected: {
-    borderColor: '#08090C',
-    backgroundColor: '#FFF9EE',
-  },
-  shoeIconBox: {
-    width: 44,
-    height: 28,
-    justifyContent: 'center',
+  circleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#17191F',
+    borderWidth: 1,
+    borderColor: '#252832',
     alignItems: 'center',
-    marginRight: 10,
+    justifyContent: 'center',
   },
-  shoeTextCol: {
+  headerTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 20,
+    color: '#FFFFFF',
+  },
+  body: {
     flex: 1,
+    paddingHorizontal: 20,
+    justifyContent: 'space-between',
   },
-  shoeNameText: {
-    fontFamily: 'Archivo',
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#08090C',
+  eventBanner: {
+    backgroundColor: '#F5F4F0',
+    borderRadius: 20,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
-  shoeStatsText: {
-    fontFamily: 'Archivo',
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '600',
+  eventThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+  },
+  eventName: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 17,
+    color: '#0A0A0B',
+  },
+  eventSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    color: '#6B6A64',
     marginTop: 1,
   },
-  radioCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 1.5,
-    borderColor: '#94A3B8',
-    justifyContent: 'center',
+  centerStage: {
     alignItems: 'center',
+    gap: 22,
   },
-  radioCircleSelected: {
-    borderColor: '#FF6B00',
-    backgroundColor: '#FF6B00',
-  },
-
-  /* Buttons */
-  addKmBtn: {
-    backgroundColor: '#08090C',
-    borderRadius: 24,
-    height: 48,
-    justifyContent: 'center',
+  shoePreviewCard: {
+    width: '100%',
+    height: 220,
+    borderRadius: 26,
     alignItems: 'center',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  shoePreviewImg: {
+    width: '88%',
+    height: '78%',
+  },
+  previewPairLabel: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#0A0A0B',
     marginTop: 6,
-    marginBottom: 10,
   },
-  addKmBtnText: {
-    fontFamily: 'Anton',
-    fontSize: 16,
-    color: '#FFF2DC',
-    letterSpacing: 0.8,
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 28,
+  },
+  stepCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#17191F',
+    borderWidth: 1,
+    borderColor: '#2B2F3A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperKmText: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 42,
+    color: '#FFFFFF',
+    minWidth: 120,
+    textAlign: 'center',
+  },
+  thumbRow: {
+    gap: 10,
+    paddingHorizontal: 6,
+  },
+  thumbTile: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  thumbTileActive: {
+    borderColor: '#FFFFFF',
+  },
+  thumbImg: {
+    width: '88%',
+    height: '88%',
+  },
+  footer: {
+    gap: 10,
+  },
+  whiteCtaBtn: {
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  whiteCtaText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#0A0A0B',
   },
   notTodayBtn: {
-    backgroundColor: '#FFF2DC',
-    borderRadius: 24,
-    borderWidth: 1.5,
-    borderColor: '#08090C',
-    height: 46,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  notTodayBtnText: {
-    fontFamily: 'Archivo',
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#08090C',
-  },
-  stopAskingLink: {
     alignSelf: 'center',
-    paddingVertical: 4,
-    marginBottom: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
   },
-  stopAskingText: {
-    fontFamily: 'Archivo',
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '600',
-    textDecorationLine: 'underline',
-  },
-
-  /* Board Switcher */
-  boardSwitcherSection: {
-    marginTop: 12,
-    width: '100%',
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(8, 9, 12, 0.1)',
-  },
-  boardSwitcherHeader: {
-    fontFamily: 'Anton',
-    fontSize: 10,
-    color: '#64748B',
-    letterSpacing: 0.6,
-    marginBottom: 6,
-  },
-  boardSwitcherScroll: {
-    gap: 6,
-  },
-  boardChip: {
-    backgroundColor: '#08090C',
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 7,
-  },
-  boardChipActive: {
-    backgroundColor: '#FF6B00',
-  },
-  boardChipText: {
-    fontFamily: 'Archivo',
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#FFF2DC',
-  },
-  boardChipTextActive: {
-    color: '#FFF2DC',
+  notTodayText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 14,
+    color: '#8E929B',
   },
 });

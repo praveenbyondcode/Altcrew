@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -10,17 +10,18 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
 import {
-  colors,
-  fonts,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import { StepHeader, Button } from '../../components/headliner';
+  AuthOnboardingHeader,
+  ONBOARDING_FONTS,
+} from './AuthOnboardingHeader';
+import { OnboardingReveal, useDelayedFocus } from './OnboardingMotion';
+import { formatIndianMobileDisplay, validateIndianMobile } from '../../utils/phoneValidation';
+
+const RunnerHeroBg = require('../../../assets/runner_sunrise_bg.jpg');
 
 export interface Screen02PhoneProps {
   initialPhone?: string;
@@ -33,58 +34,56 @@ export const Screen02Phone: React.FC<Screen02PhoneProps> = ({
   onBack,
   onSubmit,
 }) => {
-  const [phone, setPhone] = useState(initialPhone);
+  const [phone, setPhone] = useState(() => formatIndianMobileDisplay(initialPhone));
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isFocused, setIsFocused] = useState(false);
-  const [hasUserTyped, setHasUserTyped] = useState(false);
+  const inputRef = useRef<any>(null);
+  useDelayedFocus(inputRef, 320);
 
-  const cleanDigits = phone.replace(/[^0-9]/g, '');
-  const isValid = cleanDigits.length === 10;
+  const phoneCheck = validateIndianMobile(phone);
+  const isValid = phoneCheck.valid;
 
   const handleTextChange = (text: string) => {
-    setHasUserTyped(true);
-    const raw = text.replace(/[^0-9]/g, '').slice(0, 10);
-    if (raw.length > 5) {
-      setPhone(`${raw.slice(0, 5)} ${raw.slice(5)}`);
-    } else {
-      setPhone(raw);
-    }
-    if (errorMessage && raw.length === 10) {
-      setErrorMessage(null);
-    }
+    setPhone(formatIndianMobileDisplay(text));
+    if (errorMessage) setErrorMessage(null);
   };
 
   const handleContinue = () => {
-    if (!isValid) {
-      setErrorMessage('That number looks short. Indian mobile numbers have 10 digits.');
+    const check = validateIndianMobile(phone);
+    if (!check.valid) {
+      setErrorMessage(check.error || 'Enter a valid 10-digit mobile number.');
       return;
     }
     setErrorMessage(null);
-    onSubmit(`+91 ${phone}`, cleanDigits);
+    onSubmit(`+91 ${check.display}`, check.digits);
   };
-
-  // Auto-advance and generate OTP automatically when user enters a 10-digit number
-  useEffect(() => {
-    if (hasUserTyped && cleanDigits.length === 10) {
-      const timer = setTimeout(() => {
-        handleContinue();
-      }, 450);
-      return () => clearTimeout(timer);
-    }
-  }, [cleanDigits, hasUserTyped]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="light-content" />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardView}
+        style={styles.flexOne}
       >
-        <StepHeader
-          currentStep={1}
-          totalSteps={6}
-          onBack={onBack}
-        />
+        {/* Top Hero Image with Dark Fade */}
+        <View style={styles.heroWrap}>
+          <Image source={RunnerHeroBg} style={styles.heroImage} resizeMode="cover" />
+          <Svg
+            width="100%"
+            height="100%"
+            style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+            pointerEvents="none"
+          >
+            <Defs>
+              <LinearGradient id="phoneHeroFade" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0%" stopColor="#0A0A0B" stopOpacity="0.45" />
+                <Stop offset="60%" stopColor="#0A0A0B" stopOpacity="0.65" />
+                <Stop offset="100%" stopColor="#0A0A0B" stopOpacity="1" />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#phoneHeroFade)" />
+          </Svg>
+          <AuthOnboardingHeader currentStep={1} totalSteps={6} onBack={onBack} />
+        </View>
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -92,87 +91,55 @@ export const Screen02Phone: React.FC<Screen02PhoneProps> = ({
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Headline: WHAT'S YOUR (cream) / NUMBER? (orange) */}
-          <View style={styles.titleContainer}>
-            <Text style={styles.titleCream}>WHAT'S YOUR</Text>
-            <Text style={styles.titleOrange}>NUMBER?</Text>
-          </View>
+          <OnboardingReveal index={0}>
+            <Text style={styles.title}>What&apos;s your number?</Text>
+          </OnboardingReveal>
 
-          {/* Subtitle */}
-          <Text style={styles.subtitle}>
-            We'll send you a 6-digit code. No passwords to remember.
-          </Text>
-
-          {/* Field Label */}
-          <Text style={styles.fieldLabel}>MOBILE NUMBER</Text>
-
-          {/* Input Box (Cream Pill) */}
-          <View
-            style={[
-              styles.inputContainer,
-              isFocused && styles.inputFocused,
-              errorMessage ? styles.inputError : null,
-            ]}
-          >
-            <View style={styles.prefixRow}>
-              <Text style={styles.flagEmoji}>🇮🇳</Text>
+          <OnboardingReveal index={1}>
+            <View style={styles.largeNumberRow}>
               <Text style={styles.prefixText}>+91</Text>
+              <TextInput
+                ref={inputRef}
+                style={styles.largeInput}
+                keyboardType="number-pad"
+                maxLength={14}
+                placeholder="00000 00000"
+                placeholderTextColor="#2E313A"
+                value={phone}
+                onChangeText={handleTextChange}
+                returnKeyType="done"
+                onSubmitEditing={handleContinue}
+              />
             </View>
 
-            <TextInput
-              style={styles.textInput}
-              keyboardType="number-pad"
-              maxLength={11} // 10 digits + 1 space
-              placeholder="98765 43210"
-              placeholderTextColor="#A69F91"
-              value={phone}
-              onChangeText={handleTextChange}
-              onFocus={() => setIsFocused(true)}
-              onBlur={() => setIsFocused(false)}
-              returnKeyType="done"
-              onSubmitEditing={() => {
-                if (isValid) {
-                  handleContinue();
-                }
-              }}
-              autoFocus
-            />
-
-            {isValid ? (
-              <View style={styles.checkCircle}>
-                <Ionicons name="checkmark" size={15} color="#FFFFFF" />
+            {errorMessage ? (
+              <View style={styles.errorRow}>
+                <Ionicons name="warning-outline" size={14} color="#E06C65" style={styles.errorIcon} />
+                <Text style={styles.errorText}>{errorMessage}</Text>
               </View>
-            ) : null}
-          </View>
+            ) : (
+              <Text style={styles.helperText}>
+                We&apos;ll text you a 6-digit code. Only hosts of events you book can see your number.
+              </Text>
+            )}
+          </OnboardingReveal>
 
-          {/* Helper / Error Notice */}
-          {errorMessage ? (
-            <View style={styles.errorRow}>
-              <View style={styles.errorIconCircle}>
-                <Text style={styles.errorIconText}>!</Text>
-              </View>
-              <Text style={styles.errorText}>{errorMessage}</Text>
-            </View>
-          ) : (
-            <View style={styles.footnoteRow}>
-              <Ionicons name="lock-closed" size={13} color={colors.dimOnBlack} style={{ marginRight: 6 }} />
-              <Text style={styles.footnoteText}>Only hosts of events you book can see it.</Text>
-            </View>
-          )}
-
-          {/* Push CTA to bottom */}
           <View style={styles.bottomSpacer} />
 
-          {/* Bottom Button */}
-          <View style={styles.buttonWrapper}>
-            <Button
-              title="SEND CODE →"
-              variant="cream"
+          <OnboardingReveal index={2}>
+            <TouchableOpacity
               onPress={handleContinue}
               disabled={!isValid}
-              size="lg"
-            />
-          </View>
+              activeOpacity={0.88}
+              style={[styles.primaryPill, !isValid && styles.primaryPillDisabled]}
+              accessibilityRole="button"
+              accessibilityLabel="Send code"
+            >
+              <Text style={[styles.primaryPillText, !isValid && styles.primaryPillTextDisabled]}>
+                Send code
+              </Text>
+            </TouchableOpacity>
+          </OnboardingReveal>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -182,139 +149,99 @@ export const Screen02Phone: React.FC<Screen02PhoneProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: '#0A0A0B',
   },
-  keyboardView: {
+  flexOne: {
     flex: 1,
+  },
+  heroWrap: {
+    height: 158,
+    position: 'relative',
+    justifyContent: 'flex-start',
+  },
+  heroImage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: '100%',
+    height: '100%',
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 28,
+    paddingHorizontal: 22,
+    paddingTop: 10,
+    paddingBottom: 26,
   },
-  titleContainer: {
-    marginBottom: 8,
+  title: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 34,
+    lineHeight: 38,
+    color: '#FFFFFF',
+    marginBottom: 22,
   },
-  titleCream: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 44,
-    color: colors.cream,
-    textTransform: 'uppercase',
-  },
-  titleOrange: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 44,
-    color: colors.orange,
-    textTransform: 'uppercase',
-  },
-  subtitle: {
-    ...typography.body,
-    color: colors.mutedOnBlack,
-    marginBottom: 28,
-  },
-  fieldLabel: {
-    fontFamily: fonts.display,
-    fontSize: 13,
-    letterSpacing: 0.8,
-    color: colors.cream,
-    marginBottom: 8,
-    textTransform: 'uppercase',
-  },
-  inputContainer: {
+  largeNumberRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.cream,
-    borderRadius: radius.pill,
-    borderWidth: borders.ink,
-    borderColor: colors.black,
-    height: 56,
-    paddingHorizontal: 16,
-  },
-  inputFocused: {
-    borderColor: colors.orange,
-    borderWidth: 2.5,
-  },
-  inputError: {
-    borderColor: colors.red,
-    borderWidth: 2.5,
-  },
-  prefixRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginRight: 10,
-    borderRightWidth: 1,
-    borderRightColor: '#D8CFBE',
-    paddingRight: 10,
-  },
-  flagEmoji: {
-    fontSize: 20,
-    marginRight: 6,
+    paddingVertical: 6,
   },
   prefixText: {
-    fontFamily: fonts.text700,
-    fontSize: 18,
-    color: colors.black,
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 28,
+    color: '#FFFFFF',
+    marginRight: 12,
   },
-  textInput: {
+  largeInput: {
     flex: 1,
-    fontFamily: fonts.text700,
-    fontSize: 19,
-    color: colors.black,
-    letterSpacing: 0.5,
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 28,
+    color: '#FFFFFF',
     padding: 0,
+    letterSpacing: 0.5,
   },
-  checkCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#15B76A',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
-  },
-  footnoteRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 10,
-  },
-  footnoteText: {
-    ...typography.meta,
-    color: colors.dimOnBlack,
+  helperText: {
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 13,
+    lineHeight: 19,
+    color: '#8E929B',
+    marginTop: 14,
   },
   errorRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 10,
+    alignItems: 'flex-start',
+    marginTop: 12,
   },
-  errorIconCircle: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: colors.red,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 8,
-  },
-  errorIconText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '900',
-    lineHeight: 12,
+  errorIcon: {
+    marginTop: 2,
+    marginRight: 6,
   },
   errorText: {
-    ...typography.meta,
-    color: colors.red,
-    fontSize: 13,
     flex: 1,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#E06C65',
   },
   bottomSpacer: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 36,
   },
-  buttonWrapper: {
-    paddingTop: 16,
+  primaryPill: {
+    width: '100%',
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryPillDisabled: {
+    backgroundColor: '#1E2026',
+  },
+  primaryPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#0A0A0B',
+  },
+  primaryPillTextDisabled: {
+    color: '#5F6470',
   },
 });

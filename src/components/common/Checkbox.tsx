@@ -1,5 +1,5 @@
-import React from 'react';
-import { TouchableOpacity, Text, StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { TouchableOpacity, Text, StyleSheet, View, Animated } from 'react-native';
 import { colors, borderRadius } from '../../theme';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -16,22 +16,65 @@ export const Checkbox: React.FC<CheckboxProps> = ({
   label,
   disabled = false,
 }) => {
+  const pressScale = useRef(new Animated.Value(1)).current;
+  const checkScale = useRef(new Animated.Value(checked ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (checked) {
+      checkScale.setValue(0.35);
+      Animated.spring(checkScale, {
+        toValue: 1,
+        friction: 6,
+        tension: 150,
+        useNativeDriver: true,
+      }).start();
+    } else {
+      checkScale.setValue(0);
+    }
+  }, [checked, checkScale]);
+
+  const handlePressIn = () => {
+    Animated.spring(pressScale, {
+      toValue: 0.94,
+      speed: 50,
+      bounciness: 0,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(pressScale, {
+      toValue: 1,
+      speed: 36,
+      bounciness: 4,
+      useNativeDriver: true,
+    }).start();
+  };
+
   return (
-    <TouchableOpacity
-      activeOpacity={0.7}
-      disabled={disabled}
-      onPress={() => onChange(!checked)}
-      style={[styles.container, disabled && styles.disabled]}
-    >
-      <View style={[styles.box, checked && styles.boxChecked]}>
-        {checked && <Ionicons name="checkmark" size={15} color={colors.textInverse} />}
-      </View>
-      {typeof label === 'string' ? (
-        <Text style={styles.label}>{label}</Text>
-      ) : (
-        label
-      )}
-    </TouchableOpacity>
+    <Animated.View style={{ transform: [{ scale: pressScale }] }}>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        disabled={disabled}
+        onPress={() => onChange(!checked)}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        style={[styles.container, disabled && styles.disabled]}
+      >
+        <View style={[styles.box, checked && styles.boxChecked]}>
+          {checked && (
+            <Animated.View style={{ transform: [{ scale: checkScale }] }}>
+              <Ionicons name="checkmark" size={15} color={colors.textInverse} />
+            </Animated.View>
+          )}
+        </View>
+        {typeof label === 'string' ? (
+          <Text style={styles.label}>{label}</Text>
+        ) : (
+          label
+        )}
+      </TouchableOpacity>
+    </Animated.View>
   );
 };
 

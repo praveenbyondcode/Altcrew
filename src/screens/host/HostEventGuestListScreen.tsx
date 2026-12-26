@@ -9,13 +9,19 @@ import {
   TouchableOpacity,
   TextInput,
   Share,
+  Image,
+  Alert,
+  Modal,
+  Pressable,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  fonts,
-  spacing,
-} from '../../theme/headliner';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG } from '../../features/tickets/BookingConfirmationViews';
+
+const WelcomeCollageImg = require('../../../assets/welcome_collage.jpg');
+const RunnerSunriseBg = require('../../../assets/runner_sunrise_bg.jpg');
+const HostWelcomeHero = require('../../../assets/host_welcome_hero.jpg');
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
 
 export interface GuestAttendee {
   id: string;
@@ -27,6 +33,18 @@ export interface GuestAttendee {
   paceGroup: string;
   checkedIn: boolean;
   phone?: string;
+  ticketTypeName?: string;
+  seats?: number;
+  purchaseDate?: string;
+  checkedInAt?: string;
+  waiverSignedAt?: string;
+  questionnaireAnswers?: Array<{ id?: string; question: string; answer: string }>;
+  guestSeats?: Array<{
+    seatNumber: number;
+    guestName: string;
+    guestPhone?: string;
+    status: 'open' | 'invited' | 'claimed';
+  }>;
 }
 
 export interface HostEventGuestListScreenProps {
@@ -36,304 +54,367 @@ export interface HostEventGuestListScreenProps {
   onBack: () => void;
   onShareEvent?: () => void;
   onOpenCheckInScanner?: () => void;
-  onToggleCheckIn?: (attendeeId: string, willBeCheckedIn: boolean) => void;
+  onToggleCheckIn?: (attendeeId: string, willBeCheckedIn: boolean) => Promise<boolean | void> | void;
 }
 
-const DEFAULT_ATTENDEES: GuestAttendee[] = [];
+const AVATAR_POOL = [WelcomeCollageImg, HostWelcomeHero, RunnerSunriseBg, DiscoverPoster1];
 
 export const HostEventGuestListScreen: React.FC<HostEventGuestListScreenProps> = ({
-  eventName = 'EVENT GUEST LIST',
-  totalCapacity = 50,
-  initialAttendees = DEFAULT_ATTENDEES,
+  eventName = '',
+  totalCapacity = 0,
+  initialAttendees = [],
   onBack,
   onShareEvent,
   onOpenCheckInScanner,
   onToggleCheckIn,
 }) => {
-  const [attendees, setAttendees] = useState<GuestAttendee[]>(initialAttendees);
-  const [activeFilter, setActiveFilter] = useState<'ALL' | 'CHECKED_IN' | 'NOT_YET'>('ALL');
+  const [attendees, setAttendees] = useState<GuestAttendee[]>(initialAttendees || []);
+  const [activeFilter, setActiveFilter] = useState<'ALL' | 'NOT_YET' | 'CHECKED_IN'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedGuest, setSelectedGuest] = useState<{ attendee: GuestAttendee; avatarSrc: any } | null>(null);
 
   useEffect(() => {
-    setAttendees(initialAttendees);
+    setAttendees(initialAttendees || []);
   }, [initialAttendees]);
 
-  const spotsLeft = Math.max(0, totalCapacity - attendees.length);
-
-  const toggleCheckIn = (id: string) => {
+  const toggleCheckIn = async (id: string) => {
     const target = attendees.find((a) => a.id === id);
-    const nextStatus = target ? !target.checkedIn : true;
-    setAttendees((prev) =>
-      prev.map((att) =>
-        att.id === id ? { ...att, checkedIn: !att.checkedIn } : att
-      )
-    );
-    if (onToggleCheckIn) {
-      onToggleCheckIn(id, nextStatus);
+    if (!target) return;
+    if (target.checkedIn) {
+      Alert.alert('Already Checked In', 'Gate check-in passes are single-use and cannot be reverted.');
+      return;
     }
+    const result = onToggleCheckIn ? await onToggleCheckIn(id, true) : true;
+    if (result === false) return;
+    setAttendees((prev) =>
+      prev.map((att) => (att.id === id ? { ...att, checkedIn: true } : att))
+    );
   };
 
-  const filteredAttendees = attendees.filter((att) => {
-    // Filter by tab
-    if (activeFilter === 'CHECKED_IN' && !att.checkedIn) return false;
-    if (activeFilter === 'NOT_YET' && att.checkedIn) return false;
+  const checkedInCount = attendees.filter((a) => a.checkedIn).length;
+  const notInCount = attendees.length - checkedInCount;
+  const spotsLeft = Math.max(0, totalCapacity - attendees.length);
 
-    // Filter by search query
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchName = att.name.toLowerCase().includes(q);
-      const matchPhone = att.phone?.toLowerCase().includes(q);
-      return matchName || matchPhone;
-    }
+  const filteredAttendees = attendees.filter((att) => {
+    const matchesSearch =
+      !searchQuery.trim() ||
+      att.name.toLowerCase().includes(searchQuery.trim().toLowerCase()) ||
+      att.paceGroup.toLowerCase().includes(searchQuery.trim().toLowerCase());
+    if (!matchesSearch) return false;
+    if (activeFilter === 'CHECKED_IN') return att.checkedIn;
+    if (activeFilter === 'NOT_YET') return !att.checkedIn;
     return true;
   });
 
-  const handleExportWhatsApp = async () => {
-    const listText = attendees
-      .map(
-        (a, i) =>
-          `${i + 1}. ${a.name} - ${a.paceGroup} (${a.checkedIn ? 'Checked-in' : 'Not yet'})`
-      )
-      .join('\n');
-
-    try {
-      await Share.share({
-        message: `*Guest List for ${eventName}*\nTotal registered: ${attendees.length}/${totalCapacity}\n\n${listText}`,
-      });
-    } catch {
-      // dismissed
-    }
-  };
-
-  const handleShare = () => {
+  const handleShare = async () => {
     if (onShareEvent) {
       onShareEvent();
-    } else {
-      Share.share({
-        message: `Join our upcoming event: ${eventName}! 34 spots still open. Book now on Alt Crew!`,
+      return;
+    }
+    try {
+      await Share.share({
+        message: `Guest list for ${eventName}: ${attendees.length} going.`,
       });
+    } catch {
+      // cancelled
     }
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="dark-content" />
       <View style={styles.container}>
-        {/* Top Header: Circular Back Button & Event Title Tag */}
-        <View style={styles.headerRow}>
+        {/* Top Bar */}
+        <View style={styles.topHeader}>
           <TouchableOpacity
             onPress={onBack}
-            activeOpacity={0.8}
+            activeOpacity={0.82}
+            style={styles.circleBtn}
             accessibilityRole="button"
-            accessibilityLabel="Go back"
-            style={styles.backBtnCircle}
+            accessibilityLabel="Back"
           >
-            <Ionicons name="chevron-back" size={24} color={colors.black} />
+            <Ionicons name="chevron-back" size={20} color="#111214" />
           </TouchableOpacity>
-
-          <Text style={styles.headerEventTitle}>{eventName}</Text>
+          <Text style={styles.headerTitle}>Guest list</Text>
+          <TouchableOpacity
+            onPress={handleShare}
+            activeOpacity={0.82}
+            style={styles.circleBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Share guest list"
+          >
+            <Ionicons name="share-outline" size={18} color="#111214" />
+          </TouchableOpacity>
         </View>
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           bounces={false}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {/* Main Title & Subtitle */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleRow}>
-              <Text style={styles.titleCream}>GUEST </Text>
-              <Text style={styles.titleOrange}>LIST</Text>
-            </Text>
-            <Text style={styles.subtitle}>
-              {attendees.length} going · {spotsLeft} spots left
-            </Text>
-          </View>
+          <Text style={styles.summaryLine}>
+            {attendees.length} going. {spotsLeft} spots left.{' '}
+            <Text style={styles.summaryBold}>{checkedInCount} checked in</Text>
+          </Text>
 
-          {/* Search Bar Input */}
-          <View style={styles.searchBar}>
-            <Ionicons
-              name="search"
-              size={18}
-              color="#08090C"
-              style={styles.searchIcon}
-            />
+          {/* Search Pill */}
+          <View style={styles.searchPill}>
+            <Ionicons name="search" size={17} color="#7A7974" style={{ marginRight: 8 }} />
             <TextInput
               style={styles.searchInput}
               value={searchQuery}
               onChangeText={setSearchQuery}
-              placeholder="Search by name or phone"
-              placeholderTextColor="#746D5F"
-              clearButtonMode="while-editing"
-              accessibilityLabel="Search by name or phone"
+              placeholder="Search guests"
+              placeholderTextColor="#9A9994"
+              returnKeyType="search"
             />
           </View>
 
-          {/* Filter Pills Row */}
-          <View style={styles.filterPillsRow}>
-            {/* 1. ALL */}
-            <TouchableOpacity
-              onPress={() => setActiveFilter('ALL')}
-              activeOpacity={0.85}
-              style={[
-                styles.filterPill,
-                activeFilter === 'ALL'
-                  ? styles.filterPillActive
-                  : styles.filterPillInactive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  activeFilter === 'ALL'
-                    ? styles.filterPillTextActive
-                    : styles.filterPillTextInactive,
-                ]}
-              >
-                ALL
-              </Text>
-            </TouchableOpacity>
-
-            {/* 2. CHECKED IN */}
-            <TouchableOpacity
-              onPress={() => setActiveFilter('CHECKED_IN')}
-              activeOpacity={0.85}
-              style={[
-                styles.filterPill,
-                activeFilter === 'CHECKED_IN'
-                  ? styles.filterPillActive
-                  : styles.filterPillInactive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  activeFilter === 'CHECKED_IN'
-                    ? styles.filterPillTextActive
-                    : styles.filterPillTextInactive,
-                ]}
-              >
-                CHECKED IN
-              </Text>
-            </TouchableOpacity>
-
-            {/* 3. NOT YET */}
-            <TouchableOpacity
-              onPress={() => setActiveFilter('NOT_YET')}
-              activeOpacity={0.85}
-              style={[
-                styles.filterPill,
-                activeFilter === 'NOT_YET'
-                  ? styles.filterPillActive
-                  : styles.filterPillInactive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  activeFilter === 'NOT_YET'
-                    ? styles.filterPillTextActive
-                    : styles.filterPillTextInactive,
-                ]}
-              >
-                NOT YET
-              </Text>
-            </TouchableOpacity>
+          {/* Filter Pills */}
+          <View style={styles.filterWrap}>
+            {(
+              [
+                { id: 'ALL' as const, label: `All, ${attendees.length}` },
+                { id: 'NOT_YET' as const, label: `Not in, ${notInCount}` },
+                { id: 'CHECKED_IN' as const, label: `In, ${checkedInCount}` },
+              ]
+            ).map((tab) => {
+              const active = activeFilter === tab.id;
+              return (
+                <TouchableOpacity
+                  key={tab.id}
+                  onPress={() => setActiveFilter(tab.id)}
+                  activeOpacity={0.85}
+                  style={[styles.filterTab, active && styles.filterTabActive]}
+                >
+                  <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                    {tab.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
-          {/* Attendees List */}
-          <View style={styles.attendeesList}>
-            {filteredAttendees.length > 0 ? (
-              filteredAttendees.map((att) => {
-                const metaStr = `Paid ₹${att.paidAmount} · ${
-                  att.waiverSigned ? 'Waiver signed' : 'Waiver pending'
-                } · ${att.paceGroup}`;
-
+          {/* White Card List */}
+          <View style={styles.guestCard}>
+            {filteredAttendees.length === 0 ? (
+              <View style={styles.guestRow}>
+                <View style={styles.guestCopy}>
+                  <Text style={styles.guestName}>
+                    {attendees.length === 0 ? 'No guests yet' : 'No matching guests'}
+                  </Text>
+                  <Text style={styles.guestSub}>
+                    {attendees.length === 0
+                      ? 'Guests who book tickets appear here.'
+                      : 'Try clearing the search or filter.'}
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              filteredAttendees.map((att, idx) => {
+                const avatarSrc = AVATAR_POOL[idx % AVATAR_POOL.length];
                 return (
-                  <View key={att.id} style={styles.guestCard}>
-                    {/* Pink Circle Avatar */}
-                    <View
-                      style={[
-                        styles.avatarCircle,
-                        { backgroundColor: att.avatarColor || colors.pink },
-                      ]}
-                    >
-                      <Text style={styles.avatarInitial}>{att.initial}</Text>
-                    </View>
-
-                    {/* Name and Metadata */}
-                    <View style={styles.guestInfoCol}>
-                      <Text style={styles.guestName}>{att.name}</Text>
-                      <Text style={styles.guestMeta}>{metaStr}</Text>
-                    </View>
-
-                    {/* Check-In Toggle Pill */}
-                    <TouchableOpacity
-                      onPress={() => toggleCheckIn(att.id)}
-                      activeOpacity={0.8}
-                      style={[
-                        styles.checkInBtn,
-                        att.checkedIn && styles.checkInBtnActive,
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Check in ${att.name}`}
-                    >
-                      <Text
-                        style={[
-                          styles.checkInBtnText,
-                          att.checkedIn && styles.checkInBtnTextActive,
-                        ]}
+                  <React.Fragment key={att.id}>
+                    {idx > 0 && <View style={styles.divider} />}
+                    <View style={styles.guestRow}>
+                      <TouchableOpacity
+                        onPress={() => setSelectedGuest({ attendee: att, avatarSrc })}
+                        activeOpacity={0.8}
+                        style={styles.avatarTouch}
+                        accessibilityRole="button"
+                        accessibilityLabel={`View details for ${att.name}`}
                       >
-                        {att.checkedIn ? 'CHECKED IN' : 'CHECK IN'}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
+                        <Image source={avatarSrc} style={styles.avatarImg} resizeMode="cover" />
+                      </TouchableOpacity>
+
+                      <View style={styles.guestCopy}>
+                        <Text style={styles.guestName}>{att.name}</Text>
+                        <Text style={styles.guestSub} numberOfLines={2}>
+                          {!att.waiverSigned ? (
+                            <>
+                              <Text style={styles.waiverMissing}>Waiver not signed.</Text>
+                              {` ${att.paceGroup}`}
+                            </>
+                          ) : (
+                            `${
+                              att.paidAmount > 0 ? `Paid ₹${att.paidAmount}` : 'Crew member'
+                            }. Waiver signed. ${att.paceGroup}`
+                          )}
+                        </Text>
+                      </View>
+
+                      {att.checkedIn ? (
+                        <TouchableOpacity
+                          onPress={() => toggleCheckIn(att.id)}
+                          activeOpacity={0.75}
+                          style={styles.inStatusRow}
+                        >
+                          <Ionicons name="checkmark" size={14} color="#1B7A43" />
+                          <Text style={styles.inStatusText}>In</Text>
+                        </TouchableOpacity>
+                      ) : !att.waiverSigned ? (
+                        <TouchableOpacity
+                          onPress={() => {
+                            if (onOpenCheckInScanner) {
+                              onOpenCheckInScanner();
+                            } else {
+                              Alert.alert(
+                                "Can't check in yet",
+                                `${att.name} hasn't signed the safety waiver yet. Send them the sign link before checking in.`
+                              );
+                            }
+                          }}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={styles.helpLink}>Help</Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <TouchableOpacity
+                          onPress={() => toggleCheckIn(att.id)}
+                          activeOpacity={0.85}
+                          style={styles.checkInBtn}
+                        >
+                          <Text style={styles.checkInBtnText}>Check in</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </React.Fragment>
                 );
               })
-            ) : (
-              <View style={[styles.guestCard, { paddingVertical: 24, justifyContent: 'center', alignItems: 'center' }]}>
-                <Text style={[styles.guestName, { textAlign: 'center', marginBottom: 4 }]}>NO ATTENDEES YET</Text>
-                <Text style={[styles.guestMeta, { textAlign: 'center' }]}>
-                  {searchQuery ? 'No attendees match your search.' : 'Bookings and RSVPs will show up here as guests register.'}
-                </Text>
-              </View>
             )}
           </View>
 
-          {/* Dashed "Spots Still Open" Card */}
-          <View style={styles.dashedCard}>
-            <Text style={styles.dashedTitle}>{spotsLeft} spots still open</Text>
-            <Text style={styles.dashedSubtitle}>
-              New bookings show up here right away.
-            </Text>
-            <TouchableOpacity
-              onPress={handleShare}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityLabel="Share the event"
-            >
-              <Text style={styles.shareEventLink}>SHARE THE EVENT</Text>
-            </TouchableOpacity>
-          </View>
+          <Text style={styles.footerCaption}>
+            Checking someone in, by scan or by hand, opens the event&apos;s flash album for them.
+          </Text>
         </ScrollView>
 
-        {/* Bottom Section: Export to WhatsApp & Fine Print */}
-        <View style={styles.bottomSection}>
+        <View style={styles.bottomBar}>
           <TouchableOpacity
-            style={styles.exportBtn}
-            onPress={handleExportWhatsApp}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Export list to WhatsApp"
+            onPress={onOpenCheckInScanner}
+            activeOpacity={0.88}
+            style={styles.blackPillBtn}
           >
-            <Text style={styles.exportBtnText}>Export list to WhatsApp</Text>
+            <Ionicons name="scan-outline" size={17} color="#FFFFFF" />
+            <Text style={styles.blackPillText}>Scan tickets</Text>
           </TouchableOpacity>
-
-          <Text style={styles.footerNote}>
-            Phone numbers are only shown to you and your co-hosts.
-          </Text>
         </View>
       </View>
+
+      <Modal
+        visible={Boolean(selectedGuest)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedGuest(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setSelectedGuest(null)} />
+          {selectedGuest && (() => {
+            const g = selectedGuest.attendee;
+            const answers = (g.questionnaireAnswers || []).filter((q) => (q.answer || '').trim().length > 0);
+            const seatsList = (g.guestSeats || []).filter((s) => (s.guestName || '').trim().length > 0);
+            return (
+              <View style={styles.detailCard}>
+                <View style={styles.detailHeader}>
+                  <Image source={selectedGuest.avatarSrc} style={styles.detailAvatar} resizeMode="cover" />
+                  <View style={styles.detailHeaderCopy}>
+                    <Text style={styles.detailName}>{g.name}</Text>
+                    <Text style={styles.detailBadge}>
+                      {g.checkedIn ? 'Checked in' : 'Not checked in'} · {g.paceGroup}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setSelectedGuest(null)}
+                    activeOpacity={0.8}
+                    style={styles.detailCloseBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close user details"
+                  >
+                    <Ionicons name="close" size={18} color="#111214" />
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView
+                  style={styles.detailScroll}
+                  showsVerticalScrollIndicator={false}
+                >
+                  <View style={styles.detailSection}>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailKey}>Phone</Text>
+                      <Text style={styles.detailVal}>{g.phone || 'Not provided'}</Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailKey}>Ticket</Text>
+                      <Text style={styles.detailVal}>
+                        {g.ticketTypeName || (g.paidAmount > 0 ? 'Paid Pass' : 'Free Pass')} ({g.seats || 1} {(g.seats || 1) === 1 ? 'seat' : 'seats'})
+                      </Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailKey}>Amount</Text>
+                      <Text style={styles.detailVal}>{g.paidAmount > 0 ? `₹${g.paidAmount}` : 'Free'}</Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailKey}>Waiver</Text>
+                      <Text style={styles.detailVal}>{g.waiverSigned ? 'Signed' : 'Not signed'}</Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailKey}>Ticket ID</Text>
+                      <Text style={styles.detailVal} numberOfLines={1}>{g.id}</Text>
+                    </View>
+                    {g.purchaseDate ? (
+                      <View style={styles.detailRow}>
+                        <Text style={styles.detailKey}>Booked</Text>
+                        <Text style={styles.detailVal}>{new Date(g.purchaseDate).toLocaleString()}</Text>
+                      </View>
+                    ) : null}
+                    {g.checkedInAt ? (
+                      <View style={styles.detailRow}>
+                        <Text style={styles.detailKey}>Checked in at</Text>
+                        <Text style={styles.detailVal}>{new Date(g.checkedInAt).toLocaleString()}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  {answers.length > 0 && (
+                    <View style={styles.detailAnswersWrap}>
+                      <Text style={styles.detailSectionTitle}>Responses</Text>
+                      {answers.map((ans, i) => (
+                        <View key={ans.id || `ans_${i}`} style={styles.detailRow}>
+                          <Text style={styles.detailKey}>{ans.question}</Text>
+                          <Text style={styles.detailVal}>{ans.answer}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+
+                  {seatsList.length > 0 && (
+                    <View style={styles.detailAnswersWrap}>
+                      <Text style={styles.detailSectionTitle}>Group seats</Text>
+                      {seatsList.map((seat) => (
+                        <View key={`seat_${seat.seatNumber}`} style={styles.detailRow}>
+                          <Text style={styles.detailKey}>Seat {seat.seatNumber}</Text>
+                          <Text style={styles.detailVal}>
+                            {seat.guestName}{seat.guestPhone ? ` (${seat.guestPhone})` : ''}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </ScrollView>
+
+                <TouchableOpacity
+                  onPress={() => setSelectedGuest(null)}
+                  activeOpacity={0.85}
+                  style={styles.detailDoneBtn}
+                >
+                  <Text style={styles.blackPillText}>Close</Text>
+                </TouchableOpacity>
+              </View>
+            );
+          })()}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -341,255 +422,279 @@ export const HostEventGuestListScreen: React.FC<HostEventGuestListScreenProps> =
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: STONE_BG,
   },
-  headerRow: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 8,
+  topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 8,
   },
-  backBtnCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.cream,
+  circleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 3,
   },
-  headerEventTitle: {
-    fontFamily: fonts.display,
-    fontSize: 14,
-    color: '#71717A',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
+  headerTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15.5,
+    color: '#111214',
   },
   scrollContent: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingTop: 8,
-    paddingBottom: 28,
+    paddingBottom: 24,
   },
-  headlineContainer: {
-    marginBottom: 16,
+  summaryLine: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    color: '#7A7974',
+    marginBottom: 12,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
+  summaryBold: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    color: '#111214',
   },
-  titleCream: {
-    fontFamily: fonts.display,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
-  titleOrange: {
-    fontFamily: fonts.display,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.orange,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
-  subtitle: {
-    fontFamily: fonts.text400,
-    fontSize: 14.5,
-    color: '#C9C1AE',
-    marginTop: 4,
-  },
-  searchBar: {
-    backgroundColor: colors.cream,
-    borderRadius: 24,
-    height: 48,
-    paddingHorizontal: 16,
+  searchPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 16,
-  },
-  searchIcon: {
-    marginRight: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    height: 48,
+    marginBottom: 12,
   },
   searchInput: {
     flex: 1,
-    fontFamily: fonts.text400,
-    fontSize: 15,
-    color: '#08090C',
-    padding: 0,
-    outlineStyle: 'none' as any,
-  },
-  filterPillsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 16,
-  },
-  filterPill: {
-    height: 38,
-    borderRadius: 19,
-    paddingHorizontal: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterPillActive: {
-    backgroundColor: colors.cream,
-  },
-  filterPillInactive: {
-    backgroundColor: '#08090C',
-    borderWidth: 1.5,
-    borderColor: colors.cream,
-  },
-  filterPillText: {
-    fontFamily: fonts.display,
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 14,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
+    color: '#111214',
+    padding: 0,
   },
-  filterPillTextActive: {
-    color: '#08090C',
-  },
-  filterPillTextInactive: {
-    color: colors.cream,
-  },
-  attendeesList: {
-    gap: 12,
+  filterWrap: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    padding: 4,
     marginBottom: 14,
   },
-  guestCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 18,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: '#08090C',
-  },
-  avatarCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  filterTab: {
+    flex: 1,
+    height: 40,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 14,
   },
-  avatarInitial: {
-    fontFamily: fonts.display,
-    fontSize: 20,
-    color: '#08090C',
-    fontWeight: '800',
+  filterTabActive: {
+    backgroundColor: '#0F1012',
   },
-  guestInfoCol: {
+  filterText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 13,
+    color: '#111214',
+  },
+  filterTextActive: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    color: '#FFFFFF',
+  },
+  guestCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    paddingHorizontal: 16,
+  },
+  guestRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+  },
+  avatarTouch: {
+    marginRight: 12,
+  },
+  avatarImg: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+  },
+  guestCopy: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  guestName: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#111214',
+  },
+  guestSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#7A7974',
+    marginTop: 2,
+  },
+  waiverMissing: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 12,
+    color: '#B9382C',
+  },
+  inStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  inStatusText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13,
+    color: '#1B7A43',
+  },
+  helpLink: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13,
+    color: '#111214',
+    textDecorationLine: 'underline',
+    paddingHorizontal: 6,
+  },
+  checkInBtn: {
+    backgroundColor: '#0F1012',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  checkInBtnText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 12.5,
+    color: '#FFFFFF',
+  },
+  divider: {
+    height: 1,
+    backgroundColor: '#ECEBE6',
+  },
+  footerCaption: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#7A7974',
+    marginTop: 12,
+  },
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 22,
+  },
+  blackPillBtn: {
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  blackPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#FFFFFF',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 16, 18, 0.45)',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  detailCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 18,
+    maxHeight: '78%',
+  },
+  detailHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  detailAvatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    marginRight: 12,
+  },
+  detailHeaderCopy: {
     flex: 1,
     paddingRight: 8,
   },
-  guestName: {
-    fontFamily: fonts.text700,
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#08090C',
-    marginBottom: 2,
+  detailName: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 17,
+    color: '#111214',
   },
-  guestMeta: {
-    fontFamily: fonts.text400,
+  detailBadge: {
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 12.5,
-    lineHeight: 16,
-    color: '#666666',
+    color: '#7A7974',
+    marginTop: 2,
   },
-  checkInBtn: {
-    backgroundColor: '#08090C',
-    borderRadius: 18,
+  detailCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: STONE_BG,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  detailScroll: {
+    marginBottom: 14,
+  },
+  detailSection: {
+    backgroundColor: STONE_BG,
+    borderRadius: 16,
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: 6,
   },
-  checkInBtnActive: {
-    backgroundColor: colors.orange,
+  detailAnswersWrap: {
+    backgroundColor: STONE_BG,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginTop: 10,
   },
-  checkInBtnText: {
-    fontFamily: fonts.display,
+  detailSectionTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 12.5,
+    color: '#7A7974',
+    marginBottom: 4,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    paddingVertical: 7,
+    gap: 12,
+  },
+  detailKey: {
+    fontFamily: ONBOARDING_FONTS.medium,
     fontSize: 13,
-    color: colors.cream,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
+    color: '#7A7974',
+    flexShrink: 0,
   },
-  checkInBtnTextActive: {
-    color: '#08090C',
-  },
-  dashedCard: {
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 246, 227, 0.35)',
-    borderStyle: 'dashed',
-    borderRadius: 20,
-    paddingVertical: 22,
-    paddingHorizontal: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 6,
-  },
-  dashedTitle: {
-    fontFamily: fonts.text700,
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: colors.cream,
-    textAlign: 'center',
-  },
-  dashedSubtitle: {
-    fontFamily: fonts.text400,
+  detailVal: {
+    fontFamily: ONBOARDING_FONTS.bold,
     fontSize: 13,
-    color: '#A1A1AA',
-    textAlign: 'center',
-    marginTop: 4,
-    marginBottom: 10,
+    color: '#111214',
+    flex: 1,
+    textAlign: 'right',
   },
-  shareEventLink: {
-    fontFamily: fonts.display,
-    fontSize: 15,
-    color: colors.orange,
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-  },
-  bottomSection: {
-    paddingHorizontal: 20,
-    paddingBottom: 24,
-    paddingTop: 8,
-  },
-  exportBtn: {
-    height: 54,
-    borderRadius: 27,
-    backgroundColor: '#000000',
-    borderWidth: 2,
-    borderColor: colors.cream,
+  detailDoneBtn: {
+    height: 48,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  exportBtnText: {
-    fontFamily: fonts.text700,
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.cream,
-  },
-  footerNote: {
-    fontFamily: fonts.text400,
-    fontSize: 12,
-    lineHeight: 16,
-    color: '#71717A',
-    textAlign: 'center',
-    marginTop: 8,
   },
 });

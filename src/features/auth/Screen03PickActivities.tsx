@@ -116,7 +116,7 @@ export const Screen03PickActivities: React.FC<Screen03PickActivitiesProps> = ({
 
   // Activity selections
   const [selectedActivities, setSelectedActivities] = useState<string[]>(
-    initialSelected.length > 0 ? initialSelected : ['RUNNING']
+    initialSelected.length > 0 ? Array.from(new Set(initialSelected)) : ['RUNNING']
   );
 
   const displayName = userName.toUpperCase();
@@ -331,10 +331,10 @@ export const Screen03PickActivities: React.FC<Screen03PickActivitiesProps> = ({
               <Text style={styles.selectedTrayHint}>Tap ✕ to remove</Text>
             </View>
             <View style={styles.selectedChipsWrap}>
-              {selectedActivities.map((actName) => {
+              {selectedActivities.map((actName, idx) => {
                 const actObj = ACTIVITIES_LIST.find((a) => a.name === actName);
                 return (
-                  <View key={actName} style={styles.selectedChip}>
+                  <View key={`${actName}-${idx}`} style={styles.selectedChip}>
                     <Ionicons
                       name={(actObj?.icon || 'fitness') as any}
                       size={13}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,46 +8,13 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
+  Switch,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  fonts,
-  spacing,
-} from '../../theme/headliner';
-
-interface HeadlinerToggleProps {
-  value: boolean;
-  onValueChange: (val: boolean) => void;
-  accessibilityLabel: string;
-}
-
-const HeadlinerToggle: React.FC<HeadlinerToggleProps> = ({
-  value,
-  onValueChange,
-  accessibilityLabel,
-}) => {
-  return (
-    <TouchableOpacity
-      activeOpacity={0.85}
-      onPress={() => onValueChange(!value)}
-      accessibilityRole="switch"
-      accessibilityState={{ checked: value }}
-      accessibilityLabel={accessibilityLabel}
-      style={[
-        styles.toggleTrack,
-        value ? styles.toggleTrackActive : styles.toggleTrackInactive,
-      ]}
-    >
-      <View
-        style={[
-          styles.toggleThumb,
-          value ? styles.toggleThumbActive : styles.toggleThumbInactive,
-        ]}
-      />
-    </TouchableOpacity>
-  );
-};
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG } from '../../features/tickets/BookingConfirmationViews';
+import { formatIndianMobileDisplay, validateIndianMobile } from '../../utils/phoneValidation';
 
 export interface CoHostPermissions {
   checkIn: boolean;
@@ -58,26 +25,60 @@ export interface CoHostPermissions {
 export interface HostEventCoHostScreenProps {
   initialPhone?: string;
   initialPermissions?: CoHostPermissions;
+  hostPhone?: string;
   onBack: () => void;
   onSendInvite?: (phone: string, permissions: CoHostPermissions) => void;
+  onRemove?: () => void;
 }
 
 export const HostEventCoHostScreen: React.FC<HostEventCoHostScreenProps> = ({
-  initialPhone = '91234 56780',
+  initialPhone = '',
   initialPermissions = {
     checkIn: true,
     sendBroadcasts: false,
     editEvent: false,
   },
+  hostPhone = '',
   onBack,
   onSendInvite,
+  onRemove,
 }) => {
-  const [phone, setPhone] = useState(initialPhone);
-  const [permissions, setPermissions] = useState<CoHostPermissions>(initialPermissions);
+  const [phone, setPhone] = useState(() => formatIndianMobileDisplay(initialPhone || ''));
+  const [checkIn, setCheckIn] = useState(initialPermissions.checkIn);
+  const [sendBroadcasts, setSendBroadcasts] = useState(initialPermissions.sendBroadcasts);
+  const [editEvent, setEditEvent] = useState(initialPermissions.editEvent);
 
-  const handleSendInvite = () => {
+  const initialPermsKey = JSON.stringify({
+    phone: initialPhone || '',
+    checkIn: initialPermissions?.checkIn ?? true,
+    sendBroadcasts: Boolean(initialPermissions?.sendBroadcasts),
+    editEvent: Boolean(initialPermissions?.editEvent),
+  });
+  const syncedKeyRef = useRef(initialPermsKey);
+
+  useEffect(() => {
+    if (syncedKeyRef.current !== initialPermsKey) {
+      syncedKeyRef.current = initialPermsKey;
+      setPhone(formatIndianMobileDisplay(initialPhone || ''));
+      setCheckIn(initialPermissions?.checkIn ?? true);
+      setSendBroadcasts(Boolean(initialPermissions?.sendBroadcasts));
+      setEditEvent(Boolean(initialPermissions?.editEvent));
+    }
+  }, [initialPermsKey, initialPhone, initialPermissions]);
+
+  const handleSend = () => {
+    const check = validateIndianMobile(phone);
+    if (!check.valid) {
+      Alert.alert('Invalid mobile number', check.error || 'Enter a valid 10-digit Indian mobile number (+91).');
+      return;
+    }
+    const cleanHostDigits = (hostPhone || '').replace(/\D/g, '').slice(-10);
+    if (cleanHostDigits && check.digits === cleanHostDigits) {
+      Alert.alert('Same number', 'You are already the host for this event. Enter a different teammate number.');
+      return;
+    }
     if (onSendInvite) {
-      onSendInvite(phone, permissions);
+      onSendInvite(`+91 ${check.display}`, { checkIn, sendBroadcasts, editEvent });
     } else {
       onBack();
     }
@@ -85,18 +86,17 @@ export const HostEventCoHostScreen: React.FC<HostEventCoHostScreenProps> = ({
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="dark-content" />
       <View style={styles.container}>
-        {/* Top Header with Circular Cream Close Button */}
-        <View style={styles.headerRow}>
+        <View style={styles.topHeader}>
           <TouchableOpacity
             onPress={onBack}
-            activeOpacity={0.8}
+            activeOpacity={0.82}
+            style={styles.backCircleBtn}
             accessibilityRole="button"
-            accessibilityLabel="Close"
-            style={styles.closeBtnCircle}
+            accessibilityLabel="Back"
           >
-            <Ionicons name="close" size={22} color={colors.black} />
+            <Ionicons name="chevron-back" size={20} color="#111214" />
           </TouchableOpacity>
         </View>
 
@@ -104,119 +104,97 @@ export const HostEventCoHostScreen: React.FC<HostEventCoHostScreenProps> = ({
           contentContainerStyle={styles.scrollContent}
           bounces={false}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {/* Main Title & Subtitle */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleRow}>
-              <Text style={styles.titleCream}>ADD A </Text>
-              <Text style={styles.titleOrange}>CO-HOST</Text>
-            </Text>
-            <Text style={styles.subtitle}>
-              Someone you trust to help on the day. They never see your earnings or bank details.
-            </Text>
+          <Text style={styles.heading}>Add a co-host</Text>
+          <Text style={styles.subtitle}>Someone you trust to help on the day.</Text>
+
+          <Text style={styles.fieldLabel}>Their phone number</Text>
+          <View style={styles.phoneCard}>
+            <Text style={styles.prefixText}>+91</Text>
+            <View style={styles.prefixDivider} />
+            <TextInput
+              style={styles.phoneInput}
+              value={phone}
+              onChangeText={(text) => setPhone(formatIndianMobileDisplay(text))}
+              placeholder="Enter 10-digit number"
+              placeholderTextColor="#9A9994"
+              keyboardType="phone-pad"
+              maxLength={14}
+            />
           </View>
 
-          {/* Section 1: Their Phone Number */}
-          <View style={styles.phoneSection}>
-            <Text style={styles.sectionTitle}>THEIR PHONE NUMBER</Text>
+          <Text style={styles.helperCaption}>
+            Not on altcrew yet? We&apos;ll text them an invite link.
+          </Text>
 
-            <View style={styles.phoneInputRow}>
-              <Text style={styles.countryCode}>+91</Text>
-              <TextInput
-                style={styles.phoneInput}
-                value={phone}
-                onChangeText={setPhone}
-                placeholder="91234 56780"
-                placeholderTextColor="#666"
-                keyboardType="phone-pad"
-                accessibilityLabel="Co-host phone number"
-              />
+          <Text style={styles.sectionTitle}>What can they do?</Text>
+
+          {/* Toggle 1 */}
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleCopy}>
+              <Text style={styles.toggleTitle}>Check people in</Text>
+              <Text style={styles.toggleSub}>Scan tickets, see the guest list</Text>
             </View>
-            <View style={styles.phoneUnderline} />
-
-            <Text style={styles.phoneNotice}>
-              Not on altcrew yet? We'll text them an invite link.
-            </Text>
+            <Switch
+              value={checkIn}
+              onValueChange={setCheckIn}
+              trackColor={{ false: '#D6D4CC', true: '#0F1012' }}
+              thumbColor="#FFFFFF"
+            />
           </View>
 
-          {/* Section 2: What Can They Do? */}
-          <View style={styles.permissionsSection}>
-            <Text style={styles.sectionTitle}>WHAT CAN THEY DO?</Text>
-
-            <View style={styles.permissionsCard}>
-              {/* Permission 1: Check people in */}
-              <View style={styles.permissionRow}>
-                <View style={styles.permissionTextCol}>
-                  <Text style={styles.permissionTitle}>Check people in</Text>
-                  <Text style={styles.permissionSubtitle}>
-                    Scan tickets, see the guest list
-                  </Text>
-                </View>
-                <HeadlinerToggle
-                  value={permissions.checkIn}
-                  onValueChange={(val) =>
-                    setPermissions((prev) => ({ ...prev, checkIn: val }))
-                  }
-                  accessibilityLabel="Check people in"
-                />
-              </View>
-
-              <View style={styles.dashedDivider} />
-
-              {/* Permission 2: Send broadcasts */}
-              <View style={styles.permissionRow}>
-                <View style={styles.permissionTextCol}>
-                  <Text style={styles.permissionTitle}>Send broadcasts</Text>
-                  <Text style={styles.permissionSubtitle}>
-                    Message guests of this event
-                  </Text>
-                </View>
-                <HeadlinerToggle
-                  value={permissions.sendBroadcasts}
-                  onValueChange={(val) =>
-                    setPermissions((prev) => ({ ...prev, sendBroadcasts: val }))
-                  }
-                  accessibilityLabel="Send broadcasts"
-                />
-              </View>
-
-              <View style={styles.dashedDivider} />
-
-              {/* Permission 3: Edit the event */}
-              <View style={styles.permissionRow}>
-                <View style={styles.permissionTextCol}>
-                  <Text style={styles.permissionTitle}>Edit the event</Text>
-                  <Text style={styles.permissionSubtitle}>
-                    Change time, place, details
-                  </Text>
-                </View>
-                <HeadlinerToggle
-                  value={permissions.editEvent}
-                  onValueChange={(val) =>
-                    setPermissions((prev) => ({ ...prev, editEvent: val }))
-                  }
-                  accessibilityLabel="Edit the event"
-                />
-              </View>
+          {/* Toggle 2 */}
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleCopy}>
+              <Text style={styles.toggleTitle}>Send broadcasts</Text>
+              <Text style={styles.toggleSub}>Message guests of this event</Text>
             </View>
+            <Switch
+              value={sendBroadcasts}
+              onValueChange={setSendBroadcasts}
+              trackColor={{ false: '#D6D4CC', true: '#0F1012' }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+
+          {/* Toggle 3 */}
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleCopy}>
+              <Text style={styles.toggleTitle}>Edit the event</Text>
+              <Text style={styles.toggleSub}>Change details, not price</Text>
+            </View>
+            <Switch
+              value={editEvent}
+              onValueChange={setEditEvent}
+              trackColor={{ false: '#D6D4CC', true: '#0F1012' }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+
+          <View style={styles.privacyNoteRow}>
+            <Ionicons name="lock-closed-outline" size={14} color="#7A7974" />
+            <Text style={styles.privacyNoteText}>
+              Co-hosts never see your earnings or bank details.
+            </Text>
           </View>
         </ScrollView>
 
-        {/* Bottom Section with CTA and Fine Print */}
-        <View style={styles.bottomSection}>
-          <TouchableOpacity
-            style={styles.sendInviteBtn}
-            onPress={handleSendInvite}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Send invite"
-          >
-            <Text style={styles.sendInviteBtnText}>SEND INVITE →</Text>
+        <View style={styles.bottomBar}>
+          <TouchableOpacity onPress={handleSend} activeOpacity={0.88} style={styles.blackPillBtn}>
+            <Text style={styles.blackPillText}>{initialPhone ? 'Update co-host' : 'Send invite'}</Text>
           </TouchableOpacity>
-
-          <Text style={styles.footerNote}>
-            You can remove a co-host anytime. The invite expires in 7 days.
-          </Text>
+          {Boolean(initialPhone) && onRemove && (
+            <TouchableOpacity
+              onPress={onRemove}
+              activeOpacity={0.82}
+              style={{ alignItems: 'center', paddingTop: 12 }}
+            >
+              <Text style={{ fontFamily: ONBOARDING_FONTS.semibold, fontSize: 13.5, color: '#DC2626' }}>
+                Remove co-host
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
     </SafeAreaView>
@@ -226,219 +204,135 @@ export const HostEventCoHostScreen: React.FC<HostEventCoHostScreenProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: STONE_BG,
   },
-  headerRow: {
-    paddingHorizontal: 20,
+  topHeader: {
+    paddingHorizontal: 18,
     paddingTop: 12,
-    paddingBottom: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
+    paddingBottom: 6,
   },
-  closeBtnCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.cream,
+  backCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 3,
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 28,
+    paddingTop: 14,
+    paddingBottom: 24,
   },
-  headlineContainer: {
-    marginBottom: 26,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    flexWrap: 'wrap',
-  },
-  titleCream: {
-    fontFamily: fonts.display,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
-  titleOrange: {
-    fontFamily: fonts.display,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.orange,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: '#111214',
   },
   subtitle: {
-    fontFamily: fonts.text400,
-    fontSize: 15,
-    lineHeight: 21,
-    color: '#D4C9B7',
-    marginTop: 8,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    color: '#6D6C67',
+    marginTop: 6,
+    marginBottom: 18,
   },
-  phoneSection: {
-    marginBottom: 24,
+  fieldLabel: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 12.5,
+    color: '#6D6C67',
+    marginBottom: 8,
   },
-  sectionTitle: {
-    fontFamily: fonts.display,
-    fontSize: 14,
-    color: '#B5997A',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-    marginBottom: 10,
-  },
-  phoneInputRow: {
+  phoneCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 4,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    height: 54,
   },
-  countryCode: {
-    fontFamily: fonts.display,
-    fontSize: 36,
-    color: '#71717A',
-    marginRight: 8,
-    letterSpacing: 0.5,
+  prefixText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#111214',
+  },
+  prefixDivider: {
+    width: 1,
+    height: 22,
+    backgroundColor: '#E5E3DB',
+    marginHorizontal: 12,
   },
   phoneInput: {
     flex: 1,
-    fontFamily: fonts.display,
-    fontSize: 36,
-    color: '#FFF6E3',
-    letterSpacing: 1,
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 15,
+    color: '#111214',
     padding: 0,
-    margin: 0,
-    height: 48,
-    minWidth: 200,
-    backgroundColor: 'transparent',
-    outlineWidth: 0 as any,
-    outlineStyle: 'none' as any,
   },
-  phoneUnderline: {
-    height: 1.5,
-    backgroundColor: '#FFF2DC',
-    marginTop: 6,
-    marginBottom: 8,
+  helperCaption: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#7A7974',
+    marginTop: 8,
   },
-  phoneNotice: {
-    fontFamily: fonts.text400,
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#9CA3AF',
+  sectionTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#111214',
+    marginTop: 22,
+    marginBottom: 14,
   },
-  permissionsSection: {
-    marginBottom: 20,
-  },
-  permissionsCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 20,
-    paddingVertical: 16,
-    paddingHorizontal: 20,
-    borderWidth: 2,
-    borderColor: '#08090C',
-  },
-  permissionRow: {
+  toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginBottom: 18,
+    gap: 12,
   },
-  permissionTextCol: {
+  toggleCopy: {
     flex: 1,
-    marginRight: 16,
   },
-  permissionTitle: {
-    fontFamily: fonts.text700,
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: colors.black,
-    lineHeight: 21,
+  toggleTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
+    color: '#111214',
   },
-  permissionSubtitle: {
-    fontFamily: fonts.text400,
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#6B7280',
+  toggleSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#7A7974',
     marginTop: 2,
   },
-  toggleTrack: {
-    width: 54,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 2,
-    borderColor: '#08090C',
-    justifyContent: 'center',
-    paddingHorizontal: 2,
+  privacyNoteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginTop: 6,
   },
-  toggleTrackActive: {
-    backgroundColor: colors.orange,
+  privacyNoteText: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#7A7974',
   },
-  toggleTrackInactive: {
-    backgroundColor: '#FFF6E3',
-  },
-  toggleThumb: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.black,
-  },
-  toggleThumbActive: {
-    alignSelf: 'flex-end',
-  },
-  toggleThumbInactive: {
-    alignSelf: 'flex-start',
-  },
-  dashedDivider: {
-    borderBottomWidth: 1.5,
-    borderBottomColor: 'rgba(0,0,0,0.14)',
-    borderStyle: 'dashed',
-    marginVertical: 14,
-  },
-  bottomSection: {
+  bottomBar: {
     paddingHorizontal: 20,
-    paddingBottom: 24,
-    paddingTop: 8,
+    paddingTop: 10,
+    paddingBottom: 22,
   },
-  sendInviteBtn: {
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: colors.cream,
-    borderWidth: 2.5,
-    borderColor: '#08090C',
+  blackPillBtn: {
+    height: 56,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
   },
-  sendInviteBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 22,
-    color: '#08090C',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-  },
-  footerNote: {
-    fontFamily: fonts.text400,
-    fontSize: 12,
-    lineHeight: 16,
-    color: '#71717A',
-    textAlign: 'center',
-    marginTop: 10,
+  blackPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15.5,
+    color: '#FFFFFF',
   },
 });

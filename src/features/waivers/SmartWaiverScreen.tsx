@@ -13,6 +13,7 @@ import { AltEvent } from '../../types';
 import { HandDrawnSignatureCard } from '../../components/waiver/HandDrawnSignatureCard';
 import { borderRadius } from '../../theme';
 import { waiverService } from '../../services/waiverService';
+import { useApp } from '../../store/AppContext';
 
 export interface SmartWaiverScreenProps {
   event?: AltEvent;
@@ -35,6 +36,7 @@ export const SmartWaiverScreen: React.FC<SmartWaiverScreenProps> = ({
   onWaiverComplete,
   onOpenFlashAlbum,
 }) => {
+  const { user } = useApp();
   const [hasSignature, setHasSignature] = useState(false);
   const [signatureSvg, setSignatureSvg] = useState('');
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -63,23 +65,27 @@ export const SmartWaiverScreen: React.FC<SmartWaiverScreenProps> = ({
         event?.waiver?.id || 'wv_general',
         event?.id || '',
         ticketId,
-        'usr_athlete',
-        userName,
+        user?.id || 'usr_athlete',
+        user?.name || userName,
         event?.waiver?.version || '3.0',
         signatureSvg,
         event?.title || 'Community Session',
         event?.dateDisplay || '',
         event?.meetingPoint || ''
       );
-    } catch (e) {
-      console.log('[WAIVER] Record storage notice:', e);
-    } finally {
-      setIsSubmitting(false);
       if (onWaiverComplete) {
         onWaiverComplete(signatureSvg);
       } else if (onOpenFlashAlbum) {
         onOpenFlashAlbum();
       }
+    } catch (e: any) {
+      console.log('[WAIVER] Record storage notice:', e);
+      Alert.alert(
+        'Signature Not Recorded',
+        e?.message || 'Unable to save your signed waiver. Please check your connection and try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 

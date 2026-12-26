@@ -8,304 +8,398 @@ import {
   ScrollView,
   TextInput,
   TouchableOpacity,
+  Modal,
+  Pressable,
+  Image,
 } from 'react-native';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  StepHeader,
-  Button,
-} from '../../components/headliner';
+import { Ionicons } from '@expo/vector-icons';
+import { HOST_COLORS, HOST_FONTS } from './hostDesign';
+import { HostFadeScreen, HostPillButton } from './HostUI';
+import { EventBuilderHeader } from './EventBuilderHeader';
+
+const WelcomeCollageImg = require('../../../assets/welcome_collage.jpg');
 
 export interface HostEventNameScreenProps {
   initialName?: string;
   initialHost?: string;
+  initialHostSelection?: string;
+  userName?: string;
+  crewMemberCount?: number;
   onBack: () => void;
+  onExitBuilder?: () => void;
+  onDeleteDraft?: () => void;
   onNext: (eventName: string, hostedBy: string) => void;
 }
 
+const getInitials = (name: string): string => {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'AC';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+};
+
+const guessCategory = (title: string): string => {
+  const t = title.toLowerCase();
+  if (/run|5k|10k|marathon|jog|pace/.test(t)) return 'Running';
+  if (/trek|hike|trail|summit|hill/.test(t)) return 'Trekking';
+  if (/ride|cycle|bike|cycling/.test(t)) return 'Cycling';
+  if (/yoga|stretch|breath|meditat/.test(t)) return 'Yoga & Mindfulness';
+  if (/swim|pool|tri/.test(t)) return 'Swimming';
+  if (/coffee|social|mixer|brunch|party/.test(t)) return 'Social';
+  return 'Movement event';
+};
+
 export const HostEventNameScreen: React.FC<HostEventNameScreenProps> = ({
   initialName = '',
-  initialHost = 'YOUR CREW',
+  initialHost = '',
+  initialHostSelection,
+  userName = '',
+  crewMemberCount = 0,
   onBack,
+  onExitBuilder,
+  onDeleteDraft,
   onNext,
 }) => {
-  const [eventName, setEventName] = useState(initialName);
-  const [hostedBy, setHostedBy] = useState(initialHost);
+  const crewDisplay = (initialHost || 'Your Crew').trim();
+  const hostPersonName = userName.trim() || 'You';
+  const soloHostLabel = `Just you, ${hostPersonName}`;
 
-  const suggestions = [
-    'Sunday long run 10K',
-    'Full moon trek',
-  ];
+  const [eventName, setEventName] = useState(initialName || '');
+  const [hostedBy, setHostedBy] = useState<string>(initialHostSelection || crewDisplay);
+  const [hostSheetVisible, setHostSheetVisible] = useState(false);
+  const [pendingHostMode, setPendingHostMode] = useState<'crew' | 'solo'>(
+    hostedBy.toLowerCase().startsWith('just you') ? 'solo' : 'crew'
+  );
 
-  const handleToggleHost = () => {
-    setHostedBy((prev) =>
-      prev === 'JUST YOU (HOST)' ? (initialHost || 'YOUR CREW') : 'JUST YOU (HOST)'
-    );
-  };
+  const isCrewHost = !hostedBy.toLowerCase().startsWith('just you');
+  const initials = getInitials(crewDisplay);
+  const isValid = eventName.trim().length > 0;
+  const categoryGuess = isValid ? guessCategory(eventName) : null;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <View style={styles.container}>
-        {/* Step 2/8 Header */}
-        <StepHeader
+    <HostFadeScreen style={styles.root}>
+      <StatusBar barStyle="light-content" />
+      <SafeAreaView style={styles.flexOne}>
+        <EventBuilderHeader
           currentStep={2}
-          totalSteps={9}
+          totalSteps={8}
           onBack={onBack}
-          icon="back"
+          onExitBuilder={onExitBuilder}
+          onDeleteDraft={onDeleteDraft}
+          eventName={eventName}
         />
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
-          bounces={false}
-          showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          {/* Main Title */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleCream}>NAME YOUR</Text>
-            <Text style={styles.titleOrange}>EVENT</Text>
-            <Text style={styles.subtitle}>
-              Keep it short. Say what it is and how long.
-            </Text>
-          </View>
+          <Text style={styles.heading}>Name your event</Text>
 
-          {/* Event Name Input Section */}
-          <View style={styles.fieldSection}>
-            <Text style={styles.fieldLabel}>EVENT NAME</Text>
+          {/* Paper poster title input */}
+          <View style={styles.paperPoster}>
+            <View style={styles.posterTopRow}>
+              <Text style={styles.posterEyebrow}>EVENT POSTER</Text>
+              {categoryGuess && (
+                <View style={styles.categoryBadge}>
+                  <Text style={styles.categoryBadgeText}>{categoryGuess}</Text>
+                </View>
+              )}
+            </View>
             <TextInput
-              style={styles.nameInput}
+              style={styles.posterInput}
               value={eventName}
               onChangeText={setEventName}
-              placeholder="NAME YOUR EVENT"
-              placeholderTextColor="rgba(255, 246, 227, 0.3)"
+              placeholder="Sunday Sunrise 10K"
+              placeholderTextColor="#B5B6B2"
               multiline
-              autoCapitalize="characters"
+              maxLength={60}
               returnKeyType="done"
             />
-            <View style={styles.inputUnderline} />
-
-            {/* Quick Suggestion Chips */}
-            <View style={styles.suggestionsRow}>
-              {suggestions.map((suggestion) => (
-                <TouchableOpacity
-                  key={suggestion}
-                  onPress={() => setEventName(suggestion.toUpperCase())}
-                  style={styles.suggestionChip}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.suggestionText}>{suggestion}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+            <Text style={styles.posterFooter}>Hosted by {hostedBy}</Text>
           </View>
 
-          {/* Hosted By Section */}
-          <View style={styles.hostedBySection}>
-            <Text style={styles.fieldLabel}>HOSTED BY</Text>
+          <Text style={styles.helperCaption}>
+            Keep it short. Say what it is and how long.
+          </Text>
 
-            <View style={styles.hostCard}>
-              <View style={styles.hostLeftRow}>
-                {/* 2x2 Checkerboard Logo */}
-                <View style={styles.checkerLogo}>
-                  <View style={[styles.checkerTile, { backgroundColor: colors.black }]} />
-                  <View style={[styles.checkerTile, { backgroundColor: colors.orange }]} />
-                  <View style={[styles.checkerTile, { backgroundColor: colors.orange }]} />
-                  <View style={[styles.checkerTile, { backgroundColor: colors.black }]} />
-                </View>
-
-                <View style={styles.hostInfo}>
-                  <Text style={styles.hostName}>{hostedBy}</Text>
-                  <Text style={styles.hostSub}>Your members will be told</Text>
-                </View>
+          {/* Hosted by card */}
+          <View style={styles.hostedByCard}>
+            {isCrewHost ? (
+              <View style={styles.crewCircle}>
+                <Text style={styles.crewCircleText}>{initials}</Text>
               </View>
+            ) : (
+              <Image source={WelcomeCollageImg} style={styles.avatarThumb} resizeMode="cover" />
+            )}
 
-              <TouchableOpacity
-                onPress={handleToggleHost}
-                style={styles.changeBtn}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.changeBtnText}>CHANGE</Text>
-              </TouchableOpacity>
+            <View style={styles.hostedByCopy}>
+              <Text style={styles.hostedByEyebrow}>Hosted by</Text>
+              <Text style={styles.hostedByName} numberOfLines={1}>
+                {hostedBy}
+              </Text>
+              <Text style={styles.hostedBySub}>
+                {isCrewHost ? 'Members get told when it goes live' : 'Shows your name, no crew'}
+              </Text>
             </View>
 
-            <Text style={styles.hostDisclaimer}>
-              Tap Change to host it as just you instead.
-            </Text>
+            <TouchableOpacity
+              onPress={() => {
+                setPendingHostMode(isCrewHost ? 'crew' : 'solo');
+                setHostSheetVisible(true);
+              }}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.changeBtnText}>Change</Text>
+            </TouchableOpacity>
           </View>
         </ScrollView>
 
-        {/* Bottom CTA */}
-        <View style={styles.bottomSection}>
-          <Button
-            title="NEXT →"
-            onPress={() => onNext(eventName, hostedBy)}
-            variant="cream"
+        <View style={styles.bottomBar}>
+          <HostPillButton
+            label="Next"
+            variant="paper"
+            disabled={!isValid}
+            onPress={() => isValid && onNext(eventName.trim(), hostedBy)}
           />
         </View>
-      </View>
-    </SafeAreaView>
+      </SafeAreaView>
+
+      <Modal
+        visible={hostSheetVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setHostSheetVisible(false)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setHostSheetVisible(false)}>
+          <Pressable style={styles.sheetCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.handleBar} />
+            <Text style={styles.sheetTitle}>Who&apos;s hosting?</Text>
+
+            <TouchableOpacity
+              onPress={() => setPendingHostMode('crew')}
+              activeOpacity={0.86}
+              style={[
+                styles.hostOptionCard,
+                pendingHostMode === 'crew' && styles.hostOptionSelected,
+              ]}
+            >
+              <View style={styles.crewCircle}>
+                <Text style={styles.crewCircleText}>{initials}</Text>
+              </View>
+              <View style={styles.hostOptionCopy}>
+                <Text
+                  style={[
+                    styles.hostOptionTitle,
+                    pendingHostMode === 'crew' && { color: HOST_COLORS.black },
+                  ]}
+                >
+                  {crewDisplay}
+                </Text>
+                <Text
+                  style={[
+                    styles.hostOptionSub,
+                    pendingHostMode === 'crew' && { color: HOST_COLORS.greyOnPaper },
+                  ]}
+                >
+                  {crewMemberCount} members get told
+                </Text>
+              </View>
+              <Ionicons
+                name={pendingHostMode === 'crew' ? 'checkmark-circle' : 'ellipse-outline'}
+                size={20}
+                color={pendingHostMode === 'crew' ? HOST_COLORS.black : HOST_COLORS.greyDim}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => setPendingHostMode('solo')}
+              activeOpacity={0.86}
+              style={[
+                styles.hostOptionCard,
+                pendingHostMode === 'solo' && styles.hostOptionSelected,
+              ]}
+            >
+              <Image source={WelcomeCollageImg} style={styles.avatarThumb} resizeMode="cover" />
+              <View style={styles.hostOptionCopy}>
+                <Text
+                  style={[
+                    styles.hostOptionTitle,
+                    pendingHostMode === 'solo' && { color: HOST_COLORS.black },
+                  ]}
+                >
+                  {soloHostLabel}
+                </Text>
+                <Text
+                  style={[
+                    styles.hostOptionSub,
+                    pendingHostMode === 'solo' && { color: HOST_COLORS.greyOnPaper },
+                  ]}
+                >
+                  Shows your name, no crew
+                </Text>
+              </View>
+              <Ionicons
+                name={pendingHostMode === 'solo' ? 'checkmark-circle' : 'ellipse-outline'}
+                size={20}
+                color={pendingHostMode === 'solo' ? HOST_COLORS.black : HOST_COLORS.greyDim}
+              />
+            </TouchableOpacity>
+
+            <HostPillButton
+              label="Done"
+              variant="paper"
+              onPress={() => {
+                setHostedBy(pendingHostMode === 'crew' ? crewDisplay : soloHostLabel);
+                setHostSheetVisible(false);
+              }}
+              style={{ marginTop: 10 }}
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </HostFadeScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.black,
+  root: { flex: 1, backgroundColor: HOST_COLORS.black },
+  flexOne: { flex: 1 },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 24 },
+  heading: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 34,
+    lineHeight: 38,
+    color: HOST_COLORS.paper,
+    marginBottom: 18,
   },
-  container: {
-    flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+  paperPoster: {
+    backgroundColor: HOST_COLORS.paper,
+    borderRadius: 24,
+    padding: 20,
+    minHeight: 196,
+    justifyContent: 'space-between',
   },
-  scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
-    paddingBottom: 24,
-  },
-  headlineContainer: {
-    marginBottom: 28,
-  },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.orange,
-    letterSpacing: 0.5,
-  },
-  subtitle: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    color: colors.cream,
-    opacity: 0.85,
-    marginTop: 8,
-  },
-  fieldSection: {
-    marginBottom: 32,
-  },
-  fieldLabel: {
-    fontFamily: typography.meta.fontFamily,
-    fontSize: 12,
-    letterSpacing: 1.2,
-    color: '#8A8A8A',
-    textTransform: 'uppercase',
-    marginBottom: 10,
-  },
-  nameInput: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 38,
-    lineHeight: 42,
-    color: colors.cream,
-    letterSpacing: 0.5,
-    paddingVertical: 6,
-    paddingHorizontal: 0,
-    outlineStyle: 'none' as any,
-  },
-  inputUnderline: {
-    height: 1.5,
-    backgroundColor: colors.cream,
-    opacity: 0.7,
-    marginTop: 6,
-    marginBottom: 16,
-  },
-  suggestionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  suggestionChip: {
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: '#4A4A4A',
-    backgroundColor: colors.black,
-  },
-  suggestionText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 13,
-    color: colors.cream,
-  },
-  hostedBySection: {
-    marginBottom: 20,
-  },
-  hostCard: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+  posterTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  hostLeftRow: {
+  posterEyebrow: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 10.5,
+    letterSpacing: 1.2,
+    color: HOST_COLORS.greyOnPaper,
+  },
+  categoryBadge: {
+    backgroundColor: HOST_COLORS.black,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  categoryBadgeText: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 11,
+    color: HOST_COLORS.paper,
+  },
+  posterInput: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 34,
+    lineHeight: 38,
+    color: HOST_COLORS.black,
+    paddingVertical: 14,
+  },
+  posterFooter: {
+    fontFamily: HOST_FONTS.medium,
+    fontSize: 12.5,
+    color: HOST_COLORS.greyOnPaper,
+  },
+  helperCaption: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 12.5,
+    color: HOST_COLORS.greyDim,
+    marginTop: 10,
+    marginBottom: 20,
+  },
+  hostedByCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    flex: 1,
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: HOST_COLORS.cardBorder,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
   },
-  checkerLogo: {
-    width: 36,
-    height: 36,
-    borderRadius: 6,
-    overflow: 'hidden',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  crewCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: HOST_COLORS.paper,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginRight: 12,
   },
-  checkerTile: {
-    width: 18,
-    height: 18,
+  crewCircleText: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 12.5,
+    color: HOST_COLORS.black,
   },
-  hostInfo: {
-    flex: 1,
-  },
-  hostName: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 17,
-    color: colors.black,
-    letterSpacing: 0.5,
-  },
-  hostSub: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 12,
-    color: '#666666',
-    marginTop: 2,
-  },
-  changeBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
+  avatarThumb: { width: 40, height: 40, borderRadius: 20, marginRight: 12 },
+  hostedByCopy: { flex: 1, paddingRight: 8 },
+  hostedByEyebrow: { fontFamily: HOST_FONTS.regular, fontSize: 11.5, color: HOST_COLORS.grey },
+  hostedByName: { fontFamily: HOST_FONTS.bold, fontSize: 14.5, color: HOST_COLORS.paper },
+  hostedBySub: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 11.5,
+    color: HOST_COLORS.greyDim,
+    marginTop: 1,
   },
   changeBtnText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 14,
-    color: colors.black,
-    letterSpacing: 0.5,
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 13.5,
+    color: HOST_COLORS.paper,
+    textDecorationLine: 'underline',
   },
-  hostDisclaimer: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 12,
-    color: '#8A8A8A',
-    marginTop: 8,
+  bottomBar: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 22 },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'flex-end',
   },
-  bottomSection: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 24,
-    paddingTop: 8,
+  sheetCard: {
+    backgroundColor: '#141518',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 28,
   },
+  handleBar: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#3A3B40',
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  sheetTitle: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 24,
+    color: HOST_COLORS.paper,
+    marginBottom: 14,
+  },
+  hostOptionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    marginBottom: 10,
+    backgroundColor: HOST_COLORS.card,
+  },
+  hostOptionSelected: { backgroundColor: HOST_COLORS.paper },
+  hostOptionCopy: { flex: 1, paddingRight: 10 },
+  hostOptionTitle: { fontFamily: HOST_FONTS.bold, fontSize: 14.5, color: HOST_COLORS.paper },
+  hostOptionSub: { fontFamily: HOST_FONTS.regular, fontSize: 12, color: HOST_COLORS.grey, marginTop: 2 },
 });

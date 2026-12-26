@@ -7,22 +7,9 @@ import {
   StatusBar,
   ScrollView,
   TouchableOpacity,
-  TextInput,
-  Modal,
-  Alert,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  StepHeader,
-  Ribbon,
-} from '../../components/headliner';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG, StoneProgressHeader } from '../../features/tickets/BookingConfirmationViews';
 
 export interface HostMembershipPerksScreenProps {
   crewName?: string;
@@ -37,222 +24,132 @@ export interface HostMembershipPerksScreenProps {
   }) => void;
 }
 
+const PRESET_PERKS = [
+  '20% off tickets',
+  'Book 2 days early',
+  'Free crew tee',
+  'Members-only runs',
+  'Coffee on us',
+];
+
+const getInitials = (name: string): string => {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'AC';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+};
+
+const formatCrewName = (raw: string): string => {
+  const cleaned = (raw || 'Your Crew').trim();
+  if (!cleaned) return 'Your Crew';
+  if (cleaned === cleaned.toUpperCase()) {
+    return cleaned
+      .split(/\s+/)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .join(' ');
+  }
+  return cleaned;
+};
+
 export const HostMembershipPerksScreen: React.FC<HostMembershipPerksScreenProps> = ({
-  crewName = 'Your Crew',
-  membershipName = 'MEMBERSHIP',
-  price = 499,
-  initialPerks = ['20% off tickets', 'Book early'],
+  crewName = '',
+  membershipName = '',
+  price = 0,
+  initialPerks = [],
   onBack,
   onPublish,
 }) => {
-  // Preset available perk options
-  const defaultChips = [
-    { id: '1', label: '20% OFF TICKETS', perkText: '20% off tickets' },
-    { id: '2', label: 'BOOK EARLY', perkText: 'Book early' },
-    { id: '3', label: '1 FREE EVENT A MONTH', perkText: '1 free event a month' },
-    { id: '4', label: 'FREE T-SHIRT', perkText: 'Free T-shirt' },
-    { id: '5', label: 'MEMBERS-ONLY EVENTS', perkText: 'Members-only events' },
-    { id: '6', label: 'WRITE YOUR OWN', perkText: '' },
-  ];
+  const [selectedPerks, setSelectedPerks] = useState<string[]>(initialPerks || []);
 
-  const [selectedPerks, setSelectedPerks] = useState<string[]>(initialPerks);
-  const [customModalVisible, setCustomModalVisible] = useState(false);
-  const [customPerkText, setCustomPerkText] = useState('');
-
-  const handleTogglePerk = (chip: typeof defaultChips[0]) => {
-    if (chip.label === 'WRITE YOUR OWN') {
-      setCustomModalVisible(true);
-      return;
-    }
-
-    const perkText = chip.perkText;
+  const togglePerk = (perk: string) => {
     setSelectedPerks((prev) =>
-      prev.includes(perkText)
-        ? prev.filter((p) => p !== perkText)
-        : [...prev, perkText]
+      prev.includes(perk) ? prev.filter((p) => p !== perk) : [...prev, perk]
     );
   };
 
-  const handleAddCustomPerk = () => {
-    if (customPerkText.trim()) {
-      setSelectedPerks((prev) => [...prev, customPerkText.trim()]);
-      setCustomPerkText('');
-      setCustomModalVisible(false);
-    }
-  };
+  const displayCrew = formatCrewName(crewName);
+  const initials = getInitials(displayCrew);
+  const displayMembership =
+    membershipName && membershipName.trim() ? membershipName.trim() : 'Membership';
+  const canPublish = selectedPerks.length > 0;
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="dark-content" />
       <View style={styles.container}>
-        {/* Step 3/3 Header */}
-        <StepHeader
-          currentStep={3}
-          totalSteps={3}
-          onBack={onBack}
-          icon="back"
-        />
+        <StoneProgressHeader step={3} totalSteps={3} onBack={onBack} />
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           bounces={false}
           showsVerticalScrollIndicator={false}
         >
-          {/* Main Title: WHAT DO MEMBERS GET? */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleCream}>WHAT DO</Text>
-            <View style={styles.titleLine2}>
-              <Text style={styles.titleCream}>MEMBERS </Text>
-              <Text style={styles.titleOrange}>GET?</Text>
-            </View>
-          </View>
+          <Text style={styles.heading}>What do members get?</Text>
+          <Text style={styles.subtitle}>Pick at least one.</Text>
 
-          {/* Perk Chips Grid (2 per row) */}
-          <View style={styles.chipsGrid}>
-            {defaultChips.map((chip) => {
-              const isSelected =
-                chip.perkText !== '' && selectedPerks.includes(chip.perkText);
+          {/* Perks Chips */}
+          <View style={styles.chipsWrap}>
+            {PRESET_PERKS.map((perk) => {
+              const active = selectedPerks.includes(perk);
               return (
                 <TouchableOpacity
-                  key={chip.id}
-                  onPress={() => handleTogglePerk(chip)}
-                  activeOpacity={0.8}
-                  style={[
-                    styles.perkChip,
-                    isSelected ? styles.perkChipSelected : styles.perkChipUnselected,
-                  ]}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: isSelected }}
-                  accessibilityLabel={chip.label}
+                  key={perk}
+                  onPress={() => togglePerk(perk)}
+                  activeOpacity={0.84}
+                  style={[styles.perkPill, active && styles.perkPillActive]}
                 >
-                  <Text style={styles.perkChipText}>{chip.label}</Text>
+                  <Text style={[styles.perkText, active && styles.perkTextActive]}>
+                    {perk}
+                  </Text>
                 </TouchableOpacity>
               );
             })}
           </View>
 
-          {/* Membership Card Live Preview */}
-          <View style={styles.cardPreviewContainer}>
-            {/* Pink MEMBERS Ribbon */}
-            <View style={styles.ribbonWrapper}>
-              <Ribbon
-                text="MEMBERS"
-                color="#FF9BB2"
-                textColor={colors.black}
-                width={105}
-                height={26}
-                rotation="-8deg"
-              />
-            </View>
+          {/* Preview Section */}
+          <Text style={styles.previewLabel}>The card members see</Text>
 
-            {/* Crew Logo + Crew Name */}
-            <View style={styles.cardHeaderRow}>
-              {/* 2x2 Checkerboard Icon */}
-              <View style={styles.checkerLogo}>
-                <View style={[styles.checkerTile, { backgroundColor: colors.black }]} />
-                <View style={[styles.checkerTile, { backgroundColor: colors.orange }]} />
-                <View style={[styles.checkerTile, { backgroundColor: colors.orange }]} />
-                <View style={[styles.checkerTile, { backgroundColor: colors.black }]} />
+          <View style={styles.memberCard}>
+            <View style={styles.cardTopRow}>
+              <View style={styles.crewLeftRow}>
+                <View style={styles.monogramCircle}>
+                  <Text style={styles.monogramText}>{initials}</Text>
+                </View>
+                <Text style={styles.crewTitle}>{displayCrew}</Text>
               </View>
-              <Text style={styles.crewNameText}>{crewName}</Text>
+              <Text style={styles.membersTag}>Members</Text>
             </View>
 
-            {/* Membership Name & Price Row */}
-            <View style={styles.titlePriceRow}>
-              <Text style={styles.membershipTitleText}>{membershipName}</Text>
-              <View style={styles.priceRow}>
-                <Text style={styles.priceNumber}>₹{price}</Text>
-                <Text style={styles.pricePerMonth}>/mo</Text>
-              </View>
-            </View>
+            <Text style={styles.membershipTitle}>{displayMembership}</Text>
+            <Text style={styles.priceLine}>₹{(price || 499).toLocaleString('en-IN')} a month</Text>
 
-            {/* Dashed Divider */}
-            <View style={styles.dashedDivider} />
-
-            {/* Perks List */}
-            <View style={styles.perksList}>
-              {selectedPerks.length === 0 ? (
-                <Text style={styles.noPerksText}>Tap perks above to add perks</Text>
-              ) : (
-                selectedPerks.map((perk, index) => (
-                  <View key={index} style={styles.perkRow}>
-                    <Ionicons
-                      name="checkmark"
-                      size={16}
-                      color={colors.black}
-                      style={styles.checkmarkIcon}
-                    />
-                    <Text style={styles.perkRowText}>{perk}</Text>
-                  </View>
-                ))
-              )}
-            </View>
+            <Text style={styles.perksLine} numberOfLines={2}>
+              {selectedPerks.length > 0
+                ? selectedPerks.join('. ')
+                : 'Select at least one perk above'}
+            </Text>
           </View>
-
-          {/* Disclaimer Note */}
-          <Text style={styles.disclaimerNote}>
-            This is the card members will see. You can edit it anytime.
-          </Text>
         </ScrollView>
 
-        {/* Bottom CTA Button */}
-        <View style={styles.bottomSection}>
+        <View style={styles.bottomBar}>
           <TouchableOpacity
-            onPress={() =>
+            onPress={() => {
+              if (!canPublish) return;
               onPublish({
-                membershipName,
-                price,
+                membershipName: displayMembership,
+                price: price || 499,
                 perks: selectedPerks,
-              })
-            }
-            style={styles.publishBtn}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Publish membership"
+              });
+            }}
+            disabled={!canPublish}
+            activeOpacity={0.88}
+            style={[styles.blackPillBtn, !canPublish && styles.blackPillBtnDisabled]}
           >
-            <View style={styles.publishBtnContent}>
-              <Text style={styles.publishBtnText}>PUBLISH MEMBERSHIP</Text>
-              <Ionicons name="arrow-forward" size={18} color={colors.black} style={{ marginLeft: 6 }} />
-            </View>
+            <Text style={[styles.blackPillText, !canPublish && styles.blackPillTextDisabled]}>
+              Publish membership
+            </Text>
           </TouchableOpacity>
         </View>
-
-        {/* Custom Perk Modal */}
-        <Modal
-          visible={customModalVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setCustomModalVisible(false)}
-        >
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>WRITE YOUR OWN PERK</Text>
-              <TextInput
-                style={styles.modalInput}
-                value={customPerkText}
-                onChangeText={setCustomPerkText}
-                placeholder="e.g. 10% off coffee at Third Wave"
-                placeholderTextColor="#888888"
-                autoFocus
-                returnKeyType="done"
-              />
-              <View style={styles.modalButtonsRow}>
-                <TouchableOpacity
-                  onPress={() => setCustomModalVisible(false)}
-                  style={styles.modalCancelBtn}
-                >
-                  <Text style={styles.modalCancelText}>CANCEL</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={handleAddCustomPerk}
-                  style={styles.modalAddBtn}
-                >
-                  <Text style={styles.modalAddText}>ADD PERK</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </Modal>
       </View>
     </SafeAreaView>
   );
@@ -261,254 +158,138 @@ export const HostMembershipPerksScreen: React.FC<HostMembershipPerksScreenProps>
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: STONE_BG,
   },
   scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
+    paddingHorizontal: 20,
+    paddingTop: 14,
     paddingBottom: 24,
   },
-  headlineContainer: {
-    marginBottom: 24,
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: '#111214',
   },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.cream,
-    letterSpacing: 0.5,
+  subtitle: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    color: '#6D6C67',
+    marginTop: 6,
+    marginBottom: 18,
   },
-  titleLine2: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.orange,
-    letterSpacing: 0.5,
-  },
-  chipsGrid: {
+  chipsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 28,
+    gap: 8,
   },
-  perkChip: {
+  perkPill: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: 11,
   },
-  perkChipSelected: {
-    backgroundColor: colors.orange,
+  perkPillActive: {
+    backgroundColor: '#0F1012',
   },
-  perkChipUnselected: {
-    backgroundColor: colors.cream,
+  perkText: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 13.5,
+    color: '#111214',
   },
-  perkChipText: {
-    fontFamily: typography.posterMd.fontFamily,
+  perkTextActive: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    color: '#FFFFFF',
+  },
+  previewLabel: {
+    fontFamily: ONBOARDING_FONTS.bold,
     fontSize: 14,
-    letterSpacing: 0.5,
-    color: colors.black,
-    textTransform: 'uppercase',
-  },
-  cardPreviewContainer: {
-    backgroundColor: colors.cream,
-    borderRadius: 18,
-    padding: 18,
-    position: 'relative',
-    marginBottom: 16,
-  },
-  ribbonWrapper: {
-    position: 'absolute',
-    top: -12,
-    right: 12,
-    zIndex: 5,
-  },
-  cardHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    color: '#111214',
+    marginTop: 24,
     marginBottom: 10,
   },
-  checkerLogo: {
-    width: 24,
-    height: 24,
-    borderRadius: 4,
-    overflow: 'hidden',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginRight: 8,
+  memberCard: {
+    backgroundColor: '#0F1012',
+    borderRadius: 22,
+    padding: 18,
   },
-  checkerTile: {
-    width: 12,
-    height: 12,
-  },
-  crewNameText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 14,
-    color: colors.black,
-    letterSpacing: 0.3,
-  },
-  titlePriceRow: {
+  cardTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
   },
-  membershipTitleText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 36,
-    lineHeight: 38,
-    color: colors.black,
-    letterSpacing: 0.5,
-    textShadowColor: '#00C2FF',
-    textShadowOffset: { width: 1, height: 1 },
-    textShadowRadius: 0,
-    flex: 1,
-    marginRight: 8,
-  },
-  priceRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-  },
-  priceNumber: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 26,
-    color: colors.black,
-    letterSpacing: 0.5,
-  },
-  pricePerMonth: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 14,
-    color: '#666666',
-    marginLeft: 2,
-  },
-  dashedDivider: {
-    height: 1,
-    borderWidth: 1,
-    borderColor: '#D4C9B7',
-    borderStyle: 'dashed',
-    marginBottom: 14,
-  },
-  perksList: {
-    gap: 10,
-  },
-  perkRow: {
+  crewLeftRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
   },
-  checkmarkIcon: {
-    marginRight: 8,
-    fontWeight: 'bold',
+  monogramCircle: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#232428',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  perkRowText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 15,
-    color: colors.black,
-    letterSpacing: 0.2,
+  monogramText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 10,
+    color: '#FFFFFF',
   },
-  noPerksText: {
-    fontFamily: typography.info.fontFamily,
+  crewTitle: {
+    fontFamily: ONBOARDING_FONTS.medium,
     fontSize: 13,
-    color: '#888888',
-    fontStyle: 'italic',
+    color: '#FFFFFF',
   },
-  disclaimerNote: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 13,
-    color: '#8A8A8A',
-    textAlign: 'center',
-    marginTop: 12,
-    marginBottom: 16,
+  membersTag: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#9A9994',
   },
-  bottomSection: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 24,
-    paddingTop: 8,
+  membershipTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 28,
+    lineHeight: 32,
+    color: '#FFFFFF',
+    marginTop: 16,
   },
-  publishBtn: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.pill,
-    paddingVertical: 16,
+  priceLine: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 13.5,
+    color: '#FFFFFF',
+    marginTop: 4,
+  },
+  perksLine: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#9A9994',
+    marginTop: 8,
+  },
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 22,
+  },
+  blackPillBtn: {
+    height: 56,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  publishBtnContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+  blackPillBtnDisabled: {
+    backgroundColor: '#DCDAD2',
   },
-  publishBtnText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 18,
-    letterSpacing: 0.8,
-    color: colors.black,
-    textTransform: 'uppercase',
+  blackPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15.5,
+    color: '#FFFFFF',
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.85)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-  },
-  modalCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 16,
-    padding: 20,
-    width: '100%',
-    maxWidth: 380,
-  },
-  modalTitle: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 22,
-    color: colors.black,
-    marginBottom: 14,
-  },
-  modalInput: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: colors.black,
-    borderRadius: 10,
-    padding: 12,
-    fontSize: 15,
-    color: colors.black,
-    marginBottom: 16,
-    outlineStyle: 'none' as any,
-  },
-  modalButtonsRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 12,
-  },
-  modalCancelBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-  },
-  modalCancelText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 14,
-    color: colors.black,
-  },
-  modalAddBtn: {
-    backgroundColor: colors.orange,
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: radius.pill,
-  },
-  modalAddText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 14,
-    color: colors.black,
+  blackPillTextDisabled: {
+    color: '#8E8D87',
   },
 });

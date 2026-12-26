@@ -13,3 +13,4 @@ export * from './Screen48CancelRefund';
 export * from './Screen49PassItOn';
 export * from './Screen51TicketPass';
 export * from './Screen54FlashAlbumOpen';
+export * from './Screen58PrivateFeedback';

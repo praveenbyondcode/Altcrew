@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -7,19 +7,28 @@ import {
   StatusBar,
   ScrollView,
   TouchableOpacity,
+  Image,
 } from 'react-native';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  IconButton,
-  Button,
-  Sticker,
-} from '../../components/headliner';
+import { Ionicons } from '@expo/vector-icons';
+import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
+import { HOST_COLORS, HOST_FONTS } from './hostDesign';
+import { HostFadeScreen, HostTopHeader, HostPillButton, HostTicketStubCard } from './HostUI';
+import { resolveMediaUrl } from '../../services/apiClient';
+import type { CoverTheme } from './HostEventCoverScreen';
+
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
+const DiscoverPoster2 = require('../../../assets/discover_poster_2.jpg');
+const DiscoverPoster3 = require('../../../assets/discover_poster_3.jpg');
+const WelcomeCollageImg = require('../../../assets/welcome_collage.jpg');
+const HostWelcomeHero = require('../../../assets/host_welcome_hero.jpg');
+
+const COVER_IMAGE_MAP: Record<CoverTheme, any> = {
+  orange: DiscoverPoster1,
+  cobalt: DiscoverPoster2,
+  green: DiscoverPoster3,
+  pink: WelcomeCollageImg,
+  gray: HostWelcomeHero,
+};
 
 export interface HostEventPreviewScreenProps {
   eventName?: string;
@@ -30,334 +39,239 @@ export interface HostEventPreviewScreenProps {
   locationStr?: string;
   price?: number;
   capacity?: number;
+  coverTheme?: CoverTheme | null;
+  coverUri?: string | null;
+  hasCover?: boolean;
+  hasPaceGroups?: boolean;
+  hasWaiver?: boolean;
+  refundLabel?: string;
   onBack: () => void;
   onEdit?: () => void;
-  onPublish: () => void;
+  onFixCover?: () => void;
+  onFixLocation?: () => void;
+  onPublish: () => Promise<void> | void;
 }
 
 export const HostEventPreviewScreen: React.FC<HostEventPreviewScreenProps> = ({
-  eventName = 'YOUR EVENT',
-  crewName = 'YOUR CREW',
-  activityKind = 'Running',
-  duration = '1 hr',
+  eventName = '',
+  crewName = '',
   dateStr = '',
   locationStr = '',
   price = 0,
-  capacity = 50,
+  capacity = 0,
+  coverTheme = 'orange',
+  coverUri = null,
+  hasCover = true,
+  hasPaceGroups = false,
+  hasWaiver = false,
+  refundLabel = '',
   onBack,
   onEdit,
+  onFixCover,
+  onFixLocation,
   onPublish,
 }) => {
+  const [isPublishing, setIsPublishing] = useState(false);
+  const displayTitle = eventName.trim() ? eventName.replace(/\n/g, ' ').trim() : 'Untitled event';
+  const coverSelected = hasCover && (Boolean(coverUri) || Boolean(coverTheme));
+  const hasLocation = Boolean(locationStr && locationStr.trim().length > 0);
+  const canPublish = coverSelected && hasLocation;
+
+  const resolvedCover = resolveMediaUrl(coverUri);
+  const posterSource = resolvedCover
+    ? { uri: resolvedCover }
+    : coverTheme
+    ? COVER_IMAGE_MAP[coverTheme] || DiscoverPoster1
+    : DiscoverPoster1;
+
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <View style={styles.container}>
-        {/* Top Header */}
-        <View style={styles.topHeader}>
-          <IconButton
-            icon="back"
-            onPress={onBack}
-            size={44}
-            iconSize={20}
-            variant="cream"
-            accessibilityLabel="Go back"
-          />
+    <HostFadeScreen style={styles.root}>
+      <StatusBar barStyle="light-content" />
 
-          <Text style={styles.topLabel}>WHAT PEOPLE WILL SEE</Text>
-        </View>
+      {/* Poster-tinted gradient backdrop (#2A0B0E -> #0A0A0B) */}
+      <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Defs>
+          <LinearGradient id="previewTint" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0%" stopColor={HOST_COLORS.eventTintRed} stopOpacity="1" />
+            <Stop offset="55%" stopColor="#14080A" stopOpacity="1" />
+            <Stop offset="100%" stopColor={HOST_COLORS.black} stopOpacity="1" />
+          </LinearGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100%" height="100%" fill="url(#previewTint)" />
+      </Svg>
 
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          bounces={false}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Card 1: Poster Preview with ALL SPEEDS WELCOME sticker */}
-          <View style={styles.posterCard}>
-            {/* Dotted sky pattern */}
-            <View style={styles.skyDotsGrid}>
-              {Array.from({ length: 40 }).map((_, i) => (
-                <View key={i} style={styles.skyDot} />
-              ))}
-            </View>
+      <SafeAreaView style={styles.flexOne}>
+        <HostTopHeader onBack={onBack} title="Preview" />
 
-            {/* Sticker: ALL SPEEDS WELCOME */}
-            <View style={styles.stickerWrapper}>
-              <Sticker
-                text="ALL SPEEDS WELCOME"
-                color="#A3C2CF"
-                textColor={colors.black}
-                rotation="-3deg"
-              />
-            </View>
-
-            {/* Mountain Graphics */}
-            <View style={styles.mountainGraphic}>
-              <View style={styles.mountainPeakLeft} />
-              <View style={styles.mountainPeakRight} />
-            </View>
-
-            {/* Event Name text across the mountain */}
-            <View style={styles.posterTitleContainer}>
-              <Text style={styles.posterTitleText}>{eventName}</Text>
-            </View>
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          {/* Poster Card with inline edit pencil */}
+          <View style={styles.posterWrap}>
+            {coverSelected ? (
+              <Image source={posterSource} style={styles.posterImg} resizeMode="cover" />
+            ) : (
+              <View style={styles.noCoverBox}>
+                <Text style={styles.noCoverText}>No cover yet</Text>
+              </View>
+            )}
+            <TouchableOpacity
+              style={styles.pencilBtn}
+              onPress={onFixCover || onEdit}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="pencil" size={14} color={HOST_COLORS.black} />
+            </TouchableOpacity>
           </View>
 
-          {/* Card 2: Details Card */}
-          <View style={styles.detailsCard}>
-            <Text style={styles.detailsTitle}>{eventName.replace('\n', ' ')}</Text>
-
-            <View style={styles.hostActivityRow}>
-              <Text style={styles.hostNameText}>{crewName}</Text>
-              <Text style={styles.activityKindText}>{activityKind} · {duration}</Text>
-            </View>
-
-            <View style={styles.metaLinesContainer}>
-              <Text style={styles.metaLine}>
-                <Text style={styles.metaLabel}>Date: </Text>
-                {dateStr}
-              </Text>
-              <Text style={styles.metaLine}>
-                <Text style={styles.metaLabel}>Meet: </Text>
-                {locationStr}
-              </Text>
-              <Text style={styles.metaLine}>
-                <Text style={styles.metaLabel}>Price: </Text>
-                {price === 0 ? 'FREE' : `₹${price}`}
-              </Text>
-              <Text style={styles.metaLine}>
-                <Text style={styles.metaLabel}>Spots: </Text>
-                {capacity}
-              </Text>
-            </View>
-
+          {/* Title + inline edit pencil */}
+          <View style={styles.titleRow}>
+            <Text style={styles.eventTitle}>{displayTitle}</Text>
             {onEdit && (
-              <TouchableOpacity onPress={onEdit} style={styles.editBtn} activeOpacity={0.7}>
-                <Text style={styles.editText}>EDIT</Text>
+              <TouchableOpacity style={styles.titleEditBtn} onPress={onEdit} activeOpacity={0.8}>
+                <Ionicons name="pencil" size={14} color={HOST_COLORS.paper} />
               </TouchableOpacity>
             )}
           </View>
+          {crewName ? <Text style={styles.crewByline}>Hosted by {crewName}</Text> : null}
 
-          {/* Status Pills Row */}
-          <View style={styles.pillsRow}>
-            <View style={styles.statusPill}>
-              <Text style={styles.statusPillText}>WAIVER ON</Text>
+          {/* Detail Pills */}
+          {(hasPaceGroups || hasWaiver || Boolean(refundLabel)) && (
+            <View style={styles.pillsRow}>
+              {hasPaceGroups && (
+                <View style={styles.infoPill}>
+                  <Text style={styles.infoPillText}>Pace groups set</Text>
+                </View>
+              )}
+              {hasWaiver && (
+                <View style={styles.infoPill}>
+                  <Text style={styles.infoPillText}>Waiver on</Text>
+                </View>
+              )}
+              {Boolean(refundLabel) && (
+                <View style={styles.infoPill}>
+                  <Text style={styles.infoPillText}>{refundLabel}</Text>
+                </View>
+              )}
             </View>
-            <View style={styles.statusPill}>
-              <Text style={styles.statusPillText}>REFUND TILL SAT 5 AM</Text>
-            </View>
-            <View style={styles.statusPill}>
-              <Text style={styles.statusPillText}>PUBLIC</Text>
-            </View>
-          </View>
+          )}
 
-          {/* Subtext */}
-          <Text style={styles.disclaimerText}>
-            People can see it right away. They can buy tickets once your payment setup is approved.
+          {/* Ticket Stub */}
+          <HostTicketStubCard
+            notchBg="#12080A"
+            style={{ marginBottom: 16 }}
+            left={
+              <View>
+                <Text style={styles.stubLabel}>{dateStr || 'Date not set'}</Text>
+                <Text style={styles.stubLocation} numberOfLines={1}>
+                  {hasLocation ? locationStr : 'Set meeting place'}
+                </Text>
+              </View>
+            }
+            right={
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={styles.stubPrice}>{price > 0 ? `₹${price}` : 'FREE'}</Text>
+                <Text style={styles.stubSpots}>{capacity} spots</Text>
+              </View>
+            }
+            onPress={!hasLocation ? onFixLocation || onEdit : undefined}
+          />
+
+          <Text style={styles.footerNote}>
+            {canPublish
+              ? 'Public: people see it right away once published.'
+              : 'Pick a cover and set the meeting place to publish.'}
           </Text>
         </ScrollView>
 
-        {/* Bottom CTA */}
-        <View style={styles.bottomSection}>
-          <Button
-            title="PUBLISH EVENT NOW 🚀"
-            onPress={onPublish}
-            variant="orange"
+        <View style={styles.bottomBar}>
+          <HostPillButton
+            label={isPublishing ? 'Putting it up...' : 'Put it up'}
+            variant="paper"
+            loading={isPublishing}
+            disabled={!canPublish}
+            onPress={async () => {
+              if (!canPublish || isPublishing) return;
+              setIsPublishing(true);
+              try {
+                await onPublish();
+              } finally {
+                setIsPublishing(false);
+              }
+            }}
           />
         </View>
-      </View>
-    </SafeAreaView>
+      </SafeAreaView>
+    </HostFadeScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 12,
-    paddingBottom: 16,
-  },
-  topLabel: {
-    fontFamily: typography.meta.fontFamily,
-    fontSize: 12,
-    letterSpacing: 1.5,
-    color: '#8A8A8A',
-    textTransform: 'uppercase',
-  },
-  scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
-    paddingBottom: 24,
-  },
-  posterCard: {
-    height: 240,
-    backgroundColor: colors.orange,
-    borderRadius: radius.card,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
+  root: { flex: 1, backgroundColor: HOST_COLORS.black },
+  flexOne: { flex: 1 },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24 },
+  posterWrap: {
+    width: '100%',
+    height: 290,
+    borderRadius: 26,
     overflow: 'hidden',
+    backgroundColor: HOST_COLORS.card,
     position: 'relative',
-    marginBottom: 16,
+    marginBottom: 18,
   },
-  skyDotsGrid: {
+  posterImg: { width: '100%', height: '100%' },
+  noCoverBox: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  noCoverText: { fontFamily: HOST_FONTS.medium, fontSize: 14, color: HOST_COLORS.grey },
+  pencilBtn: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 140,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 14,
-    padding: 12,
-    opacity: 0.8,
-  },
-  skyDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.black,
-  },
-  stickerWrapper: {
-    position: 'absolute',
-    top: 10,
-    right: 8,
-    zIndex: 4,
-  },
-  mountainGraphic: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 180,
-  },
-  mountainPeakLeft: {
-    position: 'absolute',
-    bottom: 0,
-    left: -20,
-    width: 170,
-    height: 170,
-    backgroundColor: colors.black,
-    transform: [{ rotate: '45deg' }],
-  },
-  mountainPeakRight: {
-    position: 'absolute',
-    bottom: 0,
-    right: -25,
-    width: 180,
-    height: 150,
-    backgroundColor: colors.black,
-    transform: [{ rotate: '45deg' }],
-  },
-  posterTitleContainer: {
-    position: 'absolute',
-    bottom: 14,
-    left: 16,
-    right: 16,
-    zIndex: 3,
-  },
-  posterTitleText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 34,
-    lineHeight: 36,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  detailsCard: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
-    padding: 18,
-    marginBottom: 16,
-  },
-  detailsTitle: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 24,
-    lineHeight: 26,
-    color: colors.black,
-    marginBottom: 6,
-  },
-  hostActivityRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    top: 14,
+    right: 14,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: HOST_COLORS.paper,
     alignItems: 'center',
-    marginBottom: 16,
+    justifyContent: 'center',
   },
-  hostNameText: {
-    fontFamily: typography.bodyStrong.fontFamily,
-    fontSize: 13,
-    color: colors.black,
+  titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  eventTitle: {
+    flex: 1,
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 34,
+    lineHeight: 38,
+    color: HOST_COLORS.paper,
   },
-  activityKindText: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 12,
-    color: '#666666',
+  titleEditBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(243,244,242,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
   },
-  metaLinesContainer: {
-    gap: 6,
-    marginBottom: 14,
+  crewByline: {
+    fontFamily: HOST_FONTS.medium,
+    fontSize: 13.5,
+    color: HOST_COLORS.grey,
+    marginTop: 4,
+    marginBottom: 12,
   },
-  metaLine: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 13,
-    color: colors.black,
+  pillsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
+  infoPill: {
+    backgroundColor: 'rgba(243,244,242,0.12)',
+    borderRadius: 999,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
   },
-  metaLabel: {
-    fontFamily: typography.bodyStrong.fontFamily,
-    color: '#666666',
+  infoPillText: { fontFamily: HOST_FONTS.semibold, fontSize: 12, color: HOST_COLORS.paper },
+  stubLabel: { fontFamily: HOST_FONTS.bold, fontSize: 14, color: HOST_COLORS.black },
+  stubLocation: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 12.5,
+    color: HOST_COLORS.greyOnPaper,
+    marginTop: 2,
   },
-  editBtn: {
-    alignSelf: 'flex-start',
-    paddingVertical: 4,
-  },
-  editText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 14,
-    color: colors.black,
-    letterSpacing: 0.5,
-  },
-  pillsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 16,
-  },
-  statusPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-    backgroundColor: colors.black,
-    borderWidth: 1,
-    borderColor: '#444444',
-  },
-  statusPillText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 12,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  disclaimerText: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 12,
-    lineHeight: 18,
-    color: '#8A8A8A',
-    textAlign: 'center',
-    paddingHorizontal: 12,
-  },
-  bottomSection: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 24,
-    paddingTop: 8,
-  },
+  stubPrice: { fontFamily: HOST_FONTS.heading, fontSize: 24, color: HOST_COLORS.black },
+  stubSpots: { fontFamily: HOST_FONTS.medium, fontSize: 11.5, color: HOST_COLORS.greyOnPaper },
+  footerNote: { fontFamily: HOST_FONTS.regular, fontSize: 12.5, color: HOST_COLORS.grey },
+  bottomBar: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 22 },
 });
-
-export default HostEventPreviewScreen;

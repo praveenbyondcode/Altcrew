@@ -6,24 +6,15 @@ import {
   SafeAreaView,
   StatusBar,
   ScrollView,
-  Linking,
   Alert,
 } from 'react-native';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  IconButton,
-  Button,
-} from '../../components/headliner';
+import { HOST_COLORS, HOST_FONTS } from './hostDesign';
+import { HostFadeScreen, HostTopHeader, HostPillButton, HostPayoutSlip } from './HostUI';
 
 export interface HostPaymentsMismatchScreenProps {
   onClose: () => void;
   onFix?: () => void;
+  onUploadLetter?: () => void;
   onChatWhatsApp?: () => void;
   panName?: string;
   bankName?: string;
@@ -32,254 +23,157 @@ export interface HostPaymentsMismatchScreenProps {
 export const HostPaymentsMismatchScreen: React.FC<HostPaymentsMismatchScreenProps> = ({
   onClose,
   onFix,
-  onChatWhatsApp,
-  panName = 'Account Holder',
-  bankName = 'Bank Account Name',
+  onUploadLetter,
+  panName = '',
+  bankName = '',
 }) => {
-  const handleWhatsApp = async () => {
-    if (onChatWhatsApp) {
-      onChatWhatsApp();
+  const handleFix = () => {
+    if (onFix) onFix();
+    else {
+      Alert.alert('Fix my details', 'Update your bank account details to match your PAN name.', [
+        { text: 'Continue', onPress: onClose },
+      ]);
+    }
+  };
+
+  const handleUploadLetter = () => {
+    if (onUploadLetter) {
+      onUploadLetter();
       return;
     }
-
-    const message = encodeURIComponent(
-      `Hi AltCrew Team, I need help with my bank verification mismatch on Razorpay. My PAN name is ${panName} and Bank name is ${bankName}.`
+    Alert.alert(
+      'Bank letter uploaded',
+      'Your bank statement showing your full name has been submitted to Razorpay for review.',
+      [{ text: 'OK', onPress: onClose }]
     );
-    const url = `https://wa.me/919876543210?text=${message}`;
-
-    try {
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      } else {
-        Alert.alert(
-          'AltCrew Support',
-          'WhatsApp is not installed. You can email us at host-support@altcrew.club or call +91 98765 43210.',
-          [{ text: 'OK' }]
-        );
-      }
-    } catch {
-      Alert.alert(
-        'AltCrew Support',
-        'Could not open WhatsApp. Please reach out to host-support@altcrew.club.',
-        [{ text: 'OK' }]
-      );
-    }
   };
 
-  const handleFix = () => {
-    if (onFix) {
-      onFix();
-    } else {
-      Alert.alert(
-        'Razorpay Verification',
-        'Redirecting to Razorpay verification portal to update your bank account details or upload proof...',
-        [{ text: 'Continue', onPress: onClose }]
-      );
-    }
-  };
+  const resolvedPanName = panName.trim() || 'Not provided';
+  const resolvedBankName = bankName.trim() || 'Not provided';
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <View style={styles.container}>
-        {/* Top Header */}
-        <View style={styles.topHeader}>
-          <IconButton
-            icon="close"
-            onPress={onClose}
-            size={44}
-            iconSize={20}
-            variant="cream"
-            accessibilityLabel="Close"
-          />
-        </View>
+    <HostFadeScreen style={styles.root}>
+      <StatusBar barStyle="light-content" />
+      <SafeAreaView style={styles.flexOne}>
+        <HostTopHeader onClose={onClose} />
 
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          bounces={false}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Main Headline */}
-          <View style={styles.headlineContainer}>
-            <View style={styles.titleInlineRow}>
-              <Text style={styles.titleCream}>ONE DETAIL </Text>
-              <Text style={styles.titleOrange}>DIDN'T</Text>
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <Text style={styles.heading}>One detail didn&apos;t match</Text>
+          <Text style={styles.subtitle}>
+            Razorpay couldn&apos;t finish the check. The name on your bank account differs from your PAN.
+          </Text>
+
+          <HostPayoutSlip
+            stampLabel="MISMATCH"
+            stampColor={HOST_COLORS.errorOnPaper}
+            style={{ marginTop: 22 }}
+          >
+            <Text style={styles.slipKicker}>NAME CHECK</Text>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>PAN name</Text>
+              <Text style={styles.detailValue}>{resolvedPanName}</Text>
             </View>
-            <Text style={styles.titleOrange}>MATCH</Text>
-            <Text style={styles.subtitle}>
-              Razorpay couldn't finish the check. It's usually a small fix.
-            </Text>
-          </View>
-
-          {/* Issue Highlight (Pink Card) */}
-          <View style={styles.pinkCard}>
-            <Text style={styles.pinkCardTitle}>
-              The name on your bank account is different from the name on your PAN.
-            </Text>
-            <Text style={styles.pinkCardDetails}>
-              PAN: {panName} · Bank: {bankName}
-            </Text>
-          </View>
-
-          {/* How to Fix It Section */}
-          <View style={styles.fixSection}>
-            <Text style={styles.fixSectionHeader}>HOW TO FIX IT</Text>
-
-            {/* Step 1 */}
-            <View style={styles.stepRow}>
-              <Text style={styles.stepNumber}>1</Text>
-              <Text style={styles.stepText}>
-                Use a bank account in your full name, or
-              </Text>
+            <View style={[styles.detailRow, { marginTop: 10 }]}>
+              <Text style={styles.detailLabel}>Bank account name</Text>
+              <Text style={styles.detailValueError}>{resolvedBankName}</Text>
             </View>
+          </HostPayoutSlip>
 
-            {/* Step 2 */}
+          <Text style={styles.sectionLabel}>How to fix it</Text>
+          <View style={styles.stepsCard}>
             <View style={styles.stepRow}>
-              <Text style={styles.stepNumber}>2</Text>
-              <Text style={styles.stepText}>
-                Upload a bank letter that shows your full name.
-              </Text>
+              <View style={styles.stepNumBadge}>
+                <Text style={styles.stepNumText}>1</Text>
+              </View>
+              <Text style={styles.stepTitle}>Use a bank account in your full PAN name</Text>
+            </View>
+            <View style={styles.divider} />
+            <View style={styles.stepRow}>
+              <View style={styles.stepNumBadge}>
+                <Text style={styles.stepNumText}>2</Text>
+              </View>
+              <Text style={styles.stepTitle}>Or upload a bank letter showing your full name</Text>
             </View>
           </View>
         </ScrollView>
 
-        {/* Bottom CTAs */}
-        <View style={styles.bottomSection}>
-          <Button
-            title="FIX ON RAZORPAY →"
-            onPress={handleFix}
-            variant="cream"
-            style={styles.primaryButton}
-          />
-
-          <Button
-            label="Chat with us on WhatsApp"
-            onPress={handleWhatsApp}
-            variant="outline-cream"
-            style={styles.secondaryButton}
+        <View style={styles.bottomBar}>
+          <HostPillButton label="Fix my details" variant="paper" onPress={handleFix} />
+          <HostPillButton
+            label="Upload a bank letter"
+            variant="outline"
+            leftIcon="share-outline"
+            onPress={handleUploadLetter}
+            style={{ marginTop: 10 }}
           />
         </View>
-      </View>
-    </SafeAreaView>
+      </SafeAreaView>
+    </HostFadeScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  topHeader: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 12,
-    paddingBottom: 8,
-  },
-  scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
-    paddingBottom: 24,
-  },
-  headlineContainer: {
-    marginBottom: 24,
-  },
-  titleInlineRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    flexWrap: 'wrap',
-  },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.orange,
-    letterSpacing: 0.5,
+  root: { flex: 1, backgroundColor: HOST_COLORS.black },
+  flexOne: { flex: 1 },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 24 },
+  heading: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: HOST_COLORS.paper,
   },
   subtitle: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.cream,
-    opacity: 0.85,
-    marginTop: 12,
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: HOST_COLORS.grey,
+    marginTop: 8,
   },
-  pinkCard: {
-    backgroundColor: colors.pink,
-    borderRadius: radius.card,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
-    paddingHorizontal: 18,
-    paddingVertical: 18,
-    marginBottom: 28,
+  slipKicker: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 10,
+    letterSpacing: 1.2,
+    color: HOST_COLORS.greyOnPaper,
+    marginBottom: 12,
   },
-  pinkCardTitle: {
-    fontFamily: typography.bodyStrong.fontFamily,
-    fontSize: 16,
-    lineHeight: 22,
-    color: colors.black,
-    fontWeight: '700',
-  },
-  pinkCardDetails: {
-    fontFamily: typography.meta.fontFamily,
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#222222',
-    marginTop: 12,
-  },
-  fixSection: {
-    marginBottom: 24,
-  },
-  fixSectionHeader: {
-    fontFamily: typography.chip.fontFamily,
-    fontSize: 15,
-    lineHeight: 18,
-    color: '#7E8E98',
-    letterSpacing: 0.6,
-    marginBottom: 14,
-  },
-  stepRow: {
+  detailRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 12,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  stepNumber: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 18,
-    lineHeight: 22,
-    color: colors.cream,
-    width: 18,
-    marginRight: 10,
+  detailLabel: { fontFamily: HOST_FONTS.regular, fontSize: 13.5, color: HOST_COLORS.greyOnPaper },
+  detailValue: { fontFamily: HOST_FONTS.bold, fontSize: 14, color: HOST_COLORS.black },
+  detailValueError: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 14,
+    color: HOST_COLORS.errorOnPaper,
   },
-  stepText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.cream,
-    flex: 1,
+  sectionLabel: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 14,
+    color: HOST_COLORS.paper,
+    marginTop: 22,
+    marginBottom: 10,
   },
-  bottomSection: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 24,
-    paddingTop: 8,
+  stepsCard: {
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: HOST_COLORS.cardBorder,
+    borderRadius: 20,
+    paddingHorizontal: 16,
   },
-  primaryButton: {
-    marginBottom: 12,
-    width: '100%',
+  stepRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 15, gap: 12 },
+  stepNumBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: HOST_COLORS.paper,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  secondaryButton: {
-    width: '100%',
-  },
+  stepNumText: { fontFamily: HOST_FONTS.bold, fontSize: 13, color: HOST_COLORS.black },
+  stepTitle: { flex: 1, fontFamily: HOST_FONTS.semibold, fontSize: 14, color: HOST_COLORS.paper },
+  divider: { height: 1, backgroundColor: HOST_COLORS.dividerOnDark },
+  bottomBar: { paddingHorizontal: 20, paddingBottom: 22 },
 });
-
-export default HostPaymentsMismatchScreen;

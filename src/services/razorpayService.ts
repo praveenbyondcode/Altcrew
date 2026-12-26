@@ -109,6 +109,7 @@ export class RazorpayService {
     waiverVersion?: string;
     nameVisibility?: boolean;
     seats?: number;
+    questionnaireAnswers?: Array<{ id?: string; question: string; answer: string }>;
   }): Promise<RazorpayOrder> {
     let res: { data: RazorpayOrder } | RazorpayOrder;
     try {
@@ -128,6 +129,7 @@ export class RazorpayService {
           waiverVersion: params.waiverVersion,
           nameVisibility: params.nameVisibility,
           seats: params.seats,
+          questionnaireAnswers: params.questionnaireAnswers,
         }),
       });
     } catch (error) {

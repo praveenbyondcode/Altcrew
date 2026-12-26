@@ -6,21 +6,20 @@ import {
   SafeAreaView,
   StatusBar,
   ScrollView,
-  TouchableOpacity,
   TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  IconButton,
-  Button,
-} from '../../components/headliner';
+  HOST_COLORS,
+  HOST_FONTS,
+  isCompanyPan,
+  maskAccount,
+  maskPan,
+} from './hostDesign';
+import { HostFadeScreen, HostTopHeader, HostPillButton, HostPayoutSlip } from './HostUI';
 
 export interface HostBankFormData {
   pan: string;
@@ -28,6 +27,7 @@ export interface HostBankFormData {
   ifsc: string;
   accountHolderName: string;
   bankName: string;
+  address?: string;
   simulateMismatch?: boolean;
 }
 
@@ -47,518 +47,325 @@ export const HostSetupPaymentsScreen: React.FC<HostSetupPaymentsScreenProps> = (
   onClose,
   onDoLater,
   onContinueRazorpay,
-  initialPan = 'ABCDE1234F',
-  initialAccountNumber = '987654321098',
-  initialIfsc = 'HDFC0001234',
-  initialHolderName = 'Host Captain',
-  initialBankName = 'HDFC Bank',
+  initialPan = '',
+  initialAccountNumber = '',
+  initialIfsc = '',
+  initialHolderName = '',
+  initialBankName = '',
   isFixMode = false,
 }) => {
-  // Checkbox states for the 3 requirements
-  const [panChecked, setPanChecked] = useState(true);
-  const [bankChecked, setBankChecked] = useState(true);
-  const [aadhaarChecked, setAadhaarChecked] = useState(true);
-
-  // Form field states
-  const [showFields, setShowFields] = useState(isFixMode);
   const [accountHolderName, setAccountHolderName] = useState(initialHolderName);
   const [pan, setPan] = useState(initialPan);
   const [accountNumber, setAccountNumber] = useState(initialAccountNumber);
   const [ifsc, setIfsc] = useState(initialIfsc);
   const [bankName, setBankName] = useState(initialBankName);
+  const [address, setAddress] = useState('');
 
-  const handleContinue = (mismatch = false) => {
+  const companyDetected = isCompanyPan(pan);
+  const showMaskedSlip = pan.trim().length >= 4 || accountNumber.trim().length >= 4;
+
+  const handleContinue = () => {
+    const cleanName = accountHolderName.trim();
+    const cleanPan = pan.trim().toUpperCase();
+    const cleanAcc = accountNumber.replace(/\s+/g, '');
+    const cleanIfsc = ifsc.trim().toUpperCase();
+    const cleanBank = bankName.trim();
+    const cleanAddr = address.trim();
+
+    if (!cleanName) {
+      Alert.alert('Full name required', 'Please enter your full name as it appears on your PAN card.');
+      return;
+    }
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cleanPan)) {
+      Alert.alert('Valid PAN required', 'Please enter a valid 10-character PAN number (e.g. ABCDE1234K).');
+      return;
+    }
+    if (!cleanAddr) {
+      Alert.alert('Address required', 'Please enter your registered address (city, state & pincode).');
+      return;
+    }
+    if (cleanAcc.length < 8) {
+      Alert.alert('Account number required', 'Please enter a valid bank account number.');
+      return;
+    }
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(cleanIfsc)) {
+      Alert.alert('Valid IFSC required', 'Please enter a valid 11-character IFSC code (e.g. HDFC0001234).');
+      return;
+    }
+    if (!cleanBank) {
+      Alert.alert('Bank name required', 'Please enter your bank name.');
+      return;
+    }
+
     onContinueRazorpay({
-      pan: pan.trim().toUpperCase(),
-      accountNumber: accountNumber.trim(),
-      ifsc: ifsc.trim().toUpperCase(),
-      accountHolderName: accountHolderName.trim(),
-      bankName: bankName.trim(),
-      simulateMismatch: mismatch,
+      pan: cleanPan,
+      accountNumber: cleanAcc,
+      ifsc: cleanIfsc,
+      accountHolderName: cleanName,
+      bankName: cleanBank,
+      address: cleanAddr,
+      simulateMismatch: false,
     });
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <View style={styles.container}>
-        {/* Top Header */}
-        <View style={styles.topHeader}>
-          <IconButton
-            icon="close"
-            onPress={onClose}
-            size={44}
-            iconSize={20}
-            variant="cream"
-            accessibilityLabel="Close"
-          />
-
-          <Text style={styles.topDurationText}>ABOUT 5 MINUTES</Text>
-        </View>
-
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          bounces={false}
-          showsVerticalScrollIndicator={false}
+    <HostFadeScreen style={styles.root}>
+      <StatusBar barStyle="light-content" />
+      <SafeAreaView style={styles.flexOne}>
+        <KeyboardAvoidingView
+          style={styles.flexOne}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          {/* Main Headline */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleCream}>GET PAID FOR</Text>
-            <Text style={styles.titleOrange}>TICKETS</Text>
-            <Text style={styles.subtitle}>
-              Our payment partner, Razorpay, checks your details once. Then ticket money goes straight to your bank.
+          <HostTopHeader onBack={onClose} rightText="About 5 min" onRightPress={onDoLater} />
+
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <Text style={styles.heading}>
+              {isFixMode ? 'Fix your payout details' : 'Get paid for tickets'}
             </Text>
-          </View>
+            <Text style={styles.subtitle}>
+              Razorpay verifies your PAN and bank account once. Then payouts land directly in your bank.
+            </Text>
 
-          {/* Section: KEEP THESE READY */}
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionLabel}>KEEP THESE READY</Text>
-            <TouchableOpacity
-              onPress={() => setShowFields(!showFields)}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.editToggleText}>
-                {showFields ? 'HIDE DETAILS' : 'EDIT DETAILS →'}
-              </Text>
-            </TouchableOpacity>
-          </View>
+            {/* Intro ticket split card */}
+            <View style={styles.splitCard}>
+              <View style={styles.splitRow}>
+                <Text style={styles.splitLabel}>Example ticket</Text>
+                <Text style={styles.splitBig}>₹390</Text>
+              </View>
+              <View style={styles.splitDivider} />
+              <View style={styles.splitRow}>
+                <Text style={styles.splitLabel}>We keep</Text>
+                <Text style={styles.splitZero}>₹0</Text>
+              </View>
+            </View>
 
-          {/* Cream Requirements Card with Check Buttons */}
-          <View style={styles.card}>
-            {/* 1. PAN card */}
-            <TouchableOpacity
-              onPress={() => setPanChecked(!panChecked)}
-              activeOpacity={0.85}
-              style={styles.reqRow}
-            >
-              <View style={[styles.iconCircle, panChecked && styles.iconCircleChecked]}>
-                <Ionicons
-                  name={panChecked ? 'checkmark' : 'person'}
-                  size={18}
-                  color={panChecked ? colors.black : colors.cream}
-                />
-              </View>
-              <View style={styles.reqContent}>
-                <View style={styles.titleRow}>
-                  <Text style={styles.reqTitle}>PAN card</Text>
-                  <View style={[styles.checkBadge, panChecked && styles.checkBadgeActive]}>
-                    <Text style={[styles.checkBadgeText, panChecked && styles.checkBadgeTextActive]}>
-                      {panChecked ? 'READY' : 'CHECK'}
-                    </Text>
-                  </View>
-                </View>
-                <Text style={styles.reqSub}>
-                  {pan ? `${pan} (${accountHolderName})` : 'Your own, or your business PAN'}
-                </Text>
-              </View>
-            </TouchableOpacity>
-
-            {/* 2. Bank account */}
-            <TouchableOpacity
-              onPress={() => setBankChecked(!bankChecked)}
-              activeOpacity={0.85}
-              style={styles.reqRow}
-            >
-              <View style={[styles.iconCircle, bankChecked && styles.iconCircleChecked]}>
-                <Ionicons
-                  name={bankChecked ? 'checkmark' : 'card'}
-                  size={18}
-                  color={bankChecked ? colors.black : colors.cream}
-                />
-              </View>
-              <View style={styles.reqContent}>
-                <View style={styles.titleRow}>
-                  <Text style={styles.reqTitle}>Bank account</Text>
-                  <View style={[styles.checkBadge, bankChecked && styles.checkBadgeActive]}>
-                    <Text style={[styles.checkBadgeText, bankChecked && styles.checkBadgeTextActive]}>
-                      {bankChecked ? 'READY' : 'CHECK'}
-                    </Text>
-                  </View>
-                </View>
-                <Text style={styles.reqSub}>
-                  {accountNumber ? `${bankName} · A/C ${accountNumber} · ${ifsc}` : 'Account number and IFSC code'}
-                </Text>
-              </View>
-            </TouchableOpacity>
-
-            {/* 3. Aadhaar */}
-            <TouchableOpacity
-              onPress={() => setAadhaarChecked(!aadhaarChecked)}
-              activeOpacity={0.85}
-              style={[styles.reqRow, styles.reqRowLast]}
-            >
-              <View style={[styles.iconCircle, aadhaarChecked && styles.iconCircleChecked]}>
-                <Ionicons
-                  name="checkmark"
-                  size={18}
-                  color={aadhaarChecked ? colors.black : colors.cream}
-                />
-              </View>
-              <View style={styles.reqContent}>
-                <View style={styles.titleRow}>
-                  <Text style={styles.reqTitle}>Aadhaar ID check</Text>
-                  <View style={[styles.checkBadge, aadhaarChecked && styles.checkBadgeActive]}>
-                    <Text style={[styles.checkBadgeText, aadhaarChecked && styles.checkBadgeTextActive]}>
-                      {aadhaarChecked ? 'READY' : 'CHECK'}
-                    </Text>
-                  </View>
-                </View>
-                <Text style={styles.reqSub}>For a quick ID check via OTP</Text>
-              </View>
-            </TouchableOpacity>
-          </View>
-
-          {/* Form details section (expandable / editable) */}
-          {showFields && (
-            <View style={styles.formCard}>
-              <Text style={styles.formCardTitle}>BANK & PAN DETAILS</Text>
-
-              <Text style={styles.inputLabel}>ACCOUNT HOLDER NAME</Text>
+            {/* Form Fields */}
+            <View style={styles.formBlock}>
+              <Text style={styles.inputLabel}>Full name (as on PAN)</Text>
               <TextInput
-                style={styles.textInput}
+                style={styles.darkInput}
                 value={accountHolderName}
                 onChangeText={setAccountHolderName}
-                placeholder="Name as on Bank Account"
-                placeholderTextColor="#777777"
+                placeholder="Enter full name"
+                placeholderTextColor={HOST_COLORS.greyDim}
               />
 
-              <Text style={styles.inputLabel}>PAN NUMBER</Text>
+              <Text style={styles.inputLabel}>PAN number</Text>
               <TextInput
-                style={styles.textInput}
+                style={styles.darkInput}
                 value={pan}
                 onChangeText={(t) => setPan(t.toUpperCase())}
-                placeholder="ABCDE1234F"
-                placeholderTextColor="#777777"
+                placeholder="ABCDE1234K"
+                placeholderTextColor={HOST_COLORS.greyDim}
                 autoCapitalize="characters"
                 maxLength={10}
               />
+              {pan.trim().length >= 4 && (
+                <View style={styles.panHintRow}>
+                  <Ionicons
+                    name={companyDetected ? 'business-outline' : 'person-outline'}
+                    size={14}
+                    color={HOST_COLORS.success}
+                  />
+                  <Text style={styles.panHintText}>
+                    {companyDetected
+                      ? 'Company / entity PAN detected (4th character ≠ P)'
+                      : 'Individual PAN detected'}
+                  </Text>
+                </View>
+              )}
 
-              <Text style={styles.inputLabel}>BANK ACCOUNT NUMBER</Text>
+              <Text style={styles.inputLabel}>Registered address</Text>
               <TextInput
-                style={styles.textInput}
+                style={styles.darkInput}
+                value={address}
+                onChangeText={setAddress}
+                placeholder="City, state & pincode"
+                placeholderTextColor={HOST_COLORS.greyDim}
+              />
+
+              <Text style={styles.inputLabel}>Bank account number</Text>
+              <TextInput
+                style={styles.darkInput}
                 value={accountNumber}
                 onChangeText={setAccountNumber}
-                placeholder="Account Number"
-                placeholderTextColor="#777777"
+                placeholder="Enter account number"
+                placeholderTextColor={HOST_COLORS.greyDim}
                 keyboardType="numeric"
               />
 
-              <View style={styles.inlineInputs}>
-                <View style={{ flex: 1, marginRight: 8 }}>
-                  <Text style={styles.inputLabel}>IFSC CODE</Text>
+              <View style={styles.inlineRow}>
+                <View style={styles.inlineCol}>
+                  <Text style={styles.inputLabel}>IFSC</Text>
                   <TextInput
-                    style={styles.textInput}
+                    style={styles.darkInput}
                     value={ifsc}
                     onChangeText={(t) => setIfsc(t.toUpperCase())}
                     placeholder="HDFC0001234"
-                    placeholderTextColor="#777777"
+                    placeholderTextColor={HOST_COLORS.greyDim}
                     autoCapitalize="characters"
                   />
                 </View>
-                <View style={{ flex: 1, marginLeft: 8 }}>
-                  <Text style={styles.inputLabel}>BANK NAME</Text>
+                <View style={styles.inlineCol}>
+                  <Text style={styles.inputLabel}>Bank name</Text>
                   <TextInput
-                    style={styles.textInput}
+                    style={styles.darkInput}
                     value={bankName}
                     onChangeText={setBankName}
                     placeholder="HDFC Bank"
-                    placeholderTextColor="#777777"
+                    placeholderTextColor={HOST_COLORS.greyDim}
                   />
                 </View>
               </View>
             </View>
-          )}
 
-          {/* Checkpoints Assurance List */}
-          <View style={styles.assuranceList}>
-            <View style={styles.assuranceItem}>
-              <View style={styles.checkCircleWhite}>
-                <Ionicons name="checkmark" size={14} color={colors.black} />
-              </View>
-              <Text style={styles.assuranceText}>Free events don't need this.</Text>
-            </View>
+            {/* Masked bank slip preview */}
+            {showMaskedSlip && (
+              <HostPayoutSlip
+                stampLabel={companyDetected ? 'COMPANY' : 'INDIVIDUAL'}
+                stampColor={HOST_COLORS.black}
+                showDivider={false}
+                style={{ marginTop: 18 }}
+              >
+                <Text style={styles.slipTitle}>Payout slip preview</Text>
+                <Text style={styles.slipLine}>PAN: {maskPan(pan)}</Text>
+                <Text style={styles.slipLine}>
+                  Bank: {maskAccount(accountNumber, bankName || 'Bank')}
+                </Text>
+              </HostPayoutSlip>
+            )}
 
-            <View style={styles.assuranceItem}>
-              <View style={styles.checkCircleWhite}>
-                <Ionicons name="checkmark" size={14} color={colors.black} />
-              </View>
-              <Text style={styles.assuranceText}>We'll let you know when you're approved.</Text>
-            </View>
+            <Text style={styles.freeEventsNote}>Free events don&apos;t need payout setup.</Text>
+          </ScrollView>
+
+          <View style={styles.bottomBar}>
+            <HostPillButton
+              label="Continue to Razorpay"
+              variant="paper"
+              leftIcon="lock-closed-outline"
+              onPress={handleContinue}
+            />
+            <HostPillButton
+              label="I'll do it later"
+              variant="outline"
+              onPress={onDoLater}
+              style={{ marginTop: 10 }}
+            />
           </View>
-        </ScrollView>
-
-        {/* Bottom CTAs */}
-        <View style={styles.bottomSection}>
-          <Button
-            title="CONTINUE TO RAZORPAY →"
-            onPress={() => handleContinue(false)}
-            variant="cream"
-            style={styles.mb}
-          />
-
-          <TouchableOpacity
-            onPress={() => handleContinue(true)}
-            style={styles.testMismatchBtn}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.testMismatchText}>TEST MISMATCH FLOW</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={onDoLater}
-            style={styles.doLaterBtn}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.doLaterText}>I'll do it later</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </SafeAreaView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </HostFadeScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 12,
-    paddingBottom: 16,
-  },
-  topDurationText: {
-    fontFamily: typography.meta.fontFamily,
-    fontSize: 12,
-    letterSpacing: 1.5,
-    color: '#8A8A8A',
-    textTransform: 'uppercase',
-  },
-  scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
-    paddingBottom: 24,
-  },
-  headlineContainer: {
-    marginBottom: 24,
-  },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.orange,
-    letterSpacing: 0.5,
+  root: { flex: 1, backgroundColor: HOST_COLORS.black },
+  flexOne: { flex: 1 },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24 },
+  heading: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: HOST_COLORS.paper,
   },
   subtitle: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.cream,
-    opacity: 0.85,
-    marginTop: 12,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  sectionLabel: {
-    fontFamily: typography.meta.fontFamily,
-    fontSize: 12,
-    letterSpacing: 1.2,
-    color: '#8A8A8A',
-    textTransform: 'uppercase',
-  },
-  editToggleText: {
-    fontFamily: typography.chip.fontFamily,
-    fontSize: 12,
-    color: colors.orange,
-    letterSpacing: 0.5,
-  },
-  card: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    marginBottom: 16,
-  },
-  reqRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
-  },
-  reqRowLast: {
-    borderBottomWidth: 0,
-  },
-  iconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.black,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-  },
-  iconCircleChecked: {
-    backgroundColor: '#2DB56A',
-  },
-  reqContent: {
-    flex: 1,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  reqTitle: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 16,
-    color: colors.black,
-  },
-  checkBadge: {
-    backgroundColor: 'rgba(0,0,0,0.08)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  checkBadgeActive: {
-    backgroundColor: colors.black,
-  },
-  checkBadgeText: {
-    fontFamily: typography.chip.fontFamily,
-    fontSize: 10,
-    color: '#666666',
-    letterSpacing: 0.5,
-  },
-  checkBadgeTextActive: {
-    color: colors.cream,
-  },
-  reqSub: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 12,
-    color: '#666666',
-    marginTop: 2,
-  },
-  formCard: {
-    backgroundColor: '#161922',
-    borderRadius: radius.card,
-    borderWidth: 1.5,
-    borderColor: '#30384D',
-    padding: 16,
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: HOST_COLORS.grey,
+    marginTop: 6,
     marginBottom: 18,
   },
-  formCardTitle: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 15,
-    color: colors.cream,
-    letterSpacing: 0.5,
-    marginBottom: 12,
+  splitCard: {
+    backgroundColor: HOST_COLORS.paper,
+    borderRadius: 20,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    marginBottom: 18,
   },
-  inputLabel: {
-    fontFamily: typography.meta.fontFamily,
-    fontSize: 10.5,
-    color: '#8A8A8A',
-    letterSpacing: 0.6,
-    marginBottom: 4,
-    textTransform: 'uppercase',
-  },
-  textInput: {
-    backgroundColor: '#08090C',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#333333',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: colors.cream,
-    fontFamily: 'sans-serif-condensed',
-    fontSize: 14,
-    fontWeight: '700',
-    marginBottom: 12,
-  },
-  inlineInputs: {
+  splitRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    paddingVertical: 4,
   },
-  assuranceList: {
-    gap: 14,
-    marginBottom: 16,
+  splitLabel: {
+    fontFamily: HOST_FONTS.medium,
+    fontSize: 13.5,
+    color: HOST_COLORS.greyOnPaper,
   },
-  assuranceItem: {
+  splitBig: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 28,
+    color: HOST_COLORS.black,
+  },
+  splitZero: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 26,
+    color: HOST_COLORS.successOnPaper,
+  },
+  splitDivider: {
+    height: 1,
+    backgroundColor: HOST_COLORS.dividerOnPaper,
+    marginVertical: 8,
+  },
+  formBlock: { gap: 2 },
+  inputLabel: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 12,
+    color: HOST_COLORS.grey,
+    marginTop: 12,
+    marginBottom: 6,
+  },
+  darkInput: {
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: HOST_COLORS.cardBorder,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 50,
+    fontFamily: HOST_FONTS.medium,
+    fontSize: 14.5,
+    color: HOST_COLORS.paper,
+  },
+  panHintRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 6,
+    marginTop: 6,
   },
-  checkCircleWhite: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
+  panHintText: {
+    fontFamily: HOST_FONTS.medium,
+    fontSize: 12,
+    color: HOST_COLORS.success,
   },
-  assuranceText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 14,
-    color: colors.cream,
-  },
-  bottomSection: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 24,
-    paddingTop: 8,
-  },
-  mb: {
-    marginBottom: 10,
-  },
-  testMismatchBtn: {
-    height: 44,
-    borderRadius: radius.pill,
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: '#E0362C',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  testMismatchText: {
-    fontFamily: typography.chip.fontFamily,
+  inlineRow: { flexDirection: 'row', gap: 10 },
+  inlineCol: { flex: 1 },
+  slipTitle: {
+    fontFamily: HOST_FONTS.bold,
     fontSize: 13,
-    color: '#E0362C',
-    letterSpacing: 0.5,
+    color: HOST_COLORS.greyOnPaper,
+    marginBottom: 8,
   },
-  doLaterBtn: {
-    height: 48,
-    borderRadius: radius.pill,
-    backgroundColor: colors.black,
-    borderWidth: 1.5,
-    borderColor: colors.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
+  slipLine: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 14.5,
+    color: HOST_COLORS.black,
+    marginTop: 3,
   },
-  doLaterText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 15,
-    color: colors.cream,
-    letterSpacing: 0.5,
+  freeEventsNote: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 12.5,
+    color: HOST_COLORS.greyDim,
+    marginTop: 14,
+  },
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 22,
   },
 });
-
-export default HostSetupPaymentsScreen;

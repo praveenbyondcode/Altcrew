@@ -6,7 +6,7 @@ import {
   CheckInStaff,
 } from '../types';
 import { storage, STORAGE_KEYS } from './storage';
-import { ApiClient } from './apiClient';
+import { ApiClient, resolveMediaUrl } from './apiClient';
 
 const DEFAULT_CLUBS: Record<string, CommunityClub[]> = {};
 const DEFAULT_MEMBERSHIP_TIERS: Record<string, CommunityMembershipTier[]> = {};
@@ -14,6 +14,8 @@ const DEFAULT_STAFF: Record<string, CheckInStaff[]> = {};
 const DEFAULT_ANNOUNCEMENTS: Record<string, CommunityAnnouncement[]> = {};
 
 const HOSTED_COMMUNITY_IDS_KEY = '@altcrew_hosted_community_ids';
+const getHostedIdsKey = (userId?: string) =>
+  userId ? `${HOSTED_COMMUNITY_IDS_KEY}_${userId}` : HOSTED_COMMUNITY_IDS_KEY;
 
 export const communityService = {
   /**
@@ -22,13 +24,16 @@ export const communityService = {
    */
   async getCommunities(): Promise<Community[]> {
     const user = await storage.getItem<any>(STORAGE_KEYS.USER, null);
-    const hostedIds = await storage.getItem<string[]>(HOSTED_COMMUNITY_IDS_KEY, []);
+    const hostedIds = await storage.getItem<string[]>(getHostedIdsKey(user?.id), []);
+    const cleanUserPhone = user?.phone ? String(user.phone).replace(/\D/g, '').slice(-10) : '';
 
     let fetched: Community[] = [];
+    let fetchedFromServer = false;
     try {
       const res = await ApiClient.request<{ communities: Community[] }>('/api/v1/communities');
       if (res?.communities && Array.isArray(res.communities)) {
         fetched = res.communities;
+        fetchedFromServer = true;
       }
     } catch {
       // Offline fallback
@@ -36,34 +41,28 @@ export const communityService = {
 
     const cached = await storage.getItem<Community[]>(STORAGE_KEYS.COMMUNITIES, []);
 
-    // Merge cached and fetched communities so no local or newly created crews are lost
-    const map = new Map<string, Community>();
-    for (const c of cached) {
-      map.set(c.id, c);
-    }
-    for (const c of fetched) {
-      const prev = map.get(c.id);
-      map.set(c.id, {
-        ...prev,
-        ...c,
-        isHost: prev?.isHost || c.isHost || false,
-      });
-    }
+    // When server responded cleanly, use server list as source of truth so deleted/foreign crews never leak across accounts
+    const all: Community[] = fetchedFromServer ? fetched : cached;
 
-    const all = Array.from(map.values());
-
-    // Compute isHost & isJoined for each community
-    const enriched = all.map(c => {
+    // Compute isHost & isJoined strictly for the active signed-in user
+    const joinedIds: string[] = Array.isArray(user?.joinedCommunityIds) ? user.joinedCommunityIds : [];
+    const enriched = all.map((c: any) => {
+      const cleanCommPhone = c?.hostPhone ? String(c.hostPhone).replace(/\D/g, '').slice(-10) : '';
       const isOwner = Boolean(
-        c.isHost ||
-        (user?.id && c.hostOwnerId === user.id) ||
-        (user?.phone && c.hostOwnerId === user.phone) ||
-        hostedIds.includes(c.id)
+        user &&
+        (
+          (user.id && c.hostOwnerId === user.id) ||
+          (cleanUserPhone && cleanCommPhone && cleanUserPhone === cleanCommPhone) ||
+          (user.phone && c.hostOwnerId === user.phone) ||
+          hostedIds.includes(c.id)
+        )
       );
       return {
         ...c,
+        logoUrl: resolveMediaUrl(c.logoUrl) || c.logoUrl,
+        coverUrl: resolveMediaUrl(c.coverUrl) || c.coverUrl,
         isHost: isOwner,
-        isJoined: c.isJoined ?? isOwner,
+        isJoined: c.isJoined ?? (isOwner || joinedIds.includes(c.id)),
       };
     });
 
@@ -72,11 +71,18 @@ export const communityService = {
   },
 
   async getCommunityById(id: string): Promise<Community | undefined> {
+    if (!id) return undefined;
     try {
       const res = await ApiClient.request<{ community: Community }>(`/api/v1/communities/${id}`);
-      if (res?.community) return res.community;
+      if (res?.community) {
+        return {
+          ...res.community,
+          logoUrl: resolveMediaUrl(res.community.logoUrl) || res.community.logoUrl,
+          coverUrl: resolveMediaUrl(res.community.coverUrl) || res.community.coverUrl,
+        };
+      }
     } catch {
-      // Offline fallback
+      // Offline / not-found fallback
     }
 
     const list = await this.getCommunities();
@@ -86,21 +92,20 @@ export const communityService = {
   async getMyHostedCommunities(): Promise<Community[]> {
     const list = await this.getCommunities();
     const user = await storage.getItem<any>(STORAGE_KEYS.USER, null);
-    const hostedIds = await storage.getItem<string[]>(HOSTED_COMMUNITY_IDS_KEY, []);
+    if (!user) return [];
+    const hostedIds = await storage.getItem<string[]>(getHostedIdsKey(user?.id), []);
+    const cleanUserPhone = user?.phone ? String(user.phone).replace(/\D/g, '').slice(-10) : '';
 
-    const hosted = list.filter(c => 
-      c.isHost === true || 
-      (user?.id && c.hostOwnerId === user.id) ||
-      (user?.phone && c.hostOwnerId === user.phone) ||
-      hostedIds.includes(c.id)
-    );
-
-    // If host mode is active or user owns communities, ensure all created communities are selectable
-    if (hosted.length === 0 && list.length > 0) {
-      return list;
-    }
-
-    return hosted;
+    return list.filter((c: any) => {
+      const cleanCommPhone = c?.hostPhone ? String(c.hostPhone).replace(/\D/g, '').slice(-10) : '';
+      return (
+        c.isHost === true ||
+        (user?.id && c.hostOwnerId === user.id) ||
+        (cleanUserPhone && cleanCommPhone && cleanUserPhone === cleanCommPhone) ||
+        (cleanUserPhone && c.hostOwnerId === user.phone) ||
+        hostedIds.includes(c.id)
+      );
+    });
   },
 
   async getActiveHostCommunity(): Promise<Community | undefined> {
@@ -159,18 +164,25 @@ export const communityService = {
     return list[index];
   },
 
-  async createCommunity(data: Omit<Community, 'id' | 'memberCount' | 'isJoined' | 'isHost'>): Promise<Community> {
-    const hostedIds = await storage.getItem<string[]>(HOSTED_COMMUNITY_IDS_KEY, []);
+  async createCommunity(data: Omit<Community, 'id' | 'memberCount' | 'isJoined' | 'isHost'> & { hostPhone?: string }): Promise<Community> {
+    const user = await storage.getItem<any>(STORAGE_KEYS.USER, null);
+    const hostedIds = await storage.getItem<string[]>(getHostedIdsKey(user?.id), []);
     let created: Community | null = null;
 
     try {
       const res = await ApiClient.request<{ community: Community }>('/api/v1/communities', {
         method: 'POST',
-        body: JSON.stringify(data),
+        body: JSON.stringify({
+          ...data,
+          hostPhone: data.hostPhone || user?.phone,
+          hostName: user?.name,
+        }),
       });
       if (res?.community) {
         created = {
           ...res.community,
+          logoUrl: resolveMediaUrl(res.community.logoUrl) || res.community.logoUrl,
+          coverUrl: resolveMediaUrl(res.community.coverUrl) || res.community.coverUrl,
           isHost: true,
           isJoined: true,
         };
@@ -192,10 +204,10 @@ export const communityService = {
       };
     }
 
-    // Register this community ID into hosted community IDs so it's always recognized as hosted
+    // Register this community ID into per-user hosted community IDs
     if (!hostedIds.includes(created.id)) {
       hostedIds.push(created.id);
-      await storage.setItem(HOSTED_COMMUNITY_IDS_KEY, hostedIds);
+      await storage.setItem(getHostedIdsKey(user?.id), hostedIds);
     }
 
     // Update local cache
@@ -206,12 +218,75 @@ export const communityService = {
     return created;
   },
 
+  async updateCommunity(
+    communityId: string,
+    updates: Partial<Pick<Community, 'name' | 'handle' | 'description' | 'logoUrl' | 'coverUrl' | 'locationCity'>>
+  ): Promise<Community | undefined> {
+    let serverUpdated: Community | undefined;
+    try {
+      const res = await ApiClient.request<{ community: Community }>(`/api/v1/communities/${communityId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(updates),
+      });
+      if (res?.community) {
+        serverUpdated = {
+          ...res.community,
+          logoUrl: resolveMediaUrl(res.community.logoUrl) || res.community.logoUrl,
+          coverUrl: resolveMediaUrl(res.community.coverUrl) || res.community.coverUrl,
+          isHost: true,
+        };
+      }
+    } catch (e) {
+      console.log('[COMMUNITY] Backend update community notice, updating local cache:', e);
+    }
+
+    const cached = await storage.getItem<Community[]>(STORAGE_KEYS.COMMUNITIES, []);
+    const idx = cached.findIndex(c => c.id === communityId);
+    const merged: Community | undefined = serverUpdated
+      ? { ...(idx >= 0 ? cached[idx] : {}), ...serverUpdated }
+      : idx >= 0
+      ? { ...cached[idx], ...updates }
+      : undefined;
+
+    if (merged) {
+      const updatedList = idx >= 0
+        ? cached.map(c => (c.id === communityId ? merged : c))
+        : [merged, ...cached];
+      await storage.setItem(STORAGE_KEYS.COMMUNITIES, updatedList);
+    }
+    return merged;
+  },
+
+  async deleteCommunity(communityId: string): Promise<boolean> {
+    try {
+      await ApiClient.request(`/api/v1/communities/${communityId}`, { method: 'DELETE' });
+    } catch (e) {
+      console.log('[COMMUNITY] Backend delete community notice:', e);
+    }
+
+    const user = await storage.getItem<any>(STORAGE_KEYS.USER, null);
+    const cached = await storage.getItem<Community[]>(STORAGE_KEYS.COMMUNITIES, []);
+    await storage.setItem(STORAGE_KEYS.COMMUNITIES, cached.filter(c => c.id !== communityId));
+    const hostedIds = await storage.getItem<string[]>(getHostedIdsKey(user?.id), []);
+    await storage.setItem(getHostedIdsKey(user?.id), hostedIds.filter(id => id !== communityId));
+    return true;
+  },
+
   async getMembershipTiers(communityId: string): Promise<CommunityMembershipTier[]> {
+    const comm = await this.getCommunityById(communityId);
     const stored = await storage.getItem<Record<string, CommunityMembershipTier[]>>(
       STORAGE_KEYS.COMMUNITY_MEMBERSHIPS,
       DEFAULT_MEMBERSHIP_TIERS
     );
-    return stored[communityId] || [];
+    const serverTiers: CommunityMembershipTier[] = Array.isArray((comm as any)?.membershipTiers)
+      ? (comm as any).membershipTiers
+      : [];
+    const localTiers = stored[communityId] || [];
+    if (serverTiers.length === 0) return localTiers;
+    const byId = new Map<string, CommunityMembershipTier>();
+    localTiers.forEach(t => byId.set(t.id, t));
+    serverTiers.forEach(t => byId.set(t.id, t));
+    return Array.from(byId.values());
   },
 
   async getCommunityMemberships(communityId: string): Promise<CommunityMembershipTier[]> {
@@ -219,28 +294,51 @@ export const communityService = {
   },
 
   async saveMembershipTier(communityId: string, tier: CommunityMembershipTier): Promise<CommunityMembershipTier> {
+    let savedTier = tier;
+    try {
+      const res = await ApiClient.request<{ tier: CommunityMembershipTier }>(
+        `/api/v1/communities/${communityId}/memberships`,
+        {
+          method: 'POST',
+          body: JSON.stringify(tier),
+        }
+      );
+      if (res?.tier) savedTier = res.tier;
+    } catch (e) {
+      console.log('[COMMUNITY] Backend membership sync notice, using local cache:', e);
+    }
+
     const stored = await storage.getItem<Record<string, CommunityMembershipTier[]>>(
       STORAGE_KEYS.COMMUNITY_MEMBERSHIPS,
       DEFAULT_MEMBERSHIP_TIERS
     );
     const tiers = stored[communityId] || [];
-    const index = tiers.findIndex(t => t.id === tier.id);
+    const index = tiers.findIndex(t => t.id === savedTier.id);
     if (index >= 0) {
-      tiers[index] = tier;
+      tiers[index] = savedTier;
     } else {
-      tiers.push(tier);
+      tiers.push(savedTier);
     }
     stored[communityId] = tiers;
     await storage.setItem(STORAGE_KEYS.COMMUNITY_MEMBERSHIPS, stored);
-    return tier;
+    return savedTier;
   },
 
   async getCommunityAnnouncements(communityId: string): Promise<CommunityAnnouncement[]> {
+    const comm = await this.getCommunityById(communityId);
     const stored = await storage.getItem<Record<string, CommunityAnnouncement[]>>(
       STORAGE_KEYS.COMMUNITY_ANNOUNCEMENTS,
       DEFAULT_ANNOUNCEMENTS
     );
-    return stored[communityId] || [];
+    const serverAnn: CommunityAnnouncement[] = Array.isArray((comm as any)?.announcements)
+      ? (comm as any).announcements
+      : [];
+    const localAnn = stored[communityId] || [];
+    if (serverAnn.length === 0) return localAnn;
+    const byId = new Map<string, CommunityAnnouncement>();
+    localAnn.forEach(a => byId.set(a.id, a));
+    serverAnn.forEach(a => byId.set(a.id, a));
+    return Array.from(byId.values());
   },
 
   async createAnnouncement(
@@ -397,6 +495,41 @@ export const communityService = {
     const clubsList = stored[communityId] || [];
     stored[communityId] = clubsList.filter(c => c.id !== clubId);
     await storage.setItem(STORAGE_KEYS.COMMUNITY_CLUBS, stored);
+  },
+
+  async getMyMembership(communityId: string): Promise<{ active: boolean; status: string; savedAmount: number; ticketsSaved: number } | null> {
+    try {
+      return await ApiClient.request(`/api/v1/communities/${communityId}/membership/me`);
+    } catch {
+      return null;
+    }
+  },
+
+  async subscribeMembership(communityId: string, paymentMethod: string = 'UPI'): Promise<any> {
+    return await ApiClient.request(`/api/v1/communities/${communityId}/membership/subscribe`, {
+      method: 'POST',
+      body: JSON.stringify({ paymentMethod }),
+    });
+  },
+
+  async cancelMembership(communityId: string, reason?: string): Promise<void> {
+    await ApiClient.request(`/api/v1/communities/${communityId}/membership/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {}),
+    });
+  },
+
+  async getMembershipMembers(communityId: string): Promise<{
+    membershipName: string;
+    monthlyNet: number;
+    leftThisMonth: number;
+    members: Array<{ id: string; name: string; subtitle: string; avatar?: string }>;
+  } | null> {
+    try {
+      return await ApiClient.request(`/api/v1/communities/${communityId}/membership/members`);
+    } catch {
+      return null;
+    }
   },
 };
 

@@ -6,483 +6,377 @@ import {
   TouchableOpacity,
   ScrollView,
   Modal,
-  Alert,
   Dimensions,
+  Image,
+  ImageSourcePropType,
+  StatusBar,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Rect, Circle, Path, Line, G } from 'react-native-svg';
-import { SawtoothRibbonSticker } from '../../components/common/AltCrewGraphics';
+import { ONBOARDING_COLORS, ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { albumService } from '../../services/albumService';
+import { resolveMediaUrl } from '../../services/apiClient';
+import { useApp } from '../../store/AppContext';
 
 import { Screen61PickPhotos } from './Screen61PickPhotos';
-import { Screen62UploadSheet } from './Screen62UploadSheet';
+import { BackgroundUploadCard, UploadItem } from './Screen62UploadSheet';
 import { Screen63PhotoViewer } from './Screen63PhotoViewer';
 import { Screen64ShareStory } from './Screen64ShareStory';
 import { Screen67AskToRemove } from './Screen67AskToRemove';
 import { Screen68AlbumLocked } from './Screen68AlbumLocked';
-import { Screen69AlbumClosed } from './Screen69AlbumClosed';
+
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
+const DiscoverPoster2 = require('../../../assets/discover_poster_2.jpg');
+const DiscoverPoster3 = require('../../../assets/discover_poster_3.jpg');
+const RunnerSunriseBg = require('../../../assets/runner_sunrise_bg.jpg');
+const WelcomeCollageImg = require('../../../assets/welcome_collage.jpg');
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const GRID_COLS = 3;
-const GRID_GAP = 4;
-const CELL_SIZE = (SCREEN_WIDTH - 32 - (GRID_COLS - 1) * GRID_GAP) / GRID_COLS;
+const GRID_GAP = 6;
+const CELL_SIZE = Math.floor((SCREEN_WIDTH - 36 - GRID_GAP * 2) / 3);
 
 export interface FeedItem {
   id: string;
-  type: 'photo' | 'video';
+  eventId?: string;
   isMine?: boolean;
   uploader: string;
   timeAgo: string;
-  duration?: string;
-  bgType: 'runners' | 'pink_stick' | 'blue_mountain' | 'green_stick' | 'orange_trail' | 'runners_dark';
-  hasJustInTag?: boolean;
-  hasSpeechBubble?: boolean;
+  expiresAt?: string;
+  pillLabel?: string;
+  source: ImageSourcePropType;
 }
 
 export interface Screen60FlashAlbumFeedProps {
+  eventId?: string;
   eventTitle?: string;
+  checkedInAt?: string;
+  initialPhotos?: FeedItem[];
+  participantsCount?: number;
   onBack: () => void;
   onOpenMyTickets?: () => void;
   onFindNextEvent?: () => void;
 }
 
-/**
- * Screen 60: Flash Album (Main Feed)
- * Complete orchestrator for all Board 8 screens:
- * 60 (Feed), 61 (Picker), 62 (Uploading), 63 (Viewer), 63m (Own Photo),
- * 64 (Instagram), 66 (More Options), 66d (Delete), 67 (Ask to remove),
- * 68 (Locked), and 69 (Closed).
- */
+const FLASH_ALBUM_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+const computeSecondsLeftFromCheckIn = (checkedInAt?: string): number => {
+  if (!checkedInAt) return 24 * 3600;
+  const parsed = new Date(checkedInAt).getTime();
+  if (Number.isNaN(parsed)) return 24 * 3600;
+  return Math.max(0, Math.floor((parsed + FLASH_ALBUM_WINDOW_MS - Date.now()) / 1000));
+};
+
 export const Screen60FlashAlbumFeed: React.FC<Screen60FlashAlbumFeedProps> = ({
-  eventTitle = 'SUNDAY SUNRISE 10K',
+  eventId = '',
+  eventTitle = 'Event',
+  checkedInAt,
+  initialPhotos = [],
+  participantsCount = 0,
   onBack,
-  onOpenMyTickets,
   onFindNextEvent,
 }) => {
-  const [filter, setFilter] = useState<'ALL' | 'MINE' | 'VIDEOS'>('ALL');
-  const [secondsRemaining, setSecondsRemaining] = useState<number>(86082); // 23:54:42
+  const { user } = useApp();
+  const [photos, setPhotos] = useState<FeedItem[]>(initialPhotos);
+  const [secondsLeft, setSecondsLeft] = useState(() => computeSecondsLeftFromCheckIn(checkedInAt));
+  const [isAlbumClosed, setIsAlbumClosed] = useState(
+    () => Boolean(checkedInAt) && computeSecondsLeftFromCheckIn(checkedInAt) <= 0
+  );
+  const [showInlineUpload, setShowInlineUpload] = useState(false);
+  const [uploadQueue, setUploadQueue] = useState<UploadItem[]>([]);
 
-  // Active Subscreen in Board 8
-  const [activeScreen, setActiveScreen] = useState<
-    | null
-    | '61_pick_photos'
-    | '62_upload_sheet'
-    | '63_viewer_other'
-    | '63m_viewer_mine'
-    | '64_share_story'
-    | '67_ask_to_remove'
-    | '68_album_locked'
-    | '69_album_closed'
-  >(null);
+  const [showPickModal, setShowPickModal] = useState(false);
+  const [activePhoto, setActivePhoto] = useState<FeedItem | null>(null);
+  const [showShareStoryModal, setShowShareStoryModal] = useState(false);
+  const [showAskRemoveModal, setShowAskRemoveModal] = useState(false);
 
-  // Live countdown timer
   useEffect(() => {
+    if (!eventId) return;
+    let mounted = true;
+    albumService
+      .getPhotos(eventId)
+      .then((list) => {
+        if (!mounted || !Array.isArray(list)) return;
+        const loaded: FeedItem[] = list.map((p) => {
+          const resolved = resolveMediaUrl(p.uri);
+          const mine = Boolean(
+            (user?.id && p.uploaderId === user.id) ||
+              (user?.name && p.uploaderName?.toLowerCase() === user.name.toLowerCase()) ||
+              p.uploaderName === 'You'
+          );
+          return {
+            id: p.id,
+            eventId: p.eventId || eventId,
+            isMine: mine,
+            uploader: mine ? 'You' : (p.uploaderName || 'Attendee'),
+            timeAgo: 'In vault',
+            expiresAt:
+              p.expiresAt ||
+              new Date(
+                (p.timestamp ? new Date(p.timestamp).getTime() : Date.now()) + FLASH_ALBUM_WINDOW_MS
+              ).toISOString(),
+            pillLabel: mine ? 'You' : (p.uploaderName === 'Host' ? 'Host' : 'Runner'),
+            source: resolved ? { uri: resolved } : DiscoverPoster1,
+          };
+        });
+        setPhotos(loaded);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [eventId]);
+
+  useEffect(() => {
+    if (!checkedInAt) return;
+    const next = computeSecondsLeftFromCheckIn(checkedInAt);
+    setSecondsLeft(next);
+    setIsAlbumClosed(next <= 0);
+  }, [checkedInAt]);
+
+  useEffect(() => {
+    if (isAlbumClosed) return;
     const timer = setInterval(() => {
-      setSecondsRemaining((prev) => (prev > 0 ? prev - 1 : 0));
+      const nowMs = Date.now();
+      setPhotos((prev) => {
+        const next = prev.filter((item) => {
+          if (!item.expiresAt) return true;
+          const expMs = new Date(item.expiresAt).getTime();
+          return Number.isNaN(expMs) || expMs > nowMs;
+        });
+        return next.length === prev.length ? prev : next;
+      });
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setIsAlbumClosed(true);
+          return 0;
+        }
+        return prev - 1;
+      });
     }, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [isAlbumClosed]);
 
-  const formatCountdown = (totalSec: number) => {
-    const hours = Math.floor(totalSec / 3600);
-    const minutes = Math.floor((totalSec % 3600) / 60);
-    const seconds = totalSec % 60;
-    const pad = (n: number) => n.toString().padStart(2, '0');
-    return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  const hrs = Math.floor(secondsLeft / 3600);
+  const mins = Math.floor((secondsLeft % 3600) / 60);
+  const secs = secondsLeft % 60;
+  const countdownText = `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+
+  const handleAddedPhotos = async (selectedIds: string[]) => {
+    setShowPickModal(false);
+    const uris = selectedIds.filter(Boolean).slice(0, 25);
+    if (uris.length === 0) return;
+
+    const initialQueue: UploadItem[] = uris.map((uri, idx) => ({
+      id: `up_${Date.now()}_${idx}`,
+      label: `Photo ${idx + 1}`,
+      progress: 0.45,
+      status: 'uploading',
+      thumb: resolveMediaUrl(uri) ? { uri: resolveMediaUrl(uri)! } : (uri === '3' ? WelcomeCollageImg : DiscoverPoster1),
+    }));
+    setUploadQueue(initialQueue);
+    setShowInlineUpload(true);
+
+    if (eventId) {
+      try {
+        const res = await albumService.uploadBatch(
+          eventId,
+          user?.id || 'usr_current',
+          user?.name || 'You',
+          uris
+        );
+        if (res?.uploaded?.length) {
+          const fallbackExpiry = new Date(Date.now() + FLASH_ALBUM_WINDOW_MS).toISOString();
+          const uploadedItems: FeedItem[] = res.uploaded.map((p) => ({
+            id: p.id,
+            eventId: p.eventId || eventId,
+            isMine: true,
+            uploader: p.uploaderName || 'You',
+            timeAgo: 'Added just now',
+            expiresAt: p.expiresAt || fallbackExpiry,
+            pillLabel: 'You',
+            source: resolveMediaUrl(p.uri) ? { uri: resolveMediaUrl(p.uri)! } : DiscoverPoster1,
+          }));
+          setPhotos((prev) => [...uploadedItems, ...prev]);
+          setUploadQueue((prev) => prev.map((q) => ({ ...q, progress: 1, status: 'completed' })));
+          return;
+        }
+      } catch (err: any) {
+        setUploadQueue((prev) => prev.map((q) => ({ ...q, status: 'failed' })));
+        Alert.alert(
+          'Upload failed',
+          err?.message || 'Could not save photos to the database. Please try again.'
+        );
+        return;
+      }
+    }
+
+    setUploadQueue((prev) => prev.map((q) => ({ ...q, status: 'failed' })));
+    Alert.alert('Upload failed', 'Event ID is missing, so photos could not be saved.');
   };
 
-  // Mock Feed Items matching Figma Screen 60 exactly
-  const feedItems: FeedItem[] = [
-    { id: '1', type: 'photo', uploader: 'Priya', timeAgo: '3m', bgType: 'green_stick', hasJustInTag: true },
-    { id: '2', type: 'photo', uploader: 'Kabir', timeAgo: '8m', bgType: 'pink_stick' },
-    { id: '3', type: 'photo', uploader: 'Arjun', timeAgo: '12m', bgType: 'runners' },
-    { id: '4', type: 'video', duration: '0:12', uploader: 'Rohan', timeAgo: '15m', bgType: 'runners_dark' },
-    { id: '5', type: 'photo', isMine: true, uploader: 'You', timeAgo: '18m', bgType: 'pink_stick', hasSpeechBubble: true },
-    { id: '6', type: 'photo', uploader: 'Meera', timeAgo: '24m', bgType: 'runners' },
-    { id: '7', type: 'photo', uploader: 'Nikhil', timeAgo: '30m', bgType: 'blue_mountain' },
-    { id: '8', type: 'photo', uploader: 'Dev', timeAgo: '35m', bgType: 'runners_dark' },
-    { id: '9', type: 'photo', uploader: 'Priya', timeAgo: '40m', bgType: 'runners' },
-    { id: '10', type: 'photo', uploader: 'Kabir', timeAgo: '45m', bgType: 'pink_stick' },
-    { id: '11', type: 'photo', isMine: true, uploader: 'You', timeAgo: '50m', bgType: 'green_stick' },
-    { id: '12', type: 'photo', uploader: 'Arjun', timeAgo: '55m', bgType: 'orange_trail' },
-    { id: '13', type: 'photo', uploader: 'Rohan', timeAgo: '1h', bgType: 'runners_dark' },
-    { id: '14', type: 'photo', uploader: 'Meera', timeAgo: '1h', bgType: 'runners' },
-    { id: '15', type: 'photo', isMine: true, uploader: 'You', timeAgo: '1h', bgType: 'green_stick' },
-  ];
-
-  const displayedItems = feedItems.filter((item) => {
-    if (filter === 'MINE') return item.isMine;
-    if (filter === 'VIDEOS') return item.type === 'video';
-    return true;
-  });
-
-  // Direct render handlers for sub-screens
-  if (activeScreen === '61_pick_photos') {
-    return (
-      <Screen61PickPhotos
-        onBack={() => setActiveScreen(null)}
-        onProceedToAdd={(selectedIds) => {
-          setActiveScreen('62_upload_sheet');
-        }}
-      />
-    );
-  }
-
-  if (activeScreen === '63_viewer_other') {
-    return (
-      <Screen63PhotoViewer
-        isOwnPhoto={false}
-        uploaderName="Priya"
-        uploadTime="TODAY 07:42 AM"
-        onClose={() => setActiveScreen(null)}
-        onOpenInstagramShare={() => setActiveScreen('64_share_story')}
-        onAskToRemove={() => setActiveScreen('67_ask_to_remove')}
-      />
-    );
-  }
-
-  if (activeScreen === '63m_viewer_mine') {
-    return (
-      <Screen63PhotoViewer
-        isOwnPhoto={true}
-        uploaderName="You"
-        uploadTime="TODAY 07:55 AM"
-        onClose={() => setActiveScreen(null)}
-        onOpenInstagramShare={() => setActiveScreen('64_share_story')}
-        onDeletePhoto={() => {
-          setActiveScreen(null);
-          Alert.alert('Deleted', 'Your photo was removed from the Flash Album.');
-        }}
-      />
-    );
-  }
-
-  if (activeScreen === '64_share_story') {
-    return (
-      <Screen64ShareStory
-        eventTitle={eventTitle}
-        onBack={() => setActiveScreen(null)}
-        onShareComplete={() => setActiveScreen(null)}
-      />
-    );
-  }
-
-  if (activeScreen === '67_ask_to_remove') {
-    return (
-      <Screen67AskToRemove
-        uploaderName="Priya"
-        uploadTime="14 min ago"
-        onBack={() => setActiveScreen('63_viewer_other')}
-        onRequestSubmitted={() => setActiveScreen(null)}
-      />
-    );
-  }
-
-  if (activeScreen === '68_album_locked') {
+  if (isAlbumClosed) {
     return (
       <Screen68AlbumLocked
         eventTitle={eventTitle}
-        onBack={() => setActiveScreen(null)}
-        onShowTicket={() => {
-          setActiveScreen(null);
-          if (onOpenMyTickets) onOpenMyTickets();
-        }}
-      />
-    );
-  }
-
-  if (activeScreen === '69_album_closed') {
-    return (
-      <Screen69AlbumClosed
-        eventTitle={eventTitle}
-        onBack={() => setActiveScreen(null)}
-        onFindNextEvent={() => {
-          setActiveScreen(null);
-          if (onFindNextEvent) onFindNextEvent();
-        }}
+        reason="expired_24h"
+        onBack={onBack}
       />
     );
   }
 
   return (
-    <View style={styles.container}>
-      {/* Top Header Bar */}
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
+
+      {/* Top Header */}
       <View style={styles.topBar}>
-        <TouchableOpacity
-          onPress={onBack}
-          style={styles.circleBtn}
-          activeOpacity={0.8}
-          accessibilityLabel="Back"
-        >
-          <Ionicons name="chevron-back" size={20} color="#08090C" />
+        <TouchableOpacity style={styles.darkCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="chevron-back" size={18} color={ONBOARDING_COLORS.textPrimary} />
         </TouchableOpacity>
 
-        <Text style={styles.eventTitleText} numberOfLines={1}>
-          {eventTitle.toUpperCase()}
-        </Text>
+        <View style={styles.livePill}>
+          <View style={styles.liveDot} />
+          <Text style={styles.liveText}>Live</Text>
+        </View>
 
         <TouchableOpacity
-          onPress={() => setActiveScreen('61_pick_photos')}
-          style={styles.circleBtn}
+          style={styles.darkCircleBtn}
+          onPress={() => setShowInlineUpload((p) => !p)}
           activeOpacity={0.8}
         >
-          <Ionicons name="camera-outline" size={20} color="#08090C" />
+          <Ionicons name="ellipsis-horizontal" size={17} color={ONBOARDING_COLORS.textPrimary} />
         </TouchableOpacity>
       </View>
 
+      {/* Album Info + Closes In Clock */}
+      <View style={styles.albumHeaderRow}>
+        <View>
+          <Text style={styles.albumHeading}>Flash album</Text>
+          <Text style={styles.albumMeta}>{eventTitle}</Text>
+          <Text style={styles.albumMeta}>
+            {photos.length} {photos.length === 1 ? 'photo' : 'photos'}
+            {participantsCount > 0 ? ` from ${participantsCount} people` : ''}
+          </Text>
+        </View>
+        <View style={styles.closesCol}>
+          <Text style={styles.closesLabel}>Closes in</Text>
+          <Text style={styles.closesClock}>{countdownText}</Text>
+        </View>
+      </View>
+
       <ScrollView
+        style={styles.flexOne}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
-        bounces={false}
       >
-        {/* Headline Row: SC Badge + FLASH ALBUM + LIVE */}
-        <View style={styles.headlineRow}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <View style={styles.scBadge}>
-              <Text style={styles.scBadgeText}>SC</Text>
-            </View>
-            <Text style={styles.headlineFlash}>FLASH </Text>
-            <Text style={styles.headlineAlbum}>ALBUM</Text>
+        {/* Screen 62 Inline Background Upload Progress */}
+        {showInlineUpload && <BackgroundUploadCard uploadItems={uploadQueue} />}
+
+        {/* 3-Column Photo Mosaic */}
+        {photos.length === 0 ? (
+          <View style={{ paddingVertical: 48, alignItems: 'center', paddingHorizontal: 24 }}>
+            <Text style={styles.albumMeta}>No photos yet. Tap + Add photos to share the first moment.</Text>
           </View>
-
-          <View style={styles.liveBadgePill}>
-            <View style={styles.liveBadgeDot} />
-            <Text style={styles.liveBadgeText}>LIVE</Text>
-          </View>
-        </View>
-
-        {/* Stats & Countdown Row */}
-        <View style={styles.statsCountdownRow}>
-          <Text style={styles.statsLeftText}>148 photos and videos · 31 people</Text>
-          <View style={styles.countdownRightWrap}>
-            <Text style={styles.closesInLabel}>CLOSES IN </Text>
-            <Text style={styles.countdownDigits}>{formatCountdown(secondsRemaining)}</Text>
-          </View>
-        </View>
-
-        {/* Filter Pills Switcher */}
-        <View style={styles.filterPillsRow}>
-          <TouchableOpacity
-            onPress={() => setFilter('ALL')}
-            style={[styles.filterPill, filter === 'ALL' && styles.filterPillOrange]}
-            activeOpacity={0.85}
-          >
-            <Text style={[styles.filterPillText, filter === 'ALL' && styles.filterPillTextDark]}>
-              ALL 148
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setFilter('MINE')}
-            style={[styles.filterPill, filter === 'MINE' && styles.filterPillOrange]}
-            activeOpacity={0.85}
-          >
-            <Text style={[styles.filterPillText, filter === 'MINE' && styles.filterPillTextDark]}>
-              MINE 4
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setFilter('VIDEOS')}
-            style={[styles.filterPill, filter === 'VIDEOS' && styles.filterPillOrange]}
-            activeOpacity={0.85}
-          >
-            <Text style={[styles.filterPillText, filter === 'VIDEOS' && styles.filterPillTextDark]}>
-              VIDEOS 26
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Live Alert Banner */}
-        <View style={styles.alertBannerWrap}>
-          <View style={styles.alertRibbonPosition}>
-            <SawtoothRibbonSticker
-              text="JUST IN 3M"
-              color="#FF6B00"
-              textColor="#08090C"
-              width={76}
-              height={20}
-              fontSize={8}
-              rotation="-3deg"
-            />
-          </View>
-
-          <View style={styles.orangeAlertPill}>
-            <View style={styles.alertDotDark} />
-            <Text style={styles.alertBannerText} numberOfLines={1}>
-              3 people have added photos since you joined
-            </Text>
-          </View>
-        </View>
-
-        {/* 3-Column Photo Feed Grid */}
-        <View style={styles.photoGrid}>
-          {displayedItems.map((item) => (
-            <TouchableOpacity
-              key={item.id}
-              onPress={() => {
-                if (item.isMine) setActiveScreen('63m_viewer_mine');
-                else setActiveScreen('63_viewer_other');
-              }}
-              activeOpacity={0.88}
-              style={styles.gridCell}
-            >
-              <Svg width={CELL_SIZE} height={CELL_SIZE} viewBox="0 0 100 100">
-                {item.bgType === 'pink_stick' && (
-                  <>
-                    <Rect width="100" height="100" fill="#FFA1B2" />
-                    <Circle cx="38" cy="35" r="7" stroke="#08090C" strokeWidth="2.5" fill="none" />
-                    <Line x1="38" y1="42" x2="38" y2="70" stroke="#08090C" strokeWidth="3" />
-                    <Line x1="38" y1="70" x2="28" y2="90" stroke="#08090C" strokeWidth="3" />
-                    <Line x1="38" y1="70" x2="48" y2="90" stroke="#08090C" strokeWidth="3" />
-
-                    <Circle cx="68" cy="36" r="7" stroke="#08090C" strokeWidth="2.5" fill="none" />
-                    <Path d="M62,32 L76,32" stroke="#08090C" strokeWidth="3" />
-                    <Line x1="68" y1="43" x2="68" y2="72" stroke="#08090C" strokeWidth="3" />
-                    <Line x1="68" y1="72" x2="60" y2="90" stroke="#08090C" strokeWidth="3" />
-                    <Line x1="68" y1="72" x2="76" y2="90" stroke="#08090C" strokeWidth="3" />
-                  </>
+        ) : (
+          <View style={styles.grid}>
+            {photos.map((item) => (
+              <TouchableOpacity
+                key={item.id}
+                style={styles.gridCell}
+                onPress={() => setActivePhoto(item)}
+                activeOpacity={0.86}
+              >
+                <Image source={item.source} style={styles.cellImg} resizeMode="cover" />
+                {item.pillLabel && (
+                  <View style={styles.cellBadgePill}>
+                    <Text style={styles.cellBadgeText}>{item.pillLabel}</Text>
+                  </View>
                 )}
-
-                {item.bgType === 'blue_mountain' && (
-                  <>
-                    <Rect width="100" height="100" fill="#2563EB" />
-                    <Circle cx="50" cy="30" r="14" fill="#08090C" />
-                    <Path d="M-10,75 L45,45 L75,65 L100,50 L110,100 L-10,100 Z" fill="#FFF2DC" />
-                  </>
-                )}
-
-                {item.bgType === 'green_stick' && (
-                  <>
-                    <Rect width="100" height="100" fill="#22C55E" />
-                    <Circle cx="50" cy="50" r="18" stroke="#08090C" strokeWidth="3" fill="none" />
-                  </>
-                )}
-
-                {item.bgType === 'orange_trail' && (
-                  <>
-                    <Rect width="100" height="100" fill="#D97706" />
-                    <Path d="M0,70 L50,45 L100,70 L100,100 L0,100 Z" fill="#08090C" />
-                  </>
-                )}
-
-                {(item.bgType === 'runners' || item.bgType === 'runners_dark') && (
-                  <>
-                    <Rect width="100" height="100" fill="#181920" />
-                    <Circle cx="70" cy="30" r="14" fill="#FFF2DC" opacity="0.8" />
-                    <Path d="M0,64 Q50,54 100,64 L100,100 L0,100 Z" fill="#08090C" />
-                    <Circle cx="44" cy="54" r="3.5" fill="#FFF" />
-                    <Path d="M43,58 L46,68 L50,76" stroke="#FFF" strokeWidth="1.8" />
-                  </>
-                )}
-              </Svg>
-
-              {/* Video Duration Badge */}
-              {item.duration && (
-                <View style={styles.durationBadge}>
-                  <Text style={styles.durationBadgeText}>▶ {item.duration}</Text>
-                </View>
-              )}
-
-              {/* Speech Bubble Tag */}
-              {item.hasSpeechBubble && (
-                <View style={styles.speechBubble}>
-                  <Text style={styles.speechBubbleText}>Priya 10m</Text>
-                </View>
-              )}
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {/* Board 8 Screens Interactive Jumper Strip */}
-        <View style={styles.board8NavSection}>
-          <Text style={styles.board8NavTitle}>8 · FLASH ALBUM (ALL BOARD SCREENS)</Text>
-          <View style={styles.board8PillsWrap}>
-            <TouchableOpacity
-              onPress={() => setActiveScreen(null)}
-              style={[styles.boardPill, activeScreen === null && styles.boardPillActive]}
-            >
-              <Text style={styles.boardPillText}>60 · Feed</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setActiveScreen('61_pick_photos')}
-              style={styles.boardPill}
-            >
-              <Text style={styles.boardPillText}>61 · Pick Photos</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setActiveScreen('62_upload_sheet')}
-              style={styles.boardPill}
-            >
-              <Text style={styles.boardPillText}>62 · Upload Sheet</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setActiveScreen('63_viewer_other')}
-              style={styles.boardPill}
-            >
-              <Text style={styles.boardPillText}>63 · Someone's Photo</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setActiveScreen('63m_viewer_mine')}
-              style={styles.boardPill}
-            >
-              <Text style={styles.boardPillText}>63m · Your Photo</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setActiveScreen('64_share_story')}
-              style={styles.boardPill}
-            >
-              <Text style={styles.boardPillText}>64 · Share to Story</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setActiveScreen('67_ask_to_remove')}
-              style={styles.boardPill}
-            >
-              <Text style={styles.boardPillText}>67 · Ask to Remove</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setActiveScreen('68_album_locked')}
-              style={styles.boardPill}
-            >
-              <Text style={styles.boardPillText}>68 · Album Locked</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setActiveScreen('69_album_closed')}
-              style={styles.boardPill}
-            >
-              <Text style={styles.boardPillText}>69 · Album Closed</Text>
-            </TouchableOpacity>
+              </TouchableOpacity>
+            ))}
           </View>
-        </View>
+        )}
       </ScrollView>
 
-      {/* Floating Action Button: + ADD */}
-      <TouchableOpacity
-        onPress={() => setActiveScreen('61_pick_photos')}
-        style={styles.floatingAddBtn}
-        activeOpacity={0.88}
-      >
-        <Ionicons name="add" size={20} color="#08090C" style={{ marginRight: 4 }} />
-        <Text style={styles.floatingAddBtnText}>ADD</Text>
-      </TouchableOpacity>
+      {/* Bottom Floating White Pill: + Add photos */}
+      <View style={styles.floatingBtnWrap}>
+        <TouchableOpacity
+          style={styles.addPhotosPill}
+          onPress={() => setShowPickModal(true)}
+          activeOpacity={0.88}
+        >
+          <Ionicons name="add" size={18} color="#090A0D" />
+          <Text style={styles.addPhotosText}>Add photos</Text>
+        </TouchableOpacity>
+      </View>
 
-      {/* Screen 62 Upload Sheet Modal */}
+      {/* Screen 61: Pick Photos Modal */}
       <Modal
-        visible={activeScreen === '62_upload_sheet'}
-        transparent={true}
+        visible={showPickModal}
         animationType="slide"
-        onRequestClose={() => setActiveScreen(null)}
+        onRequestClose={() => setShowPickModal(false)}
       >
-        <Screen62UploadSheet
-          onClose={() => setActiveScreen(null)}
-          onBackToAlbum={() => setActiveScreen(null)}
+        <Screen61PickPhotos
+          onBack={() => setShowPickModal(false)}
+          onProceedToAdd={handleAddedPhotos}
+        />
+      </Modal>
+
+      {/* Screen 63 / 63m / 66 / 66d: Fullscreen Photo Viewer */}
+      <Modal
+        visible={Boolean(activePhoto) && !showShareStoryModal && !showAskRemoveModal}
+        animationType="fade"
+        onRequestClose={() => setActivePhoto(null)}
+      >
+        {activePhoto && (
+          <Screen63PhotoViewer
+            isOwnPhoto={Boolean(activePhoto.isMine)}
+            uploaderName={activePhoto.uploader}
+            uploadTime={activePhoto.timeAgo}
+            photoSource={activePhoto.source}
+            onClose={() => setActivePhoto(null)}
+            onOpenInstagramShare={() => setShowShareStoryModal(true)}
+            onAskToRemove={() => setShowAskRemoveModal(true)}
+            onDeletePhoto={() => {
+              setPhotos((prev) => prev.filter((p) => p.id !== activePhoto.id));
+              setActivePhoto(null);
+            }}
+          />
+        )}
+      </Modal>
+
+      {/* Screen 64: Share or save */}
+      <Modal
+        visible={showShareStoryModal}
+        animationType="slide"
+        onRequestClose={() => setShowShareStoryModal(false)}
+      >
+        <Screen64ShareStory
+          eventTitle={eventTitle}
+          photoSource={activePhoto?.source}
+          onBack={() => setShowShareStoryModal(false)}
+          onShareComplete={() => setShowShareStoryModal(false)}
+        />
+      </Modal>
+
+      {/* Screen 67: Ask to remove */}
+      <Modal
+        visible={showAskRemoveModal}
+        animationType="slide"
+        onRequestClose={() => setShowAskRemoveModal(false)}
+      >
+        <Screen67AskToRemove
+          eventId={eventId}
+          photoId={activePhoto?.id}
+          uploaderName={activePhoto?.uploader || 'this guest'}
+          uploadTime={activePhoto?.timeAgo}
+          photoSource={activePhoto?.source}
+          onBack={() => setShowAskRemoveModal(false)}
+          onRequestSubmitted={() => {
+            setShowAskRemoveModal(false);
+            setActivePhoto(null);
+          }}
         />
       </Modal>
     </View>
@@ -490,190 +384,90 @@ export const Screen60FlashAlbumFeed: React.FC<Screen60FlashAlbumFeedProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: {
+  flexOne: {
     flex: 1,
-    backgroundColor: '#08090C',
+  },
+  root: {
+    flex: 1,
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 52,
-    paddingBottom: 8,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 14,
   },
-  circleBtn: {
+  darkCircleBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: '#FFF2DC',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  eventTitleText: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 14,
-    color: '#FFF2DC',
-    letterSpacing: 0.6,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 90,
-  },
-
-  // Headline
-  headlineRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  scBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#FF6B00',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 8,
-  },
-  scBadgeText: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 10.5,
-    color: '#08090C',
-  },
-  headlineFlash: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 34,
-    color: '#FFF2DC',
-    letterSpacing: 0.4,
-  },
-  headlineAlbum: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 34,
-    color: '#FF6B00',
-    letterSpacing: 0.4,
-  },
-  liveBadgePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#161820',
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
-    borderRadius: 12,
+    backgroundColor: ONBOARDING_COLORS.surfaceAlt,
     borderWidth: 1,
-    borderColor: '#262936',
+    borderColor: ONBOARDING_COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  liveBadgeDot: {
+  livePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: ONBOARDING_COLORS.surface,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+  },
+  liveDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#22C55E',
-    marginRight: 5,
+    backgroundColor: '#2DB56A',
   },
-  liveBadgeText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 9.5,
-    color: '#FFF2DC',
-    letterSpacing: 0.4,
+  liveText: {
+    color: ONBOARDING_COLORS.textPrimary,
+    fontSize: 12,
+    fontFamily: ONBOARDING_FONTS.semibold,
   },
-
-  // Stats & Countdown
-  statsCountdownRow: {
+  albumHeaderRow: {
     flexDirection: 'row',
+    alignItems: 'flex-end',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  statsLeftText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 10.5,
-    color: '#8E8E93',
-  },
-  countdownRightWrap: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-  },
-  closesInLabel: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 9,
-    color: '#71717A',
-    letterSpacing: 0.4,
-  },
-  countdownDigits: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 14,
-    color: '#FFF2DC',
-    letterSpacing: 0.6,
-  },
-
-  // Filter Pills
-  filterPillsRow: {
-    flexDirection: 'row',
-    gap: 8,
+    paddingHorizontal: 18,
     marginBottom: 14,
   },
-  filterPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: '#FFF2DC',
+  albumHeading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 29,
+    color: ONBOARDING_COLORS.textPrimary,
   },
-  filterPillOrange: {
-    backgroundColor: '#FF6B00',
+  albumMeta: {
+    color: ONBOARDING_COLORS.textSecondary,
+    fontSize: 12.5,
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 1,
   },
-  filterPillText: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 11,
-    color: '#08090C',
-    letterSpacing: 0.4,
+  closesCol: {
+    alignItems: 'flex-end',
   },
-  filterPillTextDark: {
-    color: '#08090C',
+  closesLabel: {
+    color: ONBOARDING_COLORS.textSecondary,
+    fontSize: 11.5,
+    fontFamily: ONBOARDING_FONTS.regular,
   },
-
-  // Alert Banner
-  alertBannerWrap: {
-    position: 'relative',
-    marginBottom: 12,
-    marginTop: 4,
+  closesClock: {
+    color: ONBOARDING_COLORS.textPrimary,
+    fontSize: 17,
+    fontFamily: ONBOARDING_FONTS.bold,
+    marginTop: 1,
   },
-  alertRibbonPosition: {
-    position: 'absolute',
-    top: -10,
-    left: 2,
-    zIndex: 2,
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingBottom: 92,
   },
-  orangeAlertPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FF6B00',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 16,
-    paddingLeft: 78,
-  },
-  alertDotDark: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#08090C',
-    marginRight: 6,
-  },
-  alertBannerText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 10.5,
-    color: '#08090C',
-    flex: 1,
-  },
-
-  // Grid
-  photoGrid: {
+  grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: GRID_GAP,
@@ -681,99 +475,48 @@ const styles = StyleSheet.create({
   gridCell: {
     width: CELL_SIZE,
     height: CELL_SIZE,
-    borderRadius: 8,
+    borderRadius: 10,
     overflow: 'hidden',
+    backgroundColor: ONBOARDING_COLORS.surface,
     position: 'relative',
-    backgroundColor: '#161820',
   },
-  durationBadge: {
+  cellImg: {
+    width: '100%',
+    height: '100%',
+  },
+  cellBadgePill: {
     position: 'absolute',
-    bottom: 4,
-    left: 4,
-    backgroundColor: 'rgba(8, 9, 12, 0.75)',
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 4,
+    left: 6,
+    bottom: 6,
+    backgroundColor: 'rgba(9,10,13,0.78)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
   },
-  durationBadgeText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 8.5,
-    color: '#FFF2DC',
+  cellBadgeText: {
+    color: '#F5F5F7',
+    fontSize: 10.5,
+    fontFamily: ONBOARDING_FONTS.semibold,
   },
-  speechBubble: {
+  floatingBtnWrap: {
     position: 'absolute',
-    top: 5,
-    right: 5,
-    backgroundColor: '#FFF2DC',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 8,
+    bottom: 22,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
   },
-  speechBubbleText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 8,
-    color: '#08090C',
-  },
-
-  // Floating Action Button
-  floatingAddBtn: {
-    position: 'absolute',
-    bottom: 24,
-    right: 20,
+  addPhotosPill: {
+    backgroundColor: ONBOARDING_COLORS.pillWhite,
+    borderRadius: 999,
+    paddingHorizontal: 22,
+    height: 46,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FF6B00',
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 24,
-    shadowColor: '#000',
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 6,
+    gap: 6,
   },
-  floatingAddBtnText: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 14,
-    color: '#08090C',
-    letterSpacing: 0.6,
-  },
-
-  // Board 8 Shortcuts Strip
-  board8NavSection: {
-    marginTop: 28,
-    padding: 14,
-    backgroundColor: '#0F1014',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#1E2028',
-  },
-  board8NavTitle: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 13,
-    color: '#FF6B00',
-    letterSpacing: 0.6,
-    marginBottom: 10,
-  },
-  board8PillsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  boardPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 14,
-    backgroundColor: '#1A1C24',
-    borderWidth: 1,
-    borderColor: '#2A2D3A',
-  },
-  boardPillActive: {
-    backgroundColor: '#FFF2DC',
-    borderColor: '#FFF2DC',
-  },
-  boardPillText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 10,
-    color: '#FFF2DC',
+  addPhotosText: {
+    color: ONBOARDING_COLORS.pillWhiteText,
+    fontSize: 14.5,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
 });

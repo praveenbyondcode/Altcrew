@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image, ScrollView, Alert } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { Modal } from '../common/Modal';
 import { Button } from '../common/Button';
 import { colors, borderRadius } from '../../theme';
@@ -18,10 +19,34 @@ export const PhotoUploadModal: React.FC<PhotoUploadModalProps> = ({
 }) => {
   const [selectedUris, setSelectedUris] = useState<string[]>([]);
 
-  const handlePickPhotos = () => {
-    // TODO: Integrate expo-image-picker to select photos from camera roll
-    // For now, show a message
-    alert('Photo picker integration pending. Use expo-image-picker to select event photos from your device.');
+  const handlePickPhotos = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission needed', 'Allow photo library access to pick event photos.');
+        return;
+      }
+      const remaining = Math.max(0, 25 - selectedUris.length);
+      if (remaining === 0) {
+        Alert.alert('Limit reached', 'You can upload up to 25 photos per batch.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        selectionLimit: remaining,
+        quality: 0.6,
+        base64: true,
+      });
+      if (!result.canceled && result.assets?.length) {
+        const nextUris = result.assets
+          .map((asset) => (asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri))
+          .filter(Boolean);
+        setSelectedUris((prev) => Array.from(new Set([...prev, ...nextUris])).slice(0, 25));
+      }
+    } catch {
+      Alert.alert('Photo picker', 'Could not open your photo library right now.');
+    }
   };
 
   const handleSubmit = () => {
@@ -36,12 +61,12 @@ export const PhotoUploadModal: React.FC<PhotoUploadModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} onClose={onClose} title="Add Flash Photos (Max 5)">
+    <Modal visible={visible} onClose={onClose} title="Add Flash Photos (Max 25)">
       <View style={styles.container}>
         <View style={styles.limitInfo}>
           <Ionicons name="information-circle-outline" size={16} color={colors.primary} />
           <Text style={styles.limitText}>
-            Select up to 5 photos from today's event session: ({selectedUris.length}/5 selected)
+            Select up to 25 photos from today's event session: ({selectedUris.length}/25 selected)
           </Text>
         </View>
 

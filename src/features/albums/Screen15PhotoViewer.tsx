@@ -7,8 +7,13 @@ import {
   Image,
   Dimensions,
   Alert,
+  Share,
+  Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { copyTextToClipboard } from '../../services/instagramService';
+
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
 
 interface Screen15PhotoViewerProps {
   onClose: () => void;
@@ -17,6 +22,7 @@ interface Screen15PhotoViewerProps {
   photoUri?: string;
   uploaderName?: string;
   uploadTime?: string;
+  onRequestRemove?: () => Promise<void> | void;
 }
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -26,33 +32,62 @@ export const Screen15PhotoViewer: React.FC<Screen15PhotoViewerProps> = ({
   photoUri,
   uploaderName = 'COMMUNITY ATHLETE',
   uploadTime = 'Recent',
+  onRequestRemove,
 }) => {
   const [isRemoved, setIsRemoved] = useState(false);
 
-  const handleShare = () => {
-    Alert.alert('Share Photo', 'Link copied to clipboard! Ready to share with your crew.');
+  const handleShare = async () => {
+    if (photoUri) {
+      await copyTextToClipboard(photoUri);
+    }
+    try {
+      await Share.share({
+        message: photoUri || `Flash album photo by ${uploaderName} on AltCrew`,
+        ...(photoUri ? { url: photoUri } : {}),
+      });
+    } catch {
+      Alert.alert('Share Photo', photoUri ? 'Link copied to clipboard.' : 'Ready to share with your crew.');
+    }
   };
 
-  const handleDownload = () => {
-    Alert.alert('Download', 'Photo saved to your camera roll in full resolution.');
+  const handleDownload = async () => {
+    if (photoUri && (photoUri.startsWith('http://') || photoUri.startsWith('https://'))) {
+      Linking.openURL(photoUri).catch(() =>
+        Share.share({ message: photoUri, url: photoUri }).catch(() => {})
+      );
+      return;
+    }
+    try {
+      await Share.share({
+        message: photoUri || 'AltCrew Flash Album Photo',
+        ...(photoUri ? { url: photoUri } : {}),
+      });
+    } catch {
+      Alert.alert('Download', 'Unable to open photo download on this device.');
+    }
   };
 
-  const handleRemove = () => {
+  const handleRemove = async () => {
     setIsRemoved(true);
+    try {
+      await onRequestRemove?.();
+    } catch (err: any) {
+      setIsRemoved(false);
+      Alert.alert('Removal Failed', err?.message || 'Could not submit removal request.');
+      return;
+    }
     Alert.alert(
       'Privacy Request',
-      'Photo has been unlinked and removed from the public album.',
+      'Removal request sent to the event host.',
       [{ text: 'OK', onPress: onClose }]
     );
   };
 
   return (
     <View style={styles.container}>
-      {/* Full-bleed Halftone Background Photo (High-Resolution HD) */}
+      {/* Full-bleed Photo */}
       <Image
-        source={{
-          uri: photoUri || 'https://images.unsplash.com/photo-1517649763962-0c623266ddc0?w=600',
-        }}
+        source={photoUri ? { uri: photoUri } : DiscoverPoster1}
         style={styles.fullPhoto}
         resizeMode="cover"
       />

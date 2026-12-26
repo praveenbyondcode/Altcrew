@@ -10,31 +10,30 @@ import {
   TouchableOpacity,
   Modal,
   Alert,
+  Pressable,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import {
-  colors,
-  fonts,
-  typography,
-  spacing,
-  radius,
-  borders,
-  rotations,
-} from '../../theme/headliner';
-import { StepHeader, Button, Sticker } from '../../components/headliner';
+  AuthOnboardingHeader,
+  ONBOARDING_FONTS,
+} from './AuthOnboardingHeader';
+import { OnboardingReveal } from './OnboardingMotion';
+import { getActivityEmoji } from './Screen06Activities';
 
 export interface Screen05PhotoProps {
   userName?: string;
   initialPhotoUri?: string;
+  selectedActivities?: string[];
   onBack: () => void;
   onSkip: () => void;
   onSubmit: (photoUri: string) => void;
 }
 
 export const Screen05Photo: React.FC<Screen05PhotoProps> = ({
-  userName = 'Athlete',
+  userName = '',
   initialPhotoUri,
+  selectedActivities = [],
   onBack,
   onSkip,
   onSubmit,
@@ -50,19 +49,23 @@ export const Screen05Photo: React.FC<Screen05PhotoProps> = ({
         return;
       }
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.8,
+        quality: 0.72,
+        base64: true,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setPhotoUri(result.assets[0].uri);
+        const asset = result.assets[0];
+        const nextUri = asset.base64
+          ? `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`
+          : asset.uri;
+        setPhotoUri(nextUri);
         setSheetVisible(false);
       }
     } catch {
-      // Fallback demo avatar if camera/gallery unavailable on simulator
-      setPhotoUri('https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80');
       setSheetVisible(false);
+      Alert.alert('Photo', 'Could not open your photo library.');
     }
   };
 
@@ -76,198 +79,171 @@ export const Screen05Photo: React.FC<Screen05PhotoProps> = ({
       const result = await ImagePicker.launchCameraAsync({
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.8,
+        quality: 0.72,
+        base64: true,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setPhotoUri(result.assets[0].uri);
+        const asset = result.assets[0];
+        const nextUri = asset.base64
+          ? `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`
+          : asset.uri;
+        setPhotoUri(nextUri);
         setSheetVisible(false);
       }
     } catch {
-      setPhotoUri('https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80');
       setSheetVisible(false);
+      Alert.alert('Camera', 'Could not open your camera.');
     }
   };
 
   const handleContinue = () => {
-    if (photoUri) {
-      onSubmit(photoUri);
-    } else {
-      onSkip();
-    }
+    if (photoUri) onSubmit(photoUri);
+    else onSkip();
   };
 
-  const hasPhoto = Boolean(photoUri);
+  const displayActivities = (selectedActivities || []).slice(0, 3);
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="light-content" />
       <View style={styles.container}>
-        <StepHeader
-          currentStep={4}
-          totalSteps={6}
-          onBack={onBack}
-        />
+        {/* Hanging Lanyard Strap */}
+        <View style={styles.lanyardStrapWrap} pointerEvents="none">
+          <View style={styles.lanyardStrap} />
+        </View>
+
+        <AuthOnboardingHeader currentStep={6} totalSteps={6} onBack={onBack} />
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           bounces={false}
           showsVerticalScrollIndicator={false}
         >
-          {/* Headline */}
-          <View style={styles.titleContainer}>
-            {hasPhoto ? (
-              <>
-                <Text style={styles.titleCream}>LOOKING</Text>
-                <Text style={styles.titleOrange}>GOOD</Text>
-              </>
-            ) : (
-              <>
-                <Text style={styles.titleCream}>ADD A</Text>
-                <Text style={styles.titleOrange}>FACE?</Text>
-              </>
-            )}
-          </View>
+          {/* Full Hanging White Pass Preview Card */}
+          <OnboardingReveal index={0}>
+            <View style={styles.passCard}>
+              <View style={styles.lanyardSlotCutout} />
 
-          {/* Subtitle */}
-          <Text style={styles.subtitle}>
-            {hasPhoto
-              ? 'This is how hosts and your pace group will see you.'
-              : 'It helps your crew spot you at the meet point. You can do this later.'}
-          </Text>
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={() => setSheetVisible(true)}
+                style={styles.photoArea}
+                accessibilityRole="button"
+                accessibilityLabel="Choose profile photo"
+              >
+                {photoUri ? (
+                  <Image source={{ uri: photoUri }} style={styles.fullBleedPhoto} resizeMode="cover" />
+                ) : (
+                  <View style={styles.photoPlaceholder}>
+                    <Ionicons name="camera-outline" size={32} color="#6D6C67" />
+                    <Text style={styles.photoPlaceholderText}>Tap to add photo</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
 
-          {/* Center Graphic */}
-          <View style={styles.avatarSection}>
-            {hasPhoto ? (
-              <View style={styles.photoContainer}>
-                <Image source={{ uri: photoUri }} style={styles.photoImage} />
-                {/* Name Badge */}
-                <View style={styles.nameBadge}>
-                  <Text style={styles.nameBadgeText}>{userName.toUpperCase()}</Text>
-                </View>
-                {/* Change Photo Link */}
-                <TouchableOpacity
-                  onPress={() => setSheetVisible(true)}
-                  activeOpacity={0.8}
-                  style={styles.changePhotoBtn}
-                >
-                  <Text style={styles.changePhotoText}>Change photo</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.placeholderWrapper}>
-                <TouchableOpacity
-                  onPress={() => setSheetVisible(true)}
-                  activeOpacity={0.85}
-                  style={styles.placeholderCircle}
-                  accessibilityRole="button"
-                  accessibilityLabel="Add a photo"
-                >
-                  <Ionicons name="person-outline" size={74} color={colors.cream} />
-                </TouchableOpacity>
+              <View style={styles.passBody}>
+                <Text style={styles.passName} numberOfLines={1}>
+                  {userName.trim() || 'Your name'}
+                </Text>
 
-                {/* Tilted OPTIONAL Sticker */}
-                <View style={styles.stickerPos}>
-                  <Sticker text="OPTIONAL" rotation={rotations.ribbon} />
+                {displayActivities.length > 0 && (
+                  <View style={styles.passActivitiesRow}>
+                    {displayActivities.map((act) => (
+                      <View key={act} style={styles.passActivityPill}>
+                        <Text style={styles.passActivityText}>
+                          {getActivityEmoji(act)} {act}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                <View style={styles.passFooterRow}>
+                  <Text style={styles.passWordmark}>altcrew</Text>
+                  <Text style={styles.passGuestText}>Guest</Text>
                 </View>
               </View>
-            )}
-          </View>
+            </View>
+          </OnboardingReveal>
 
-          {/* Bottom Spacer */}
+          <OnboardingReveal index={1}>
+            <Text style={styles.title}>That&apos;s you</Text>
+            <Text style={styles.subtitle}>
+              Hosts and people at your pace will see you like this.
+            </Text>
+          </OnboardingReveal>
+
           <View style={styles.bottomSpacer} />
 
-          {/* Buttons */}
-          <View style={styles.buttonsStack}>
-            {hasPhoto ? (
-              <Button
-                title="CONTINUE →"
-                variant="cream"
-                onPress={handleContinue}
-                size="lg"
-              />
-            ) : (
-              <>
-                <Button
-                  title="ADD A PHOTO +"
-                  variant="cream"
-                  onPress={() => setSheetVisible(true)}
-                  size="lg"
-                />
-                <TouchableOpacity
-                  onPress={onSkip}
-                  activeOpacity={0.8}
-                  style={styles.skipBtn}
-                >
-                  <Text style={styles.skipBtnText}>Skip for now</Text>
-                </TouchableOpacity>
-              </>
+          <OnboardingReveal index={2}>
+            <TouchableOpacity
+              onPress={handleContinue}
+              activeOpacity={0.88}
+              style={styles.primaryPill}
+            >
+              <Text style={styles.primaryPillText}>Continue</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => setSheetVisible(true)}
+              activeOpacity={0.75}
+              style={styles.changePhotoBtn}
+            >
+              <Text style={styles.changePhotoText}>
+                {photoUri ? 'Change photo' : 'Add photo'}
+              </Text>
+            </TouchableOpacity>
+          </OnboardingReveal>
+        </ScrollView>
+      </View>
+
+      {/* Photo Picker Modal */}
+      <Modal
+        visible={sheetVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSheetVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable style={styles.flexOne} onPress={() => setSheetVisible(false)} />
+          <View style={styles.sheetCard}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Profile photo</Text>
+
+            <TouchableOpacity
+              style={styles.sheetActionBtn}
+              onPress={handlePickFromGallery}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="image-outline" size={20} color="#FFFFFF" />
+              <Text style={styles.sheetActionText}>Choose from gallery</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.sheetActionBtn}
+              onPress={handleTakePhoto}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="camera-outline" size={20} color="#FFFFFF" />
+              <Text style={styles.sheetActionText}>Take a photo</Text>
+            </TouchableOpacity>
+
+            {photoUri && (
+              <TouchableOpacity
+                style={styles.sheetActionBtn}
+                onPress={() => {
+                  setPhotoUri(undefined);
+                  setSheetVisible(false);
+                }}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="trash-outline" size={20} color="#E06C65" />
+                <Text style={[styles.sheetActionText, { color: '#E06C65' }]}>Remove photo</Text>
+              </TouchableOpacity>
             )}
           </View>
-        </ScrollView>
-
-        {/* 05b Bottom Sheet Modal: ADD A PHOTO */}
-        <Modal
-          visible={sheetVisible}
-          transparent
-          animationType="slide"
-          onRequestClose={() => setSheetVisible(false)}
-        >
-          <TouchableOpacity
-            style={styles.modalOverlay}
-            activeOpacity={1}
-            onPress={() => setSheetVisible(false)}
-          >
-            <View style={styles.sheetContainer} onStartShouldSetResponder={() => true}>
-              {/* Top Drag Handle */}
-              <View style={styles.sheetHandle} />
-
-              {/* Title & Close Row */}
-              <View style={styles.sheetHeaderRow}>
-                <Text style={styles.sheetTitle}>ADD A PHOTO</Text>
-                <TouchableOpacity
-                  onPress={() => setSheetVisible(false)}
-                  style={styles.sheetCloseBtn}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="close" size={20} color={colors.cream} />
-                </TouchableOpacity>
-              </View>
-
-              {/* Sheet Subtitle */}
-              <Text style={styles.sheetSubtitle}>
-                A clear face photo works best. No group shots.
-              </Text>
-
-              {/* Primary: TAKE A PHOTO (Black pill) */}
-              <TouchableOpacity
-                onPress={handleTakePhoto}
-                style={styles.takePhotoBtn}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.takePhotoBtnText}>TAKE A PHOTO</Text>
-              </TouchableOpacity>
-
-              {/* Secondary: Choose from gallery (Outline) */}
-              <TouchableOpacity
-                onPress={handlePickFromGallery}
-                style={styles.chooseGalleryBtn}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.chooseGalleryBtnText}>Choose from gallery</Text>
-              </TouchableOpacity>
-
-              {/* Cancel Link */}
-              <TouchableOpacity
-                onPress={() => setSheetVisible(false)}
-                style={styles.sheetCancelBtn}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.sheetCancelText}>Cancel</Text>
-              </TouchableOpacity>
-            </View>
-          </TouchableOpacity>
-        </Modal>
-      </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -275,210 +251,199 @@ export const Screen05Photo: React.FC<Screen05PhotoProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: '#0A0A0B',
+  },
+  flexOne: {
+    flex: 1,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: '#0A0A0B',
+  },
+  lanyardStrapWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 0,
+  },
+  lanyardStrap: {
+    width: 24,
+    height: 92,
+    backgroundColor: '#1B1D24',
+    borderBottomLeftRadius: 6,
+    borderBottomRightRadius: 6,
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 28,
+    paddingHorizontal: 22,
+    paddingBottom: 24,
   },
-  titleContainer: {
+  passCard: {
+    backgroundColor: '#F6F5F2',
+    borderRadius: 24,
+    padding: 14,
+    marginBottom: 24,
+  },
+  lanyardSlotCutout: {
+    alignSelf: 'center',
+    width: 44,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#0A0A0B',
+    marginBottom: 12,
+  },
+  photoArea: {
+    width: '100%',
+    height: 220,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#E5E3DC',
+    marginBottom: 14,
+  },
+  fullBleedPhoto: {
+    width: '100%',
+    height: '100%',
+  },
+  photoPlaceholder: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  photoPlaceholderText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 13.5,
+    color: '#6D6C67',
+  },
+  passBody: {
+    paddingHorizontal: 4,
+  },
+  passName: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 28,
+    color: '#0A0A0B',
     marginBottom: 8,
   },
-  titleCream: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 44,
-    color: colors.cream,
-    textTransform: 'uppercase',
+  passActivitiesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 14,
   },
-  titleOrange: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 44,
-    color: colors.orange,
+  passActivityPill: {
+    backgroundColor: '#E7E5DE',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  passActivityText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 12,
+    color: '#0A0A0B',
+  },
+  passFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#E5E3DC',
+  },
+  passWordmark: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 16,
+    color: '#0A0A0B',
+  },
+  passGuestText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 11.5,
+    color: '#6D6C67',
     textTransform: 'uppercase',
+    letterSpacing: 0.8,
+  },
+  title: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 30,
+    lineHeight: 34,
+    color: '#FFFFFF',
+    textAlign: 'center',
+    marginBottom: 6,
   },
   subtitle: {
-    ...typography.body,
-    color: colors.mutedOnBlack,
-    marginBottom: 36,
-  },
-  avatarSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: 10,
-  },
-  placeholderWrapper: {
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  placeholderCircle: {
-    width: 176,
-    height: 176,
-    borderRadius: 88,
-    borderWidth: 2,
-    borderColor: '#4A463D',
-    borderStyle: 'dashed',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#111215',
-  },
-  stickerPos: {
-    position: 'absolute',
-    bottom: 2,
-    right: -10,
-  },
-  photoContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  photoImage: {
-    width: 176,
-    height: 176,
-    borderRadius: 88,
-    borderWidth: borders.ink,
-    borderColor: colors.cream,
-  },
-  nameBadge: {
-    marginTop: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 4,
-    backgroundColor: colors.cream,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: colors.black,
-  },
-  nameBadgeText: {
-    fontFamily: fonts.display,
-    fontSize: 16,
-    letterSpacing: 0.5,
-    color: colors.black,
-  },
-  changePhotoBtn: {
-    marginTop: 10,
-    padding: 6,
-  },
-  changePhotoText: {
-    ...typography.meta,
-    color: colors.orange,
-    fontFamily: fonts.text700,
-    textDecorationLine: 'underline',
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14,
+    color: '#8E929B',
+    textAlign: 'center',
   },
   bottomSpacer: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 22,
   },
-  buttonsStack: {
-    gap: 12,
-    paddingTop: 16,
-  },
-  skipBtn: {
-    height: 48,
+  primaryPill: {
+    width: '100%',
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  skipBtnText: {
-    ...typography.body,
-    color: colors.mutedOnBlack,
+  primaryPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#0A0A0B',
+  },
+  changePhotoBtn: {
+    alignSelf: 'center',
+    paddingVertical: 14,
+  },
+  changePhotoText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 14,
+    color: '#FFFFFF',
     textDecorationLine: 'underline',
   },
-  // Modal Bottom Sheet styles
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'flex-end',
   },
-  sheetContainer: {
-    backgroundColor: colors.cream,
+  sheetCard: {
+    backgroundColor: '#15171C',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    paddingHorizontal: spacing.gutter,
+    paddingHorizontal: 20,
     paddingTop: 12,
-    paddingBottom: 36,
-    borderTopWidth: borders.ink,
-    borderLeftWidth: borders.ink,
-    borderRightWidth: borders.ink,
-    borderColor: colors.black,
+    paddingBottom: 30,
+    gap: 10,
   },
   sheetHandle: {
-    width: 44,
+    alignSelf: 'center',
+    width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(0,0,0,0.2)',
-    alignSelf: 'center',
-    marginBottom: 16,
-  },
-  sheetHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
+    backgroundColor: '#363A45',
+    marginBottom: 6,
   },
   sheetTitle: {
-    fontFamily: fonts.display,
-    fontSize: 28,
-    color: colors.black,
-    letterSpacing: 0.5,
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 22,
+    color: '#FFFFFF',
+    marginBottom: 4,
   },
-  sheetCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.black,
+  sheetActionBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 12,
+    backgroundColor: '#1E2128',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
   },
-  sheetSubtitle: {
-    ...typography.body,
-    color: '#555044',
-    marginBottom: 20,
-  },
-  takePhotoBtn: {
-    height: 52,
-    borderRadius: radius.pill,
-    backgroundColor: colors.black,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-    borderWidth: borders.ink,
-    borderColor: colors.black,
-  },
-  takePhotoBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    letterSpacing: 0.5,
-    color: colors.cream,
-  },
-  chooseGalleryBtn: {
-    height: 52,
-    borderRadius: radius.pill,
-    backgroundColor: 'transparent',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-    borderWidth: borders.ink,
-    borderColor: colors.black,
-  },
-  chooseGalleryBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    letterSpacing: 0.5,
-    color: colors.black,
-  },
-  sheetCancelBtn: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 8,
-  },
-  sheetCancelText: {
-    ...typography.meta,
-    color: colors.black,
-    fontFamily: fonts.text700,
+  sheetActionText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 15,
+    color: '#FFFFFF',
   },
 });

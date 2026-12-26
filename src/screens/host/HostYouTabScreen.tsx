@@ -7,20 +7,15 @@ import {
   StatusBar,
   ScrollView,
   TouchableOpacity,
+  Image,
   Alert,
-  Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-} from '../../theme/headliner';
-import {
-  TabBar,
-  TabName,
-} from '../../components/headliner';
+import { TabBar, TabName } from '../../components/headliner';
+import { resolveMediaUrl } from '../../services/apiClient';
+import { ModeSwitchConfirmSheet } from '../../components/common/ModeSwitchConfirmSheet';
+import { HOST_COLORS, HOST_FONTS, HOST_METRICS } from './hostDesign';
+import { HostFadeScreen } from './HostUI';
 import { HostCreateSheet } from './HostCreateSheet';
 import { HostCrewsSheet, HostCrewItem } from './HostCrewsSheet';
 import { HostLogoutSheet } from './HostLogoutSheet';
@@ -29,6 +24,7 @@ import { HostDeleteAccountSheet } from './HostDeleteAccountSheet';
 export interface HostYouTabScreenProps {
   userName?: string;
   phone?: string;
+  avatarUrl?: string | null;
   currentTab?: TabName;
   crews?: HostCrewItem[];
   activeCrewId?: string;
@@ -42,8 +38,11 @@ export interface HostYouTabScreenProps {
   onPlusPress?: () => void;
   onEditProfile?: () => void;
   paymentStatus?: 'not_setup' | 'checking' | 'verified' | 'mismatch';
+  bankLabel?: string;
   onPayments?: () => void;
   onMyCrews?: () => void;
+  onSelectCrew?: (crewId: string) => void;
+  onEditCrew?: (crewId: string) => void;
   onCreateAnotherCrew?: () => void;
   onCoHosts?: () => void;
   onNotifications?: () => void;
@@ -57,9 +56,19 @@ export interface HostYouTabScreenProps {
   onBroadcast?: () => void;
 }
 
+const formatDisplayName = (raw: string): string => {
+  const cleaned = (raw || '').trim();
+  if (!cleaned || cleaned.toUpperCase() === 'HOST') return 'Host';
+  if (cleaned === cleaned.toUpperCase()) {
+    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase();
+  }
+  return cleaned;
+};
+
 export const HostYouTabScreen: React.FC<HostYouTabScreenProps> = ({
-  userName = 'HOST',
+  userName = '',
   phone = '',
+  avatarUrl = null,
   currentTab = 'YOU',
   crews = [],
   activeCrewId,
@@ -67,6 +76,7 @@ export const HostYouTabScreen: React.FC<HostYouTabScreenProps> = ({
   activeTicketsSold = 0,
   activePendingPayout = '₹0',
   paymentStatus = 'not_setup',
+  bankLabel,
   initialCrewsSheetOpen = false,
   initialLogoutSheetOpen = false,
   initialDeleteSheetOpen = false,
@@ -74,7 +84,8 @@ export const HostYouTabScreen: React.FC<HostYouTabScreenProps> = ({
   onPlusPress,
   onEditProfile,
   onPayments,
-  onMyCrews,
+  onSelectCrew,
+  onEditCrew,
   onCreateAnotherCrew,
   onCoHosts,
   onNotifications,
@@ -91,20 +102,25 @@ export const HostYouTabScreen: React.FC<HostYouTabScreenProps> = ({
   const [crewsSheetVisible, setCrewsSheetVisible] = useState(initialCrewsSheetOpen);
   const [logoutSheetVisible, setLogoutSheetVisible] = useState(initialLogoutSheetOpen);
   const [deleteSheetVisible, setDeleteSheetVisible] = useState(initialDeleteSheetOpen);
-  const [selectedCrewId, setSelectedCrewId] = useState(activeCrewId || (crews[0]?.id || ''));
+  const [guestViewConfirmVisible, setGuestViewConfirmVisible] = useState(false);
+  const [selectedCrewId, setSelectedCrewId] = useState(
+    activeCrewId || crews[0]?.id || ''
+  );
 
-  const initial = userName && userName.trim() ? userName.trim().charAt(0).toUpperCase() : 'H';
-  const formattedPhone = phone
-    ? phone.startsWith('+91')
-      ? phone
-      : `+91 ${phone.replace(/^(\+91\s*)/, '')}`
-    : 'No phone linked';
+  const displayName = formatDisplayName(userName);
+  const resolvedAvatar = resolveMediaUrl(avatarUrl);
+  const crewCount = crews.length;
+  const crewSubtitle =
+    crewCount === 1 ? 'Host of 1 crew' : `Host of ${crewCount} crews`;
 
-  const crewSubtitle = crews && crews.length > 0
-    ? crews.length === 1
-      ? crews[0].name
-      : `${crews[0].name} and ${crews.length - 1} more`
-    : 'No crews created yet';
+  const moneySubtitle =
+    paymentStatus === 'verified'
+      ? bankLabel || 'Razorpay approved'
+      : paymentStatus === 'checking'
+        ? 'Checking your bank'
+        : paymentStatus === 'mismatch'
+          ? 'Action needed: fix mismatch'
+          : 'Add your bank';
 
   const handleHelp = () => {
     if (onHelp) {
@@ -112,275 +128,200 @@ export const HostYouTabScreen: React.FC<HostYouTabScreenProps> = ({
       return;
     }
     Alert.alert(
-      'AltCrew Host Help',
-      'Contact our team on WhatsApp at +91 98765 43210 for instant support.'
+      'Host Support',
+      'Talk to a person on WhatsApp or email support@altcrew.in.'
     );
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <View style={styles.container}>
+      <StatusBar barStyle="light-content" />
+      <HostFadeScreen style={styles.container}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           bounces={false}
           showsVerticalScrollIndicator={false}
         >
-          {/* Header Profile Section */}
-          <View style={styles.profileHeaderRow}>
-            {/* Left Circular Avatar with Initial */}
-            <View style={styles.avatarCircle}>
-              <Text style={styles.avatarInitial}>{initial}</Text>
+          {/* 1. Profile Header Row */}
+          <TouchableOpacity
+            onPress={onEditProfile}
+            activeOpacity={0.84}
+            style={styles.profileRow}
+            accessibilityRole="button"
+            accessibilityLabel="Edit host profile"
+          >
+            {resolvedAvatar ? (
+              <Image
+                source={{ uri: resolvedAvatar }}
+                style={styles.avatarImg}
+                resizeMode="cover"
+              />
+            ) : (
+              <View style={[styles.avatarImg, styles.avatarPlaceholder]}>
+                <Ionicons name="person" size={24} color={HOST_COLORS.paper} />
+              </View>
+            )}
+            <View style={styles.profileCopy}>
+              <Text style={styles.profileName} numberOfLines={1}>
+                {displayName}
+              </Text>
+              <Text style={styles.profileSub} numberOfLines={1}>
+                {crewSubtitle}
+                {phone?.trim() ? ` · ${phone.trim()}` : ''}
+              </Text>
             </View>
-
-            {/* Middle Info Column (Name & Phone) */}
-            <View style={styles.profileInfoCol}>
-              <Text style={styles.nameText}>{userName.toUpperCase()}</Text>
-              <Text style={styles.phoneText}>{formattedPhone}</Text>
+            <View style={styles.editIconCircle}>
+              <Ionicons name="pencil-outline" size={16} color={HOST_COLORS.paper} />
             </View>
+          </TouchableOpacity>
 
-            {/* Right EDIT Button */}
-            <TouchableOpacity
-              onPress={
-                onEditProfile ||
-                (() => Alert.alert('Edit Profile', 'Opening profile editor.'))
-              }
-              activeOpacity={0.8}
-              style={styles.editBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Edit profile"
-            >
-              <Text style={styles.editBtnText}>EDIT</Text>
-            </TouchableOpacity>
-          </View>
+          {/* 2. Mode Switch Paper Card */}
+          <TouchableOpacity
+            onPress={() => setGuestViewConfirmVisible(true)}
+            activeOpacity={0.88}
+            style={styles.switchPaperCard}
+            accessibilityRole="button"
+            accessibilityLabel="Switch to guest mode"
+          >
+            <View style={styles.switchIconCircle}>
+              <Ionicons name="swap-horizontal" size={20} color={HOST_COLORS.paper} />
+            </View>
+            <View style={styles.switchCopy}>
+              <Text style={styles.switchTitle}>Switch to guest</Text>
+              <Text style={styles.switchSubtitle}>Find and book events</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={HOST_COLORS.black} />
+          </TouchableOpacity>
 
-          {/* Settings / Menu Cream Card (6 Rows) */}
-          <View style={styles.menuCard}>
-            {/* Row 1: Payments */}
-            <TouchableOpacity
-              onPress={
-                onPayments ||
-                (() =>
-                  Alert.alert(
-                    'Payments',
-                    'Your bank details are being verified by Razorpay.'
-                  ))
-              }
-              activeOpacity={0.7}
-              style={styles.menuRow}
-              accessibilityRole="button"
-              accessibilityLabel="Payments. Being checked by Razorpay"
-            >
-              <View style={styles.iconCircle}>
-                <Ionicons name="card-outline" size={18} color={colors.cream} />
-              </View>
-              <View style={styles.textCol}>
-                <Text style={styles.rowTitle}>Payments</Text>
-                <Text style={styles.rowSubtitle}>
-                  {paymentStatus === 'verified'
-                    ? 'Razorpay Verified · Bank Connected'
-                    : paymentStatus === 'checking'
-                    ? 'Being checked by Razorpay'
-                    : paymentStatus === 'mismatch'
-                    ? 'Action needed · Detail mismatch'
-                    : 'Set up bank & Razorpay payouts'}
-                </Text>
-              </View>
-              <View
-                style={{
-                  backgroundColor:
-                    paymentStatus === 'verified'
-                      ? '#2DB56A'
-                      : paymentStatus === 'checking'
-                      ? '#F26B1D'
-                      : paymentStatus === 'mismatch'
-                      ? '#E0362C'
-                      : '#08090C',
-                  paddingHorizontal: 8,
-                  paddingVertical: 3,
-                  borderRadius: 999,
-                  marginRight: 6,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 9.5,
-                    fontWeight: '900',
-                    color: paymentStatus === 'verified' || paymentStatus === 'checking' || paymentStatus === 'mismatch' ? '#08090C' : '#FFF2DC',
-                    fontFamily: 'sans-serif-condensed',
-                    letterSpacing: 0.5,
-                  }}
-                >
-                  {paymentStatus === 'verified'
-                    ? 'VERIFIED'
-                    : paymentStatus === 'checking'
-                    ? 'CHECKING'
-                    : paymentStatus === 'mismatch'
-                    ? 'ACTION'
-                    : 'START'}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.black} />
-            </TouchableOpacity>
-
-            {/* Row 2: My crews */}
+          {/* 3. Settings Rows */}
+          <View style={styles.menuList}>
             <TouchableOpacity
               onPress={() => setCrewsSheetVisible(true)}
-              activeOpacity={0.7}
+              activeOpacity={0.8}
               style={styles.menuRow}
-              accessibilityRole="button"
-              accessibilityLabel={`My crews. ${crewSubtitle}`}
             >
-              <View style={styles.iconCircle}>
-                <Ionicons
-                  name="compass-outline"
-                  size={18}
-                  color={colors.cream}
-                />
+              <View style={styles.iconBadge}>
+                <Ionicons name="people-outline" size={19} color={HOST_COLORS.paper} />
               </View>
-              <View style={styles.textCol}>
-                <Text style={styles.rowTitle}>My crews</Text>
-                <Text style={styles.rowSubtitle}>{crewSubtitle}</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.black} />
-            </TouchableOpacity>
-
-            {/* Row 3: Co-hosts */}
-            <TouchableOpacity
-              onPress={
-                onCoHosts ||
-                (() =>
-                  Alert.alert(
-                    'Co-hosts',
-                    'Invite team members to help check in guests and manage events.'
-                  ))
-              }
-              activeOpacity={0.7}
-              style={styles.menuRow}
-              accessibilityRole="button"
-              accessibilityLabel="Co-hosts. People who help run your events"
-            >
-              <View style={styles.iconCircle}>
-                <Ionicons
-                  name="person-outline"
-                  size={18}
-                  color={colors.cream}
-                />
-              </View>
-              <View style={styles.textCol}>
-                <Text style={styles.rowTitle}>Co-hosts</Text>
-                <Text style={styles.rowSubtitle}>
-                  People who help run your events
+              <View style={styles.menuCopy}>
+                <Text style={styles.menuTitle}>Your crews</Text>
+                <Text style={styles.menuSub} numberOfLines={1}>
+                  {crewCount === 0
+                    ? 'Create or manage your crews'
+                    : `${crewCount} ${crewCount === 1 ? 'crew' : 'crews'}`}
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.black} />
+              <Ionicons name="chevron-forward" size={17} color={HOST_COLORS.greyDim} />
             </TouchableOpacity>
 
-            {/* Row 4: Notifications */}
+            <View style={styles.divider} />
+
             <TouchableOpacity
-              onPress={
-                onNotifications ||
-                (() =>
-                  Alert.alert(
-                    'Notifications',
-                    'Notifications preferences updated.'
-                  ))
-              }
-              activeOpacity={0.7}
+              onPress={onPayments}
+              activeOpacity={0.8}
               style={styles.menuRow}
-              accessibilityRole="button"
-              accessibilityLabel="Notifications. Bookings, reminders, payouts"
             >
-              <View style={styles.iconCircle}>
-                <Ionicons
-                  name="notifications-outline"
-                  size={18}
-                  color={colors.cream}
-                />
+              <View style={styles.iconBadge}>
+                <Ionicons name="business-outline" size={19} color={HOST_COLORS.paper} />
               </View>
-              <View style={styles.textCol}>
-                <Text style={styles.rowTitle}>Notifications</Text>
-                <Text style={styles.rowSubtitle}>
-                  Bookings, reminders, payouts
+              <View style={styles.menuCopy}>
+                <Text style={styles.menuTitle}>Money</Text>
+                <Text style={styles.menuSub} numberOfLines={1}>
+                  {moneySubtitle}
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.black} />
+              <Ionicons name="chevron-forward" size={17} color={HOST_COLORS.greyDim} />
             </TouchableOpacity>
 
-            {/* Row 5: Switch to guest view */}
+            <View style={styles.divider} />
+
             <TouchableOpacity
-              onPress={onSwitchToGuestView}
-              activeOpacity={0.7}
+              onPress={onNotifications}
+              activeOpacity={0.8}
               style={styles.menuRow}
-              accessibilityRole="button"
-              accessibilityLabel="Switch to guest view. See altcrew like your guests do"
             >
-              <View style={styles.iconCircle}>
-                <Ionicons
-                  name="share-outline"
-                  size={18}
-                  color={colors.cream}
-                />
+              <View style={styles.iconBadge}>
+                <Ionicons name="notifications-outline" size={19} color={HOST_COLORS.paper} />
               </View>
-              <View style={styles.textCol}>
-                <Text style={styles.rowTitle}>Switch to guest view</Text>
-                <Text style={styles.rowSubtitle}>
-                  See altcrew like your guests do
+              <View style={styles.menuCopy}>
+                <Text style={styles.menuTitle}>Notifications</Text>
+                <Text style={styles.menuSub} numberOfLines={1}>
+                  Tickets, questions, money
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.black} />
+              <Ionicons name="chevron-forward" size={17} color={HOST_COLORS.greyDim} />
             </TouchableOpacity>
 
-            {/* Row 6: Help */}
+            <View style={styles.divider} />
+
             <TouchableOpacity
               onPress={handleHelp}
-              activeOpacity={0.7}
+              activeOpacity={0.8}
               style={styles.menuRow}
-              accessibilityRole="button"
-              accessibilityLabel="Help. Chat with us on WhatsApp"
             >
-              <View style={styles.iconCircle}>
-                <Ionicons name="menu-outline" size={18} color={colors.cream} />
+              <View style={styles.iconBadge}>
+                <Ionicons name="help-buoy-outline" size={19} color={HOST_COLORS.paper} />
               </View>
-              <View style={styles.textCol}>
-                <Text style={styles.rowTitle}>Help</Text>
-                <Text style={styles.rowSubtitle}>Chat with us on WhatsApp</Text>
+              <View style={styles.menuCopy}>
+                <Text style={styles.menuTitle}>Help</Text>
+                <Text style={styles.menuSub} numberOfLines={1}>
+                  Talk to a person on WhatsApp
+                </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.black} />
+              <Ionicons name="chevron-forward" size={17} color={HOST_COLORS.greyDim} />
+            </TouchableOpacity>
+
+            <View style={styles.divider} />
+
+            <TouchableOpacity
+              onPress={() => setLogoutSheetVisible(true)}
+              activeOpacity={0.8}
+              style={styles.menuRow}
+            >
+              <View style={styles.iconBadge}>
+                <Ionicons name="log-out-outline" size={19} color={HOST_COLORS.paper} />
+              </View>
+              <View style={styles.menuCopy}>
+                <Text style={styles.menuTitle}>Log out</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={17} color={HOST_COLORS.greyDim} />
+            </TouchableOpacity>
+
+            <View style={styles.divider} />
+
+            <TouchableOpacity
+              onPress={() => setDeleteSheetVisible(true)}
+              activeOpacity={0.8}
+              style={styles.menuRow}
+            >
+              <View style={[styles.iconBadge, styles.dangerBadge]}>
+                <Ionicons name="trash-outline" size={19} color={HOST_COLORS.errorOnBlack} />
+              </View>
+              <View style={styles.menuCopy}>
+                <Text style={styles.dangerTitle}>Delete account</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={17} color={HOST_COLORS.greyDim} />
             </TouchableOpacity>
           </View>
-
-          {/* Log out Button */}
-          <TouchableOpacity
-            onPress={() => setLogoutSheetVisible(true)}
-            activeOpacity={0.8}
-            style={styles.logoutBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Log out"
-          >
-            <Text style={styles.logoutBtnText}>Log out</Text>
-          </TouchableOpacity>
-
-          {/* Delete my account Link */}
-          <TouchableOpacity
-            onPress={() => setDeleteSheetVisible(true)}
-            activeOpacity={0.7}
-            style={styles.deleteLinkContainer}
-            accessibilityRole="button"
-            accessibilityLabel="Delete my account"
-          >
-            <Text style={styles.deleteLinkText}>Delete my account</Text>
-          </TouchableOpacity>
         </ScrollView>
 
-        {/* 5-Item Headliner TabBar with YOU tab active */}
+        {/* 4. Bottom Floating TabBar */}
         <TabBar
           currentTab={currentTab}
           onTabPress={onTabPress}
           onPlusPress={() => setCreateSheetVisible(true)}
         />
 
-        {/* Bottom Create Sheet when + is pressed */}
+        <ModeSwitchConfirmSheet
+          visible={guestViewConfirmVisible}
+          targetMode="guest"
+          onConfirm={() => {
+            setGuestViewConfirmVisible(false);
+            onSwitchToGuestView?.();
+          }}
+          onCancel={() => setGuestViewConfirmVisible(false)}
+        />
+
         <HostCreateSheet
           visible={createSheetVisible}
           onClose={() => setCreateSheetVisible(false)}
@@ -397,15 +338,16 @@ export const HostYouTabScreen: React.FC<HostYouTabScreenProps> = ({
             setCreateSheetVisible(false);
             onBroadcast?.();
           }}
-          onAddCoHost={() => setCreateSheetVisible(false)}
+          onAddCoHost={() => {
+            setCreateSheetVisible(false);
+            onCoHosts?.();
+          }}
           onCreateAnotherCrew={() => {
             setCreateSheetVisible(false);
-            if (onCreateAnotherCrew) onCreateAnotherCrew();
-            else if (onMyCrews) onMyCrews();
+            onCreateAnotherCrew?.();
           }}
         />
 
-        {/* Bottom Crews Sheet when My crews is pressed */}
         <HostCrewsSheet
           visible={crewsSheetVisible}
           activeCrewId={selectedCrewId}
@@ -414,49 +356,55 @@ export const HostYouTabScreen: React.FC<HostYouTabScreenProps> = ({
           onSelectCrew={(crewId) => {
             setSelectedCrewId(crewId);
             setCrewsSheetVisible(false);
+            onSelectCrew?.(crewId);
+            onTabPress('HOME');
+          }}
+          onEditCrew={(crewId) => {
+            setSelectedCrewId(crewId);
+            setCrewsSheetVisible(false);
+            onEditCrew?.(crewId);
           }}
           onCreateAnotherCrew={() => {
             setCrewsSheetVisible(false);
-            if (onCreateAnotherCrew) onCreateAnotherCrew();
-            else if (onMyCrews) onMyCrews();
+            onCreateAnotherCrew?.();
           }}
         />
 
-        {/* Bottom Logout Confirmation Sheet */}
         <HostLogoutSheet
           visible={logoutSheetVisible}
           onClose={() => setLogoutSheetVisible(false)}
           onLogout={() => {
             setLogoutSheetVisible(false);
-            if (onLogout) {
-              onLogout();
-            } else {
-              Alert.alert('Log out', 'You have been logged out.');
-            }
+            onLogout?.();
           }}
         />
 
-        {/* Bottom Delete Account Warning Sheet */}
         <HostDeleteAccountSheet
           visible={deleteSheetVisible}
-          eventName={activeEventName || ''}
+          eventName={activeEventName}
           ticketsSold={activeTicketsSold}
           pendingPayout={activePendingPayout}
           onClose={() => setDeleteSheetVisible(false)}
           onGoToEvent={() => {
             setDeleteSheetVisible(false);
-            if (onGoToMyEvent) {
-              onGoToMyEvent();
-            }
+            if (onGoToMyEvent) onGoToMyEvent();
+            else onTabPress('HOME');
           }}
-          onConfirmDelete={() => {
-            setDeleteSheetVisible(false);
+          onConfirmDelete={async () => {
             if (onDeleteAccount) {
-              onDeleteAccount();
+              await onDeleteAccount();
+              setDeleteSheetVisible(false);
+            } else {
+              setDeleteSheetVisible(false);
+              Alert.alert(
+                'Account deletion requested',
+                'Your account data has been scheduled for removal.'
+              );
+              onLogout?.();
             }
           }}
         />
-      </View>
+      </HostFadeScreen>
     </SafeAreaView>
   );
 };
@@ -464,134 +412,138 @@ export const HostYouTabScreen: React.FC<HostYouTabScreenProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: HOST_COLORS.black,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: HOST_COLORS.black,
   },
   scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 18,
-    paddingBottom: 130,
+    paddingHorizontal: HOST_METRICS.screenPaddingX,
+    paddingTop: 16,
+    paddingBottom: 28,
   },
-  profileHeaderRow: {
+  profileRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 24,
+    marginBottom: 22,
   },
-  avatarCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.cream,
+  avatarImg: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    marginRight: 14,
+  },
+  avatarPlaceholder: {
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 16,
   },
-  avatarInitial: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 34,
-    color: colors.black,
-  },
-  profileInfoCol: {
+  profileCopy: {
     flex: 1,
-    justifyContent: 'center',
+    paddingRight: 10,
+    minWidth: 0,
   },
-  nameText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 36,
-    lineHeight: 38,
-    color: colors.cream,
-    letterSpacing: 0.5,
+  profileName: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 30,
+    lineHeight: 34,
+    color: HOST_COLORS.paper,
   },
-  phoneText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 14,
-    color: '#8A8A8E',
+  profileSub: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 13,
+    color: HOST_COLORS.grey,
     marginTop: 2,
   },
-  editBtn: {
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-    borderRadius: radius.pill,
-    paddingHorizontal: 20,
-    paddingVertical: 7,
+  editIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  editBtnText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 15,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  menuCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 22,
+  switchPaperCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: HOST_COLORS.paper,
+    borderRadius: 20,
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    marginBottom: 26,
+    paddingVertical: 15,
+    marginBottom: 20,
+    gap: 12,
+  },
+  switchIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: HOST_COLORS.black,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  switchCopy: {
+    flex: 1,
+  },
+  switchTitle: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 15,
+    color: HOST_COLORS.black,
+  },
+  switchSubtitle: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 12.5,
+    color: HOST_COLORS.greyOnPaper,
+    marginTop: 1,
+  },
+  menuList: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.10)',
   },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 15,
+    gap: 14,
   },
-  iconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.black,
+  iconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: HOST_COLORS.card,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 14,
   },
-  textCol: {
+  dangerBadge: {
+    backgroundColor: 'rgba(255, 154, 143, 0.12)',
+  },
+  menuCopy: {
     flex: 1,
     paddingRight: 8,
   },
-  rowTitle: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: colors.black,
-    letterSpacing: 0.2,
+  menuTitle: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 15,
+    color: HOST_COLORS.paper,
   },
-  rowSubtitle: {
-    fontFamily: typography.info.fontFamily,
+  menuSub: {
+    fontFamily: HOST_FONTS.regular,
     fontSize: 12.5,
-    color: '#666666',
+    color: HOST_COLORS.grey,
     marginTop: 2,
   },
-  logoutBtn: {
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-    borderRadius: radius.pill,
-    paddingVertical: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-    width: '100%',
+  dangerTitle: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 15,
+    color: HOST_COLORS.errorOnBlack,
   },
-  logoutBtnText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  deleteLinkContainer: {
-    alignSelf: 'center',
-    paddingVertical: 8,
-    marginBottom: 10,
-  },
-  deleteLinkText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 14,
-    color: '#8A8A8E',
-    textDecorationLine: 'underline',
+  divider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+    marginLeft: 54,
   },
 });

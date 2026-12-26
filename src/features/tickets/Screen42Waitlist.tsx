@@ -1,16 +1,19 @@
-import React from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Platform,
+  Image,
   Alert,
+  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AltEvent } from '../../types';
-import { colors, fonts, radius, spacing } from '../../theme/headliner';
+import { eventService } from '../../services/eventService';
+import { ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { STONE_BG, resolveBookingPoster } from './BookingConfirmationViews';
 
 export interface Screen42WaitlistProps {
   event?: AltEvent;
@@ -22,23 +25,55 @@ export interface Screen42WaitlistProps {
 
 export const Screen42Waitlist: React.FC<Screen42WaitlistProps> = ({
   event,
-  queuePosition = 7,
+  queuePosition = 1,
   onBack,
   onBackToDiscover,
   onLeaveWaitlist,
 }) => {
-  const eventTitle = event?.title || 'Sunday Sunrise 10K';
+  const [livePosition, setLivePosition] = useState<number>(queuePosition);
+  const [spotsOpened, setSpotsOpened] = useState<number>(0);
+
+  useEffect(() => {
+    setLivePosition(queuePosition);
+  }, [queuePosition]);
+
+  useEffect(() => {
+    if (!event?.id) return;
+    let active = true;
+    eventService.getWaitlistStatus(event.id).then((st) => {
+      if (!active) return;
+      if (typeof st.queuePosition === 'number' && st.queuePosition > 0) {
+        setLivePosition(st.queuePosition);
+      } else if (st.waitingCount > 0) {
+        setLivePosition(st.waitingCount);
+      }
+      if (typeof st.spotsOpened === 'number') {
+        setSpotsOpened(st.spotsOpened);
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [event?.id]);
+
+  const eventTitle = event?.title || 'Event';
+  const dateDisplay = event?.dateDisplay || event?.date || 'Date TBA';
+  const timeDisplay = event?.time || '';
+  const venueStr = event?.meetingPoint || event?.locationName || 'Location TBA';
+  const shortVenue = venueStr.includes(',') ? venueStr.split(',').slice(-1)[0].trim() : venueStr;
+  const posterSource = useMemo(() => resolveBookingPoster(event), [event]);
 
   const handleLeaveWaitlist = () => {
     Alert.alert(
-      'Leave Waitlist',
+      'Leave waitlist',
       'Are you sure you want to give up your spot in line?',
       [
-        { text: 'Keep My Spot', style: 'cancel' },
+        { text: 'Keep my spot', style: 'cancel' },
         {
           text: 'Leave',
           style: 'destructive',
-          onPress: () => {
+          onPress: async () => {
+            if (event?.id) {
+              await eventService.leaveWaitlist(event.id);
+            }
             if (onLeaveWaitlist) onLeaveWaitlist();
             else onBackToDiscover();
           },
@@ -48,76 +83,64 @@ export const Screen42Waitlist: React.FC<Screen42WaitlistProps> = ({
   };
 
   return (
-    <View style={styles.container}>
-      {/* Top Header */}
-      <View style={styles.topHeader}>
-        <TouchableOpacity onPress={onBack} style={styles.circleBtn} activeOpacity={0.8}>
-          <Ionicons name="chevron-back" size={20} color={colors.black} />
+    <View style={styles.root}>
+      <StatusBar barStyle="dark-content" />
+
+      <View style={styles.topBar}>
+        <TouchableOpacity style={styles.whiteCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="close" size={18} color="#111214" />
         </TouchableOpacity>
       </View>
 
       <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={styles.scrollPad}
+        style={styles.flexOne}
+        contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Angled Orange Tape Sticker: NO. 7 IN LINE */}
-        <View style={styles.stickerWrap}>
-          <View style={styles.orangeTapeSticker}>
-            <Text style={styles.orangeTapeStickerText}>NO. {queuePosition} IN LINE</Text>
+        <Text style={styles.heading}>You're on the waitlist</Text>
+        <Text style={styles.subtitle}>
+          If someone cancels, we hold the spot for you for 2 hours and text you. You only pay if a spot opens.
+        </Text>
+
+        {/* Black Rank Card */}
+        <View style={styles.rankCard}>
+          <Text style={styles.rankLabel}>Your place</Text>
+          <Text style={styles.rankNumber}>No. {livePosition}</Text>
+        </View>
+
+        {/* White Event Mini-Card */}
+        <View style={styles.eventCard}>
+          <Image source={posterSource} style={styles.eventThumb} resizeMode="cover" />
+          <View style={styles.flexOne}>
+            <Text style={styles.eventTitle} numberOfLines={1}>
+              {eventTitle}
+            </Text>
+            <Text style={styles.eventMeta} numberOfLines={1}>
+              {dateDisplay}, {timeDisplay}, {shortVenue}
+            </Text>
           </View>
         </View>
 
-        {/* Display Title: YOU'RE ON THE WAITLIST */}
-        <Text style={styles.displayHeadline}>
-          YOU'RE ON THE{'\n'}
-          <Text style={{ color: colors.orange }}>WAITLIST</Text>
-        </Text>
-
-        {/* Subtext */}
-        <Text style={styles.subtext}>
-          If someone cancels their ticket, we hold the spot for you for 4 hours and text you. You pay only then. No spot, no charge.
-        </Text>
-
-        {/* Cream Summary Card */}
-        <View style={styles.creamSummaryCard}>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Event</Text>
-            <Text style={styles.summaryValue}>{eventTitle}</Text>
+        {/* Stats Rows */}
+        <View style={styles.statsRows}>
+          <View style={styles.statRow}>
+            <Text style={styles.statKey}>Spots opened so far</Text>
+            <Text style={styles.statVal}>{spotsOpened}</Text>
           </View>
-
-          <View style={styles.cardDivider} />
-
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Spots open so far</Text>
-            <Text style={styles.summaryValue}>0</Text>
-          </View>
-
-          <View style={styles.cardDivider} />
-
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Waitlist closes</Text>
-            <Text style={styles.summaryValue}>Sun 3:30 AM</Text>
+          <View style={styles.statRow}>
+            <Text style={styles.statKey}>Usually moves</Text>
+            <Text style={styles.statVal}>1 to 2 a day before the run</Text>
           </View>
         </View>
       </ScrollView>
 
-      {/* Bottom Actions */}
-      <View style={styles.bottomBar}>
-        <TouchableOpacity
-          onPress={onBackToDiscover}
-          style={styles.creamPillBtn}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.creamPillBtnText}>BACK TO DISCOVER  →</Text>
+      <View style={styles.bottomActions}>
+        <TouchableOpacity style={styles.blackPillBtn} onPress={onBackToDiscover} activeOpacity={0.88}>
+          <Text style={styles.blackPillText}>Done</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          onPress={handleLeaveWaitlist}
-          style={styles.leaveWaitlistTouch}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.leaveWaitlistText}>Leave the waitlist</Text>
+        <TouchableOpacity style={styles.underlineWrap} onPress={handleLeaveWaitlist} activeOpacity={0.75}>
+          <Text style={styles.underlineText}>Leave the waitlist</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -125,120 +148,132 @@ export const Screen42Waitlist: React.FC<Screen42WaitlistProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: {
+  flexOne: {
     flex: 1,
-    backgroundColor: colors.black,
   },
-  topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.gutter,
-    paddingTop: Platform.OS === 'ios' ? 44 : 14,
-    paddingBottom: 8,
+  root: {
+    flex: 1,
+    backgroundColor: STONE_BG,
   },
-  circleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
+  topBar: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 6,
+  },
+  whiteCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrollPad: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
     paddingBottom: 24,
   },
-  stickerWrap: {
-    alignItems: 'flex-end',
-    marginTop: 4,
-    marginBottom: -10,
-    zIndex: 10,
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 28,
+    color: '#111214',
+    lineHeight: 33,
   },
-  orangeTapeSticker: {
-    backgroundColor: colors.orange,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 3,
-    transform: [{ rotate: '4deg' }],
+  subtitle: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 6,
+    marginBottom: 18,
   },
-  orangeTapeStickerText: {
-    fontFamily: fonts.display,
-    fontSize: 13,
-    color: colors.black,
-    letterSpacing: 0.5,
+  rankCard: {
+    backgroundColor: '#111214',
+    borderRadius: 16,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    alignSelf: 'flex-start',
+    minWidth: 112,
+    marginBottom: 14,
   },
-  displayHeadline: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.cream,
-    letterSpacing: 0.2,
-    marginTop: 12,
-    marginBottom: 12,
+  rankLabel: {
+    color: '#9C9CA1',
+    fontSize: 12,
+    fontFamily: ONBOARDING_FONTS.regular,
   },
-  subtext: {
-    fontFamily: fonts.text400,
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#999999',
-    marginBottom: 24,
+  rankNumber: {
+    color: '#FFFFFF',
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 30,
+    marginTop: 2,
   },
-  creamSummaryCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 20,
-    padding: 16,
-  },
-  summaryRow: {
+  eventCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 12,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 8,
+    gap: 12,
+    marginBottom: 18,
   },
-  summaryLabel: {
-    fontFamily: fonts.text400,
+  eventThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+  },
+  eventTitle: {
+    fontSize: 15,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  eventMeta: {
+    fontSize: 12.5,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 2,
+  },
+  statsRows: {
+    gap: 8,
+  },
+  statRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  statKey: {
     fontSize: 13,
-    color: '#666666',
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
   },
-  summaryValue: {
-    fontFamily: fonts.text700,
-    fontSize: 14,
-    color: colors.black,
+  statVal: {
+    fontSize: 13,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  cardDivider: {
-    height: 1,
-    backgroundColor: 'rgba(0,0,0,0.08)',
-  },
-  bottomBar: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 16,
-    backgroundColor: colors.black,
-    borderTopWidth: 1,
-    borderTopColor: '#1C1C1E',
+  bottomActions: {
+    paddingHorizontal: 18,
+    paddingBottom: 22,
     gap: 12,
   },
-  creamPillBtn: {
+  blackPillBtn: {
     height: 52,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
+    borderRadius: 26,
+    backgroundColor: '#111214',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  creamPillBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 17,
-    color: colors.black,
-    letterSpacing: 0.5,
+  blackPillText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  leaveWaitlistTouch: {
+  underlineWrap: {
     alignSelf: 'center',
-    paddingVertical: 4,
   },
-  leaveWaitlistText: {
-    fontFamily: fonts.text600,
-    fontSize: 12.5,
-    color: '#E0362C',
+  underlineText: {
+    color: '#111214',
+    fontSize: 13.5,
+    fontFamily: ONBOARDING_FONTS.semibold,
     textDecorationLine: 'underline',
   },
 });

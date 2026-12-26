@@ -4,12 +4,12 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
-  Platform,
+  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AltEvent } from '../../types';
-import { colors, fonts, radius, spacing } from '../../theme/headliner';
+import { ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { STONE_BG } from './BookingConfirmationViews';
 
 export interface Screen40PaymentFailedProps {
   event?: AltEvent;
@@ -20,14 +20,12 @@ export interface Screen40PaymentFailedProps {
 }
 
 export const Screen40PaymentFailed: React.FC<Screen40PaymentFailedProps> = ({
-  event,
   onRetry,
   onPayAnotherWay,
   onBackToEvent,
   onClose,
 }) => {
-  // 10-minute hold countdown timer (starts at 9:24 matching Figma screen)
-  const [secondsLeft, setSecondsLeft] = useState(564); // 9 mins 24 secs
+  const [secondsLeft, setSecondsLeft] = useState(582); // 09:42
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -36,83 +34,52 @@ export const Screen40PaymentFailed: React.FC<Screen40PaymentFailedProps> = ({
     return () => clearInterval(timer);
   }, []);
 
-  const minutes = Math.floor(secondsLeft / 60);
-  const seconds = secondsLeft % 60;
-  const timerStr = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+  const mins = Math.floor(secondsLeft / 60);
+  const secs = secondsLeft % 60;
+  const formattedTimer = `${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`;
 
   return (
-    <View style={styles.container}>
-      {/* Top Header with Close Button */}
-      <View style={styles.topHeader}>
+    <View style={styles.root}>
+      <StatusBar barStyle="dark-content" />
+
+      <View style={styles.topBar}>
         <TouchableOpacity
+          style={styles.whiteCircleBtn}
           onPress={onClose || onBackToEvent}
-          style={styles.circleBtn}
           activeOpacity={0.8}
         >
-          <Ionicons name="close" size={20} color={colors.black} />
+          <Ionicons name="close" size={18} color="#111214" />
         </TouchableOpacity>
       </View>
 
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={styles.scrollPad}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Large Red Circle with Black Cross */}
-        <View style={styles.errorIconWrap}>
-          <View style={styles.errorCircle}>
-            <Ionicons name="close" size={38} color={colors.black} />
-          </View>
-        </View>
-
-        {/* Display Title: PAYMENT DIDN'T GO THROUGH */}
-        <Text style={styles.displayHeadline}>
-          PAYMENT DIDN'T{'\n'}
-          <Text style={{ color: colors.orange }}>GO THROUGH</Text>
+      <View style={styles.body}>
+        <Text style={styles.heading}>Payment didn't go through</Text>
+        <Text style={styles.subtitle}>
+          No money was taken. If your bank shows a debit, it comes back on its own in 5 to 7 days.
         </Text>
 
-        {/* Subtext */}
-        <Text style={styles.subtext}>
-          No money was taken. If your bank shows a debit, it comes back on its own in 3 to 7 days.
-        </Text>
-
-        {/* Spot Holding Timer Card */}
-        <View style={styles.spotHoldingCard}>
-          <View style={styles.spotHoldingLeft}>
-            <Ionicons name="time-outline" size={18} color={colors.cream} style={{ marginRight: 8 }} />
-            <Text style={styles.spotHoldingText}>We are holding your spot for</Text>
-          </View>
-          <Text style={styles.timerDigits}>{timerStr}</Text>
+        <View style={styles.holdCard}>
+          <Text style={styles.holdLabel}>We are holding your spot for</Text>
+          <Text style={styles.holdTimer}>{formattedTimer}</Text>
         </View>
-      </ScrollView>
+      </View>
 
-      {/* Bottom Actions */}
-      <View style={styles.bottomBar}>
-        {/* Orange Pill: TRY AGAIN → */}
-        <TouchableOpacity
-          onPress={onRetry}
-          style={styles.orangePillBtn}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.orangePillBtnText}>TRY AGAIN  →</Text>
+      <View style={styles.bottomActions}>
+        <TouchableOpacity style={styles.blackPillBtn} onPress={onRetry} activeOpacity={0.88}>
+          <Ionicons name="refresh" size={17} color="#FFFFFF" />
+          <Text style={styles.blackPillText}>Try again</Text>
         </TouchableOpacity>
 
-        {/* Dark Outline Pill: Pay another way */}
         <TouchableOpacity
+          style={styles.whitePillBtn}
           onPress={onPayAnotherWay || onRetry}
-          style={styles.darkOutlineBtn}
-          activeOpacity={0.85}
+          activeOpacity={0.88}
         >
-          <Text style={styles.darkOutlineBtnText}>Pay another way</Text>
+          <Text style={styles.whitePillText}>Pay another way</Text>
         </TouchableOpacity>
 
-        {/* Text link: Back to the event */}
-        <TouchableOpacity
-          onPress={onBackToEvent}
-          style={styles.backLinkTouch}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.backLinkText}>Back to the event</Text>
+        <TouchableOpacity style={styles.underlineLinkWrap} onPress={onBackToEvent} activeOpacity={0.75}>
+          <Text style={styles.underlineLinkText}>Back to the event</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -120,132 +87,102 @@ export const Screen40PaymentFailed: React.FC<Screen40PaymentFailedProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
+    justifyContent: 'space-between',
   },
-  topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.gutter,
-    paddingTop: Platform.OS === 'ios' ? 44 : 14,
-    paddingBottom: 8,
+  topBar: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 6,
   },
-  circleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
+  whiteCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrollPad: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 16,
-    paddingBottom: 24,
+  body: {
+    flex: 1,
+    paddingHorizontal: 18,
+    paddingTop: 14,
   },
-  errorIconWrap: {
-    alignItems: 'center',
-    marginTop: 10,
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 28,
+    color: '#111214',
+    lineHeight: 33,
+  },
+  subtitle: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 6,
     marginBottom: 20,
   },
-  errorCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#EF4444',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  displayHeadline: {
-    fontFamily: fonts.display,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.2,
-    textAlign: 'center',
-    marginBottom: 12,
-  },
-  subtext: {
-    fontFamily: fonts.text400,
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#999999',
-    textAlign: 'center',
-    paddingHorizontal: 12,
-    marginBottom: 28,
-  },
-  spotHoldingCard: {
-    backgroundColor: '#141416',
+  holdCard: {
+    backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#2A2A2E',
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 15,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  spotHoldingLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
+  holdLabel: {
+    fontSize: 13.5,
+    color: '#63635F',
+    fontFamily: ONBOARDING_FONTS.regular,
   },
-  spotHoldingText: {
-    fontFamily: fonts.text500,
-    fontSize: 12.5,
-    color: colors.cream,
+  holdTimer: {
+    fontSize: 22,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.extrabold,
+    letterSpacing: -0.3,
   },
-  timerDigits: {
-    fontFamily: fonts.display,
-    fontSize: 24,
-    color: colors.orange,
-    letterSpacing: 1,
-  },
-  bottomBar: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 16,
-    backgroundColor: colors.black,
-    borderTopWidth: 1,
-    borderTopColor: '#1C1C1E',
+  bottomActions: {
+    paddingHorizontal: 18,
+    paddingBottom: 22,
     gap: 10,
   },
-  orangePillBtn: {
+  blackPillBtn: {
     height: 52,
-    borderRadius: radius.pill,
-    backgroundColor: colors.orange,
+    borderRadius: 26,
+    backgroundColor: '#111214',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  blackPillText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  whitePillBtn: {
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  orangePillBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 17,
-    color: colors.black,
-    letterSpacing: 0.5,
+  whitePillText: {
+    color: '#111214',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  darkOutlineBtn: {
-    height: 48,
-    borderRadius: radius.pill,
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: '#333333',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  darkOutlineBtnText: {
-    fontFamily: fonts.text600,
-    fontSize: 14,
-    color: colors.cream,
-  },
-  backLinkTouch: {
+  underlineLinkWrap: {
+    marginTop: 4,
     alignSelf: 'center',
-    paddingVertical: 4,
   },
-  backLinkText: {
-    fontFamily: fonts.text500,
-    fontSize: 12,
-    color: '#888888',
+  underlineLinkText: {
+    color: '#111214',
+    fontSize: 13.5,
+    fontFamily: ONBOARDING_FONTS.semibold,
     textDecorationLine: 'underline',
   },
 });

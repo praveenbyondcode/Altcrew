@@ -1,22 +1,23 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
+  TextInput,
   StyleSheet,
   SafeAreaView,
   StatusBar,
   TouchableOpacity,
-  Animated,
-  Easing,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Rect } from 'react-native-svg';
+import { HOST_COLORS, HOST_FONTS } from './hostDesign';
 import {
-  colors,
-  typography,
-  spacing,
-  radius,
-} from '../../theme/headliner';
+  HostFadeScreen,
+  HostTopHeader,
+  HostPillButton,
+  HostErrorLine,
+  HostCheckPop,
+  HostRunningLine,
+} from './HostUI';
 
 export interface HostCrewImportingScreenProps {
   username?: string;
@@ -24,237 +25,234 @@ export interface HostCrewImportingScreenProps {
   onSkip: () => void;
 }
 
+const IMPORT_STAGES = [
+  'Getting your name',
+  'Reading your bio',
+  'Bringing your photos',
+  'We brought it all over',
+];
+
+const looksInvalidHandle = (raw: string) => {
+  const clean = raw.replace(/[@\s]/g, '').toLowerCase();
+  return clean.length < 3 || !/^[a-z0-9._]+$/.test(clean);
+};
+
 export const HostCrewImportingScreen: React.FC<HostCrewImportingScreenProps> = ({
-  username = 'yourcrew',
+  username = '',
   onComplete,
   onSkip,
 }) => {
-  const [step, setStep] = useState<number>(1);
-  const spinValue = useRef(new Animated.Value(0)).current;
+  const [activeUsername, setActiveUsername] = useState(username || '');
+  const [phase, setPhase] = useState<'loading' | 'not_found'>('loading');
+  const [stageIdx, setStageIdx] = useState(0);
 
-  // Spin animation for loader circle
   useEffect(() => {
-    Animated.loop(
-      Animated.timing(spinValue, {
-        toValue: 1,
-        duration: 1200,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
-    ).start();
-  }, [spinValue]);
-
-  const spin = spinValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
-
-  // Simulated progress sequence (matches the screenshot: step 1 Done, step 2 Done, step 3 Loading -> Done)
-  useEffect(() => {
-    const timer1 = setTimeout(() => {
-      setStep(2);
-    }, 800);
-
-    const timer2 = setTimeout(() => {
-      setStep(3);
-    }, 1800);
-
-    const timer3 = setTimeout(() => {
-      onComplete();
-    }, 2800);
-
+    if (phase !== 'loading') return;
+    setStageIdx(0);
+    const t1 = setTimeout(() => setStageIdx(1), 550);
+    const t2 = setTimeout(() => setStageIdx(2), 1100);
+    const t3 = setTimeout(() => {
+      if (looksInvalidHandle(activeUsername)) {
+        setPhase('not_found');
+      } else {
+        setStageIdx(3);
+      }
+    }, 1650);
+    const t4 = setTimeout(() => {
+      if (!looksInvalidHandle(activeUsername)) {
+        onComplete();
+      }
+    }, 2250);
     return () => {
-      clearTimeout(timer1);
-      clearTimeout(timer2);
-      clearTimeout(timer3);
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+      clearTimeout(t4);
     };
-  }, [onComplete]);
+  }, [phase, activeUsername, onComplete]);
+
+  if (phase === 'not_found') {
+    return (
+      <HostFadeScreen style={styles.root}>
+        <StatusBar barStyle="light-content" />
+        <SafeAreaView style={styles.flexOne}>
+          <HostTopHeader currentStep={1} totalSteps={4} onBack={onSkip} />
+
+          <View style={styles.contentWrap}>
+            <Text style={styles.heading}>We couldn&apos;t find that page</Text>
+            <Text style={styles.subtitle}>Check the username and try again.</Text>
+
+            <View style={styles.errorInputCard}>
+              <Text style={styles.atPrefix}>@</Text>
+              <TextInput
+                style={styles.usernameInput}
+                value={activeUsername}
+                onChangeText={(txt) => setActiveUsername(txt.replace(/[@\s]/g, '').toLowerCase())}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </View>
+            <HostErrorLine message="Make sure the handle is public and spelled right." />
+          </View>
+
+          <View style={styles.bottomActions}>
+            <HostPillButton label="Try again" variant="paper" onPress={() => setPhase('loading')} />
+            <TouchableOpacity style={styles.skipWrap} onPress={onSkip} activeOpacity={0.75}>
+              <Text style={styles.skipText}>Skip, I&apos;ll fill it in myself</Text>
+            </TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      </HostFadeScreen>
+    );
+  }
+
+  const done = stageIdx === 3;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <View style={styles.container}>
-        {/* Top Spacer */}
-        <View style={styles.topSpacer} />
+    <HostFadeScreen style={styles.root}>
+      <StatusBar barStyle="light-content" />
+      <SafeAreaView style={styles.flexOne}>
+        <HostTopHeader onClose={onSkip} />
 
-        {/* Large Orange Checkered Brand Icon */}
-        <View style={styles.logoWrapper}>
-          <Svg width={96} height={96} viewBox="0 0 96 96">
-            <Rect x="0" y="0" width={96} height={96} rx="24" fill={colors.orange} />
-            {/* 3x3 checkered inner dark squares */}
-            <Rect x="16" y="16" width="20" height="20" rx="4" fill={colors.black} />
-            <Rect x="60" y="16" width="20" height="20" rx="4" fill={colors.black} />
-            <Rect x="38" y="38" width="20" height="20" rx="4" fill={colors.black} />
-            <Rect x="16" y="60" width="20" height="20" rx="4" fill={colors.black} />
-            <Rect x="60" y="60" width="20" height="20" rx="4" fill={colors.black} />
-          </Svg>
-        </View>
+        <View style={styles.stageCenter}>
+          {done ? (
+            <HostCheckPop size={68} showRipple style={{ marginBottom: 20 }} />
+          ) : (
+            <HostRunningLine width={180} style={{ marginBottom: 24 }} />
+          )}
 
-        {/* Headline */}
-        <View style={styles.headlineContainer}>
-          <Text style={styles.headlineCream}>GETTING YOUR</Text>
-          <Text style={styles.headlineOrange}>DETAILS</Text>
-          <Text style={styles.subtitle}>
-            From @{username}. This takes a few seconds.
-          </Text>
-        </View>
+          <Text style={styles.stageTitle}>{IMPORT_STAGES[stageIdx]}</Text>
+          <Text style={styles.stageSub}>@{activeUsername || 'yourcrew'}</Text>
 
-        {/* Progress Status Card */}
-        <View style={styles.card}>
-          {/* Item 1: Name and bio */}
-          <View style={styles.cardRow}>
-            <View style={styles.iconCircle}>
-              <Ionicons name="checkmark" size={16} color={colors.cream} />
-            </View>
-            <Text style={styles.rowTitle}>Name and bio</Text>
-            <Text style={styles.statusDone}>Done</Text>
-          </View>
-
-          {/* Item 2: Photos */}
-          <View style={styles.cardRow}>
-            <View style={styles.iconCircle}>
-              <Ionicons name="checkmark" size={16} color={colors.cream} />
-            </View>
-            <Text style={styles.rowTitle}>Photos</Text>
-            <Text style={styles.statusDone}>Done</Text>
-          </View>
-
-          {/* Item 3: Cover picture */}
-          <View style={[styles.cardRow, styles.cardRowLast]}>
-            <View style={styles.iconCircle}>
-              {step >= 3 ? (
-                <Ionicons name="checkmark" size={16} color={colors.cream} />
-              ) : (
-                <Animated.View style={{ transform: [{ rotate: spin }] }}>
-                  <Ionicons name="compass-outline" size={18} color={colors.cream} />
-                </Animated.View>
-              )}
-            </View>
-            <Text style={styles.rowTitle}>Cover picture</Text>
-            <Text style={step >= 3 ? styles.statusDone : styles.statusLoading}>
-              {step >= 3 ? 'Done' : 'Loading'}
-            </Text>
+          <View style={styles.stagesList}>
+            {IMPORT_STAGES.slice(0, 3).map((label, idx) => {
+              const completed = stageIdx > idx;
+              const active = stageIdx === idx;
+              return (
+                <View key={label} style={styles.stageRow}>
+                  <Ionicons
+                    name={completed ? 'checkmark-circle' : active ? 'ellipse' : 'ellipse-outline'}
+                    size={16}
+                    color={
+                      completed
+                        ? HOST_COLORS.success
+                        : active
+                        ? HOST_COLORS.paper
+                        : HOST_COLORS.greyDim
+                    }
+                  />
+                  <Text
+                    style={[
+                      styles.stageRowText,
+                      (completed || active) && { color: HOST_COLORS.paper },
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </View>
+              );
+            })}
           </View>
         </View>
 
-        {/* Bottom Spacer */}
-        <View style={styles.bottomSpacer} />
-
-        {/* Skip Link Footer */}
-        <TouchableOpacity
-          onPress={onSkip}
-          activeOpacity={0.7}
-          style={styles.skipBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Skip importing details"
-        >
-          <Text style={styles.skipText}>TAKING TOO LONG? SKIP THIS</Text>
-        </TouchableOpacity>
-      </View>
-    </SafeAreaView>
+        <View style={styles.bottomActions}>
+          <TouchableOpacity style={styles.skipWrap} onPress={onSkip} activeOpacity={0.75}>
+            <Text style={styles.skipText}>Taking too long? Skip this</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    </HostFadeScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  container: {
-    flex: 1,
-    paddingHorizontal: spacing.gutter,
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: 32,
-  },
-  topSpacer: {
-    height: 40,
-  },
-  logoWrapper: {
-    marginBottom: 28,
-  },
-  headlineContainer: {
-    alignItems: 'center',
-    marginBottom: 36,
-  },
-  headlineCream: {
-    fontFamily: typography.posterLg.fontFamily,
-    fontSize: 44,
-    lineHeight: 44,
-    letterSpacing: 0.2,
-    textTransform: 'uppercase',
-    color: colors.cream,
-    textAlign: 'center',
-  },
-  headlineOrange: {
-    fontFamily: typography.posterLg.fontFamily,
-    fontSize: 44,
-    lineHeight: 44,
-    letterSpacing: 0.2,
-    textTransform: 'uppercase',
-    color: colors.orange,
-    textAlign: 'center',
+  root: { flex: 1, backgroundColor: HOST_COLORS.black },
+  flexOne: { flex: 1 },
+  contentWrap: { flex: 1, paddingHorizontal: 22, paddingTop: 18 },
+  heading: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 30,
+    color: HOST_COLORS.paper,
+    lineHeight: 34,
   },
   subtitle: {
-    ...typography.body,
-    color: colors.mutedOnBlack,
-    marginTop: 10,
-    textAlign: 'center',
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 14,
+    color: HOST_COLORS.grey,
+    marginTop: 6,
+    marginBottom: 24,
   },
-  card: {
-    width: '100%',
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    paddingHorizontal: 20,
-    paddingVertical: 18,
-  },
-  cardRow: {
+  errorInputCard: {
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1.5,
+    borderColor: HOST_COLORS.errorOnBlack,
+    borderRadius: 16,
+    height: 54,
+    paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    gap: 6,
   },
-  cardRowLast: {
-    paddingBottom: 4,
+  atPrefix: {
+    fontSize: 18,
+    color: HOST_COLORS.grey,
+    fontFamily: HOST_FONTS.bold,
   },
-  iconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.pill,
-    backgroundColor: colors.black,
+  usernameInput: {
+    flex: 1,
+    fontSize: 16,
+    color: HOST_COLORS.paper,
+    fontFamily: HOST_FONTS.semibold,
+  },
+  stageCenter: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 14,
+    paddingHorizontal: 28,
   },
-  rowTitle: {
-    ...typography.bodyStrong,
-    fontSize: 16,
-    color: colors.black,
-    flex: 1,
+  stageTitle: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 30,
+    color: HOST_COLORS.paper,
+    textAlign: 'center',
   },
-  statusDone: {
-    ...typography.meta,
+  stageSub: {
+    fontFamily: HOST_FONTS.regular,
     fontSize: 14,
-    color: colors.black,
-    fontWeight: '500',
+    color: HOST_COLORS.grey,
+    marginTop: 6,
+    marginBottom: 28,
   },
-  statusLoading: {
-    ...typography.meta,
-    fontSize: 14,
-    color: colors.black,
-    fontWeight: '500',
+  stagesList: {
+    width: '100%',
+    maxWidth: 280,
+    backgroundColor: HOST_COLORS.card,
+    borderRadius: 20,
+    padding: 18,
+    gap: 12,
   },
-  bottomSpacer: {
-    flex: 1,
+  stageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
-  skipBtn: {
-    paddingVertical: 12,
+  stageRowText: {
+    fontFamily: HOST_FONTS.medium,
+    fontSize: 13.5,
+    color: HOST_COLORS.greyDim,
+  },
+  bottomActions: {
+    paddingHorizontal: 20,
+    paddingBottom: 24,
+    gap: 14,
+  },
+  skipWrap: {
+    alignSelf: 'center',
   },
   skipText: {
-    fontFamily: typography.chip.fontFamily,
-    fontSize: 14,
-    lineHeight: 16,
-    letterSpacing: 0.6,
-    color: colors.dimOnBlack,
-    textTransform: 'uppercase',
+    fontSize: 13.5,
+    color: HOST_COLORS.grey,
+    fontFamily: HOST_FONTS.semibold,
+    textDecorationLine: 'underline',
   },
 });

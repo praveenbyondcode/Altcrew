@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -7,9 +7,12 @@ import {
   ScrollView,
   SafeAreaView,
   StatusBar,
+  AppState,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, fonts, spacing, radius, borders } from '../../theme/headliner';
+import { useApp } from '../../store/AppContext';
+import { ONBOARDING_COLORS, ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { resolveNotificationAudience } from '../../components/common/InAppNotificationBanner';
 
 interface NotificationsScreenProps {
   onBack: () => void;
@@ -18,132 +21,194 @@ interface NotificationsScreenProps {
 
 interface UpdateNotificationItem {
   id: string;
-  type: 'album' | 'ticket' | 'reminder' | 'shoes';
   title: string;
   body: string;
   timeDisplay: string;
+  read: boolean;
   icon: keyof typeof Ionicons.glyphMap;
-  badgeBg: string;
-  iconColor: string;
-  targetScreen: string;
+  targetScreen?: string;
+  params?: Record<string, any>;
 }
+
+export const formatNotificationTime = (
+  rawTimestamp?: string | number | Date,
+  nowMs: number = Date.now(),
+  fallback: string = 'Recent'
+): string => {
+  if (rawTimestamp === undefined || rawTimestamp === null || rawTimestamp === '') {
+    return fallback;
+  }
+  const parsedMs =
+    rawTimestamp instanceof Date
+      ? rawTimestamp.getTime()
+      : typeof rawTimestamp === 'number'
+      ? rawTimestamp
+      : Date.parse(String(rawTimestamp));
+
+  if (!Number.isFinite(parsedMs)) {
+    return fallback;
+  }
+
+  const diffMs = Math.max(0, nowMs - parsedMs);
+  const diffMinutes = Math.floor(diffMs / 60000);
+
+  if (diffMinutes < 1) {
+    return 'Just now';
+  }
+  if (diffMinutes < 60) {
+    return diffMinutes === 1 ? '1 min ago' : `${diffMinutes} mins ago`;
+  }
+
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) {
+    return diffHours === 1 ? '1 hr ago' : `${diffHours} hrs ago`;
+  }
+
+  const diffDays = Math.floor(diffHours / 24);
+  return diffDays === 1 ? '1 day ago' : `${diffDays} days ago`;
+};
 
 export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   onBack,
   onNavigate,
 }) => {
-  const [notifications, setNotifications] = useState<UpdateNotificationItem[]>([
-    {
-      id: 'notif-1',
-      type: 'album',
-      title: 'FLASH ALBUM IS OPEN',
-      body: 'Sunday Sunrise 10K photos are live now. See your selfie match or download.',
-      timeDisplay: 'Just Now',
-      icon: 'camera',
-      badgeBg: '#FFF2EB',
-      iconColor: colors.orange,
-      targetScreen: '14_flash_album',
-    },
-    {
-      id: 'notif-2',
-      type: 'ticket',
-      title: "You're on the list!",
-      body: 'Show your ticket at 6am check-in. Gate 3, Gate venue.',
-      timeDisplay: '3 hrs ago',
-      icon: 'ticket',
-      badgeBg: '#ECFDF5',
-      iconColor: '#10B981',
-      targetScreen: '12_my_tickets',
-    },
-    {
-      id: 'notif-3',
-      type: 'reminder',
-      title: 'Tomorrow, 6:30 AM',
-      body: 'Sunday Sunrise 10K. Meet at Church Street, Gate 3. Bring water.',
-      timeDisplay: 'Yesterday',
-      icon: 'calendar',
-      badgeBg: '#EFF6FF',
-      iconColor: '#3B82F6',
-      targetScreen: '06_event_details',
-    },
-    {
-      id: 'notif-4',
-      type: 'shoes',
-      title: 'Your shoes are at 410 km',
-      body: 'Next running shoe load 500 km limit. Time to retire or swap.',
-      timeDisplay: 'Last week',
-      icon: 'footsteps',
-      badgeBg: '#FDF2F8',
-      iconColor: '#EC4899',
-      targetScreen: '16_shoe_locker',
-    },
-  ]);
+  const { notifications, role, markNotificationAsRead } = useApp();
+  const activeAudience: 'guest' | 'host' = role === 'organiser' ? 'host' : 'guest';
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, [notifications]);
+
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      setNowMs(Date.now());
+    }, 10000);
+
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        setNowMs(Date.now());
+      }
+    });
+
+    return () => {
+      clearInterval(intervalId);
+      subscription.remove();
+    };
+  }, []);
+
+  const updateItems: UpdateNotificationItem[] = (notifications || [])
+    .filter((n: any) => resolveNotificationAudience(n) === activeAudience)
+    .map((n: any) => {
+    const kind = n.category || n.type;
+    return {
+      id: n.id,
+      title: n.title || 'Update',
+      body: n.body || n.message || n.subtitle || '',
+      timeDisplay: formatNotificationTime(
+        n.timestamp || n.createdAt,
+        nowMs,
+        n.timeDisplay || 'Recent'
+      ),
+      read: Boolean(n.read),
+      icon:
+        kind === 'feedback'
+          ? 'heart-outline'
+          : kind === 'album'
+          ? 'image-outline'
+          : kind === 'community' || kind === 'broadcast'
+          ? 'volume-medium-outline'
+          : kind === 'ticket' || kind === 'checkin'
+          ? 'ticket-outline'
+          : kind === 'waiver'
+          ? 'shield-checkmark-outline'
+          : 'notifications-outline',
+      targetScreen: n.actionScreen || n.targetScreen,
+      params: n.metadata,
+    };
+  });
 
   const handleCardPress = (item: UpdateNotificationItem) => {
-    if (onNavigate) {
-      onNavigate(item.targetScreen);
+    if (!item.read) {
+      markNotificationAsRead(item.id).catch(() => {});
+    }
+    if (onNavigate && item.targetScreen) {
+      onNavigate(item.targetScreen, item.params);
     }
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="light-content" />
       <View style={styles.container}>
-        {/* Top Back Row */}
-        <View style={styles.topRow}>
+        {/* Top Header */}
+        <View style={styles.headerRow}>
           <TouchableOpacity
             onPress={onBack}
-            style={styles.backButton}
+            style={styles.backCircle}
             activeOpacity={0.8}
             accessibilityRole="button"
             accessibilityLabel="Back"
           >
-            <Ionicons name="chevron-back" size={20} color={colors.cream} />
+            <Ionicons name="chevron-back" size={20} color={ONBOARDING_COLORS.textPrimary} />
           </TouchableOpacity>
+          <Text style={styles.headerTitle}>
+            {activeAudience === 'host' ? 'Host updates' : 'Updates'}
+          </Text>
+          <View style={styles.headerSpacer} />
         </View>
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {/* Headline: UPDATES (Electric Orange Anton Display Font) */}
-          <Text style={styles.titleOrange}>UPDATES</Text>
+          <View style={styles.cardGroup}>
+            {updateItems.length === 0 ? (
+              <View style={[styles.notifRow, { justifyContent: 'center', paddingVertical: 28 }]}>
+                <Text style={styles.cardBody}>
+                  {activeAudience === 'host'
+                    ? 'No host notifications yet.'
+                    : 'No guest updates yet.'}
+                </Text>
+              </View>
+            ) : (
+              updateItems.map((item, idx) => (
+                <React.Fragment key={item.id}>
+                  <TouchableOpacity
+                    onPress={() => handleCardPress(item)}
+                    activeOpacity={0.82}
+                    style={styles.notifRow}
+                  >
+                    <View style={styles.iconCircle}>
+                      <Ionicons
+                        name={item.icon}
+                        size={18}
+                        color={ONBOARDING_COLORS.textSecondary}
+                      />
+                    </View>
 
-          {/* Notifications Feed */}
-          <View style={styles.feedList}>
-            {notifications.map((item) => (
-              <TouchableOpacity
-                key={item.id}
-                onPress={() => handleCardPress(item)}
-                activeOpacity={0.88}
-                style={styles.notifCard}
-              >
-                {/* Left Colored Icon Badge */}
-                <View
-                  style={[
-                    styles.iconCircle,
-                    { backgroundColor: item.badgeBg },
-                  ]}
-                >
-                  <Ionicons name={item.icon} size={20} color={item.iconColor} />
-                </View>
-
-                {/* Notification Content */}
-                <View style={styles.cardInfo}>
-                  <Text style={styles.cardTitle}>{item.title}</Text>
-                  <Text style={styles.cardBody}>{item.body}</Text>
-                  <Text style={styles.cardTime}>{item.timeDisplay}</Text>
-                </View>
-              </TouchableOpacity>
-            ))}
+                    <View style={styles.cardInfo}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        {!item.read && (
+                          <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#5AE082' }} />
+                        )}
+                        <Text style={styles.cardTitle}>{item.title}</Text>
+                      </View>
+                      <Text style={styles.cardBody}>{item.body}</Text>
+                      <Text style={styles.cardTime}>{item.timeDisplay}</Text>
+                    </View>
+                  </TouchableOpacity>
+                  {idx < updateItems.length - 1 && <View style={styles.rowDivider} />}
+                </React.Fragment>
+              ))
+            )}
           </View>
 
-          {/* Footer Note - Exact copy from Figma board */}
-          <View style={styles.footerWrap}>
-            <Text style={styles.footerNote}>
-              Notifications direct to reminders, check-in, tickets, flash album, shoes
-            </Text>
-          </View>
+          <Text style={styles.footerNote}>
+            {activeAudience === 'host'
+              ? 'Showing only host alerts: ticket bookings, cancellations, photo removals, co-hosts, and payouts.'
+              : 'You only hear about albums, check-in, reminders and messages from crews you follow.'}
+          </Text>
         </ScrollView>
       </View>
     </SafeAreaView>
@@ -153,93 +218,99 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
-  topRow: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
-    paddingBottom: 4,
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 14,
   },
-  backButton: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.pill,
-    backgroundColor: '#1C1C1E',
+  backCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: ONBOARDING_COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#2C2C2E',
+  },
+  headerTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: ONBOARDING_COLORS.textPrimary,
+  },
+  headerSpacer: {
+    width: 40,
   },
   scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
+    paddingHorizontal: 18,
+    paddingTop: 6,
     paddingBottom: 110,
   },
-  titleOrange: {
-    fontFamily: fonts.display,
-    fontSize: 52,
-    lineHeight: 50,
-    color: colors.orange,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 20,
+  cardGroup: {
+    backgroundColor: ONBOARDING_COLORS.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    overflow: 'hidden',
   },
-  feedList: {
-    gap: 12,
-    marginBottom: 28,
-  },
-  notifCard: {
+  notifRow: {
     flexDirection: 'row',
-    backgroundColor: '#121316',
-    borderRadius: radius.card,
-    borderWidth: borders.ink,
-    borderColor: '#24262E',
-    padding: 14,
     alignItems: 'flex-start',
+    paddingHorizontal: 14,
+    paddingVertical: 14,
   },
   iconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.pill,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#1B1D23',
+    borderWidth: 1,
+    borderColor: '#282B34',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 14,
+    marginRight: 12,
+    marginTop: 2,
   },
   cardInfo: {
     flex: 1,
   },
   cardTitle: {
-    fontFamily: fonts.display,
-    fontSize: 17,
-    color: colors.cream,
-    letterSpacing: 0.4,
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: ONBOARDING_COLORS.textPrimary,
     marginBottom: 3,
   },
   cardBody: {
-    fontFamily: fonts.text400,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.mutedOnBlack,
-    marginBottom: 6,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: ONBOARDING_COLORS.textSecondary,
+    marginBottom: 4,
   },
   cardTime: {
-    fontFamily: fonts.text400,
-    fontSize: 11,
-    color: colors.dimOnBlack,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 11.5,
+    color: ONBOARDING_COLORS.textMuted,
   },
-  footerWrap: {
-    paddingHorizontal: 12,
-    alignItems: 'center',
+  rowDivider: {
+    height: 1,
+    backgroundColor: '#22242C',
+    marginHorizontal: 14,
   },
   footerNote: {
-    fontFamily: fonts.text400,
-    fontSize: 12,
-    lineHeight: 17,
-    color: colors.dimOnBlack,
-    textAlign: 'center',
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: ONBOARDING_COLORS.textSecondary,
+    marginTop: 18,
   },
 });

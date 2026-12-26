@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -7,13 +7,11 @@ import {
   StatusBar,
   ScrollView,
   TouchableOpacity,
+  TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  fonts,
-  spacing,
-} from '../../theme/headliner';
+import { HOST_COLORS, HOST_FONTS } from './hostDesign';
+import { HostFadeScreen, HostTopHeader, HostPillButton } from './HostUI';
 
 export interface RefundRuleOption {
   id: string;
@@ -23,20 +21,45 @@ export interface RefundRuleOption {
 
 export interface HostEventRefundsScreenProps {
   initialRule?: string;
+  eventDate?: string;
+  eventTime?: string;
   onBack: () => void;
   onSave?: (selectedRule: string) => void;
 }
 
+const WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const formatCutoffLabel = (eventDate?: string, eventTime?: string, daysBefore: number = 1): string => {
+  const timeLabel = (eventTime || '6:00 AM').trim();
+  if (!eventDate) {
+    return `${daysBefore === 1 ? '24 hours' : `${daysBefore} days`} before start (${timeLabel})`;
+  }
+  const isoMatch = eventDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!isoMatch) {
+    return `${daysBefore === 1 ? '24 hours' : `${daysBefore} days`} before start (${timeLabel})`;
+  }
+  const base = new Date(
+    parseInt(isoMatch[1], 10),
+    parseInt(isoMatch[2], 10) - 1,
+    parseInt(isoMatch[3], 10)
+  );
+  if (Number.isNaN(base.getTime())) {
+    return `${daysBefore === 1 ? '24 hours' : `${daysBefore} days`} before start`;
+  }
+  base.setDate(base.getDate() - daysBefore);
+  return `Cut-off: ${WEEKDAYS_SHORT[base.getDay()]}, ${timeLabel}`;
+};
+
 export const REFUND_RULES: RefundRuleOption[] = [
   {
     id: 'full_1_day',
-    title: 'Full refund up to 1 day before',
-    subtitle: 'Most popular. Fair for both sides.',
+    title: 'Full refund till the day before',
+    subtitle: '24 hours before event start',
   },
   {
     id: 'full_3_days',
-    title: 'Full refund up to 3 days before',
-    subtitle: 'Good when you book things in advance',
+    title: 'Full refund till 3 days before',
+    subtitle: '72 hours before event start',
   },
   {
     id: 'no_refunds',
@@ -47,274 +70,241 @@ export const REFUND_RULES: RefundRuleOption[] = [
 
 export const HostEventRefundsScreen: React.FC<HostEventRefundsScreenProps> = ({
   initialRule = 'full_1_day',
+  eventDate,
+  eventTime,
   onBack,
   onSave,
 }) => {
-  const [selectedRule, setSelectedRule] = useState<string>(initialRule);
+  const isPresetRule = (r?: string) =>
+    r === 'full_1_day' || r === 'full_3_days' || r === 'no_refunds';
 
-  const handleSave = () => {
-    if (onSave) {
-      onSave(selectedRule);
+  const [selectedRule, setSelectedRule] = useState<string>(() =>
+    initialRule && !isPresetRule(initialRule) ? 'custom' : initialRule || 'full_1_day'
+  );
+  const [customRuleText, setCustomRuleText] = useState<string>(() =>
+    initialRule && !isPresetRule(initialRule) ? initialRule : ''
+  );
+
+  useEffect(() => {
+    if (initialRule && !isPresetRule(initialRule)) {
+      setSelectedRule('custom');
+      setCustomRuleText(initialRule);
     } else {
-      onBack();
+      setSelectedRule(initialRule || 'full_1_day');
     }
-  };
+  }, [initialRule]);
+
+  const rules = useMemo<RefundRuleOption[]>(
+    () => [
+      {
+        id: 'full_1_day',
+        title: 'Full refund till the day before',
+        subtitle: formatCutoffLabel(eventDate, eventTime, 1),
+      },
+      {
+        id: 'full_3_days',
+        title: 'Full refund till 3 days before',
+        subtitle: formatCutoffLabel(eventDate, eventTime, 3),
+      },
+      REFUND_RULES[2],
+      {
+        id: 'custom',
+        title: 'Custom refund & cancellation rule',
+        subtitle: 'Write your own policy for guests',
+      },
+    ],
+    [eventDate, eventTime]
+  );
+
+  const canSave = selectedRule !== 'custom' || customRuleText.trim().length > 0;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <View style={styles.container}>
-        {/* Top Header with Circular Cream Back Button */}
-        <View style={styles.headerRow}>
-          <TouchableOpacity
-            onPress={onBack}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            style={styles.backBtnCircle}
-          >
-            <Ionicons name="chevron-back" size={24} color={colors.black} />
-          </TouchableOpacity>
-        </View>
+    <HostFadeScreen style={styles.root}>
+      <StatusBar barStyle="light-content" />
+      <SafeAreaView style={styles.flexOne}>
+        <HostTopHeader onBack={onBack} title="Refund rules" />
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
-          bounces={false}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Main Title & Subtitle */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleRow}>
-              <Text style={styles.titleCream}>REFUND </Text>
-              <Text style={styles.titleOrange}>RULES</Text>
-            </Text>
-            <Text style={styles.subtitle}>
-              What happens if someone can't come.
-            </Text>
-          </View>
+          <Text style={styles.heading}>Refund rules</Text>
+          <Text style={styles.subtitle}>
+            What happens if someone can&apos;t come. Shown clearly on checkout and cancellation.
+          </Text>
 
-          {/* Refund Options List */}
-          <View style={styles.optionsList}>
-            {REFUND_RULES.map((rule) => {
-              const isSelected = selectedRule === rule.id;
-              return (
-                <TouchableOpacity
-                  key={rule.id}
-                  activeOpacity={0.85}
-                  onPress={() => setSelectedRule(rule.id)}
-                  style={[
-                    styles.ruleCard,
-                    isSelected && styles.ruleCardSelected,
-                  ]}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: isSelected }}
-                >
-                  <View style={styles.ruleTextContainer}>
-                    <Text style={styles.ruleTitle}>{rule.title}</Text>
-                    <Text style={styles.ruleSubtitle}>{rule.subtitle}</Text>
-                  </View>
+          {rules.map((rule) => {
+            const isSelected = selectedRule === rule.id;
+            return (
+              <TouchableOpacity
+                key={rule.id}
+                onPress={() => setSelectedRule(rule.id)}
+                activeOpacity={0.86}
+                style={[styles.ruleCard, isSelected && styles.ruleCardSelected]}
+              >
+                <View style={styles.ruleCopy}>
+                  <Text style={[styles.ruleTitle, isSelected && styles.ruleTitleSelected]}>
+                    {rule.title}
+                  </Text>
+                  <Text style={[styles.ruleSub, isSelected && styles.ruleSubSelected]}>
+                    {rule.subtitle}
+                  </Text>
+                </View>
 
-                  {/* Radio Indicator */}
-                  <View style={styles.radioOuter}>
-                    {isSelected && <View style={styles.radioInner} />}
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+                <View style={[styles.radioOuter, isSelected && styles.radioOuterSelected]}>
+                  {isSelected && <Ionicons name="checkmark" size={14} color={HOST_COLORS.paper} />}
+                </View>
+              </TouchableOpacity>
+            );
+          })}
 
-          {/* Notice Banner */}
-          <View style={styles.noticeBanner}>
-            <View style={styles.checkIconWrapper}>
-              <Ionicons name="checkmark" size={20} color={colors.black} />
+          {selectedRule === 'custom' && (
+            <View style={styles.customRuleWrap}>
+              <Text style={styles.customRuleLabel}>Your refund &amp; cancellation policy</Text>
+              <TextInput
+                style={styles.customRuleInput}
+                value={customRuleText}
+                onChangeText={setCustomRuleText}
+                placeholder="e.g. 50% refund up to 48 hours before start. No cancellations on event day."
+                placeholderTextColor={HOST_COLORS.greyDim}
+                multiline
+                numberOfLines={3}
+                textAlignVertical="top"
+              />
             </View>
-            <Text style={styles.noticeText}>
-              If you cancel the event, everyone gets a full refund automatically, whatever you pick here.
-            </Text>
-          </View>
+          )}
+
+          <Text style={styles.footerCaption}>
+            If you cancel the event, everyone gets a full refund automatically, whatever you pick here.
+          </Text>
         </ScrollView>
 
-        {/* Bottom CTA Button */}
-        <View style={styles.bottomSection}>
-          <TouchableOpacity
-            style={styles.saveBtn}
-            onPress={handleSave}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Save refund rules"
-          >
-            <Text style={styles.saveBtnText}>SAVE REFUND RULES</Text>
-          </TouchableOpacity>
+        <View style={styles.bottomBar}>
+          <HostPillButton
+            label="Save refund rules"
+            variant="paper"
+            disabled={!canSave}
+            onPress={() => {
+              const ruleToSave =
+                selectedRule === 'custom'
+                  ? customRuleText.trim()
+                  : selectedRule;
+              if (onSave) onSave(ruleToSave);
+              else onBack();
+            }}
+          />
         </View>
-      </View>
-    </SafeAreaView>
+      </SafeAreaView>
+    </HostFadeScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  headerRow: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  backBtnCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 3,
-  },
+  root: { flex: 1, backgroundColor: HOST_COLORS.black },
+  flexOne: { flex: 1 },
   scrollContent: {
     paddingHorizontal: 20,
     paddingTop: 12,
-    paddingBottom: 28,
+    paddingBottom: 24,
   },
-  headlineContainer: {
-    marginBottom: 24,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-  },
-  titleCream: {
-    fontFamily: fonts.display,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
-  titleOrange: {
-    fontFamily: fonts.display,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.orange,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
+  heading: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 34,
+    lineHeight: 38,
+    color: HOST_COLORS.paper,
   },
   subtitle: {
-    fontFamily: fonts.text400,
-    fontSize: 15,
-    lineHeight: 21,
-    color: '#D4C9B7',
-    marginTop: 8,
-  },
-  optionsList: {
-    gap: 12,
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: HOST_COLORS.grey,
+    marginTop: 6,
+    marginBottom: 20,
   },
   ruleCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 18,
-    paddingVertical: 18,
-    paddingHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 2.5,
-    borderColor: 'transparent',
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: HOST_COLORS.cardBorder,
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    marginBottom: 10,
   },
   ruleCardSelected: {
-    borderColor: colors.orange,
+    backgroundColor: HOST_COLORS.paper,
+    borderColor: HOST_COLORS.paper,
   },
-  ruleTextContainer: {
+  ruleCopy: {
     flex: 1,
-    paddingRight: 14,
+    paddingRight: 12,
   },
   ruleTitle: {
-    fontFamily: fonts.text700,
-    fontSize: 16.5,
-    fontWeight: '700',
-    color: colors.black,
-    marginBottom: 4,
-    letterSpacing: -0.2,
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 14.5,
+    color: HOST_COLORS.paper,
   },
-  ruleSubtitle: {
-    fontFamily: fonts.text400,
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#666666',
+  ruleTitleSelected: {
+    color: HOST_COLORS.black,
+  },
+  ruleSub: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 12,
+    color: HOST_COLORS.grey,
+    marginTop: 3,
+  },
+  ruleSubSelected: {
+    color: HOST_COLORS.greyOnPaper,
   },
   radioOuter: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 2,
-    borderColor: colors.black,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'transparent',
-  },
-  radioInner: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: colors.orange,
-  },
-  noticeBanner: {
-    backgroundColor: colors.blueGrey,
-    borderRadius: 16,
-    paddingVertical: 16,
-    paddingHorizontal: 18,
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 24,
-  },
-  checkIconWrapper: {
-    marginRight: 12,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: HOST_COLORS.greyDim,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  noticeText: {
-    flex: 1,
-    fontFamily: fonts.text600,
+  radioOuterSelected: {
+    backgroundColor: HOST_COLORS.black,
+    borderColor: HOST_COLORS.black,
+  },
+  customRuleWrap: {
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: HOST_COLORS.cardBorder,
+    borderRadius: 18,
+    padding: 16,
+    marginBottom: 12,
+  },
+  customRuleLabel: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 12.5,
+    color: HOST_COLORS.paper,
+    marginBottom: 8,
+  },
+  customRuleInput: {
+    minHeight: 88,
+    backgroundColor: '#121316',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontFamily: HOST_FONTS.regular,
     fontSize: 13.5,
-    lineHeight: 18.5,
-    color: colors.black,
-    fontWeight: '600',
+    color: HOST_COLORS.paper,
   },
-  bottomSection: {
+  footerCaption: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: HOST_COLORS.greyDim,
+    marginTop: 8,
+  },
+  bottomBar: {
     paddingHorizontal: 20,
-    paddingBottom: 24,
-    paddingTop: 8,
-  },
-  saveBtn: {
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: colors.cream,
-    borderWidth: 2.5,
-    borderColor: '#08090C',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  saveBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 22,
-    color: '#08090C',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
+    paddingTop: 10,
+    paddingBottom: 22,
   },
 });

@@ -5,19 +5,25 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Platform,
   TextInput,
+  Image,
   Alert,
+  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AltEvent, Ticket } from '../../types';
-import { colors, fonts, radius, spacing } from '../../theme/headliner';
+import { ticketService } from '../../services/ticketService';
+import { ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { STONE_BG } from './BookingConfirmationViews';
+import { formatIndianMobileDisplay, validateIndianMobile } from '../../utils/phoneValidation';
+
+const DiscoverPoster2 = require('../../../assets/discover_poster_2.jpg');
 
 export interface Screen49PassItOnProps {
   ticket?: Ticket;
   event?: AltEvent;
   onBack: () => void;
-  onTransferSuccess?: (friendData: { name: string; phone: string }) => void;
+  onTransferSuccess?: (friendData: { name: string; phone: string }) => Promise<void> | void;
   onKeepTicket: () => void;
   onDone: () => void;
   onCancelTransfer?: () => void;
@@ -26,7 +32,6 @@ export interface Screen49PassItOnProps {
 
 export const Screen49PassItOn: React.FC<Screen49PassItOnProps> = ({
   ticket,
-  event,
   onBack,
   onTransferSuccess,
   onKeepTicket,
@@ -35,398 +40,327 @@ export const Screen49PassItOn: React.FC<Screen49PassItOnProps> = ({
   initialStep = 'form',
 }) => {
   const [step, setStep] = useState<'form' | 'sent'>(initialStep);
-  const [friendName, setFriendName] = useState('Kabir');
-  const [friendPhone, setFriendPhone] = useState('+91 99000 12345');
-  const [policyAgreed, setPolicyAgreed] = useState(true);
+  const [friendName, setFriendName] = useState('');
+  const [friendPhoneDigits, setFriendPhoneDigits] = useState('');
+  const [isTransferring, setIsTransferring] = useState(false);
 
-  const handleSendTicket = () => {
+  const displayFriend = friendName.trim() || 'your friend';
+
+  const handleSendTicket = async () => {
+    if (isTransferring) return;
     if (!friendName.trim()) {
-      Alert.alert('Notice', "Please enter your friend's name.");
+      Alert.alert('Notice', "Please enter your friend's first name.");
       return;
     }
-    if (!policyAgreed) {
-      Alert.alert('Notice', 'Please confirm the ticket transfer terms.');
+    const check = validateIndianMobile(friendPhoneDigits);
+    if (!check.valid) {
+      Alert.alert('Invalid mobile number', check.error || 'Enter a valid 10-digit Indian mobile number (+91).');
       return;
     }
-
-    if (onTransferSuccess) {
-      onTransferSuccess({ name: friendName, phone: friendPhone });
+    setIsTransferring(true);
+    try {
+      const formattedPhone = `+91 ${check.display}`;
+      if (onTransferSuccess) {
+        await onTransferSuccess({ name: displayFriend, phone: formattedPhone });
+      } else if (ticket?.id) {
+        await ticketService.transferTicket(ticket.id, displayFriend, formattedPhone);
+      } else {
+        throw new Error('No active ticket selected to transfer.');
+      }
+      setStep('sent');
+    } catch (err: any) {
+      Alert.alert('Transfer Failed', err?.message || 'Unable to transfer this ticket right now.');
+    } finally {
+      setIsTransferring(false);
     }
-    setStep('sent');
   };
 
-  const handleCancelTransfer = () => {
+  const handleTakeItBack = () => {
     Alert.alert(
-      'Cancel Transfer',
-      `Take back your pass from ${friendName}? The transfer link will be deactivated immediately.`,
+      'Take ticket back',
+      `Cancel transfer and keep your ticket instead of sending to ${displayFriend}?`,
       [
-        { text: 'Keep Waiting', style: 'cancel' },
+        { text: 'Wait', style: 'cancel' },
         {
-          text: 'Take Back Ticket',
-          style: 'destructive',
+          text: 'Take it back',
           onPress: () => {
             if (onCancelTransfer) onCancelTransfer();
-            else onDone();
+            else onKeepTicket();
           },
         },
       ]
     );
   };
 
+  if (step === 'sent') {
+    return (
+      <View style={styles.root}>
+        <StatusBar barStyle="dark-content" />
+
+        <View style={styles.topBar}>
+          <TouchableOpacity style={styles.whiteCircleBtn} onPress={onDone} activeOpacity={0.8}>
+            <Ionicons name="close" size={18} color="#111214" />
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView
+          style={styles.flexOne}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <Image source={DiscoverPoster2} style={styles.recipientAvatar} />
+
+          <Text style={styles.heading}>Sent to {displayFriend}</Text>
+          <Text style={styles.subtitle}>
+            He has a WhatsApp link. Until he accepts, the ticket is still yours and you can take it back.
+          </Text>
+
+          <View style={styles.statusCard}>
+            <View style={styles.statusRow}>
+              <Text style={styles.statusKey}>Status</Text>
+              <View style={styles.statusDotVal}>
+                <View style={styles.statusDot} />
+                <Text style={styles.statusVal}>Waiting for {displayFriend}</Text>
+              </View>
+            </View>
+            <View style={styles.statusRow}>
+              <Text style={styles.statusKey}>Sent</Text>
+              <Text style={styles.statusVal}>Just now</Text>
+            </View>
+          </View>
+        </ScrollView>
+
+        <View style={styles.bottomActions}>
+          <TouchableOpacity style={styles.blackPillBtn} onPress={onDone} activeOpacity={0.88}>
+            <Text style={styles.blackPillText}>Done</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.whitePillBtn} onPress={handleTakeItBack} activeOpacity={0.88}>
+            <Text style={styles.whitePillText}>Take it back</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
   return (
-    <View style={styles.container}>
-      {step === 'form' ? (
-        /* ============================================================ */
-        /* SCREEN 49: PASS IT ON                                        */
-        /* ============================================================ */
-        <View style={styles.screenInner}>
-          {/* Top Header */}
-          <View style={styles.topHeader}>
-            <TouchableOpacity onPress={onBack} style={styles.circleBtn} activeOpacity={0.8}>
-              <Ionicons name="chevron-back" size={20} color={colors.black} />
-            </TouchableOpacity>
-          </View>
+    <View style={styles.root}>
+      <StatusBar barStyle="dark-content" />
 
-          <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={styles.scrollPad}
-            showsVerticalScrollIndicator={false}
-          >
-            {/* Display Title: PASS IT ON */}
-            <Text style={styles.displayHeadline}>
-              PASS IT <Text style={{ color: colors.orange }}>ON</Text>
-            </Text>
+      <View style={styles.topBar}>
+        <TouchableOpacity style={styles.whiteCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="chevron-back" size={18} color="#111214" />
+        </TouchableOpacity>
+      </View>
 
-            <Text style={styles.subtext}>
-              Your ticket moves to them. They pick a pace group and sign the waiver.
-            </Text>
+      <ScrollView
+        style={styles.flexOne}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text style={styles.heading}>Pass it on</Text>
+        <Text style={styles.subtitle}>
+          Your ticket moves to them. They pick a pace group and sign the waiver.
+        </Text>
 
-            {/* Input 1: Friend's Name */}
-            <Text style={styles.inputFieldLabel}>YOUR FRIEND'S NAME</Text>
-            <TextInput
-              style={styles.textInputBox}
-              value={friendName}
-              onChangeText={setFriendName}
-              placeholder="e.g. Kabir"
-              placeholderTextColor="#888888"
-            />
+        <Text style={styles.fieldLabel}>Their first name</Text>
+        <TextInput
+          style={styles.whiteInput}
+          value={friendName}
+          onChangeText={setFriendName}
+          placeholder="First name"
+          placeholderTextColor="#9A9994"
+        />
 
-            {/* Input 2: Friend's Phone */}
-            <Text style={styles.inputFieldLabel}>THEIR WHATSAPP NUMBER</Text>
-            <TextInput
-              style={styles.textInputBox}
-              value={friendPhone}
-              onChangeText={setFriendPhone}
-              placeholder="+91 99000 12345"
-              placeholderTextColor="#888888"
-              keyboardType="phone-pad"
-            />
-
-            {/* Checkbox Notice Card with Orange Border */}
-            <TouchableOpacity
-              onPress={() => setPolicyAgreed(!policyAgreed)}
-              style={styles.noticeCard}
-              activeOpacity={0.85}
-            >
-              <View style={[styles.checkboxSquare, policyAgreed && styles.checkboxSquareActive]}>
-                {policyAgreed && <Ionicons name="checkmark" size={16} color={colors.black} />}
-              </View>
-              <Text style={styles.noticeText}>
-                Once {friendName || 'Kabir'} accepts, your QR code stops working. No money changes hands through altcrew.
-              </Text>
-            </TouchableOpacity>
-          </ScrollView>
-
-          {/* Bottom Actions */}
-          <View style={styles.bottomBar}>
-            <TouchableOpacity
-              onPress={handleSendTicket}
-              style={[
-                styles.creamPillBtn,
-                !policyAgreed && { opacity: 0.6 },
-              ]}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.creamPillBtnText}>
-                SEND TICKET TO {(friendName || 'KABIR').toUpperCase()}  →
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={onKeepTicket}
-              style={styles.keepTicketTouch}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.keepTicketText}>Keep my ticket</Text>
-            </TouchableOpacity>
-          </View>
+        <Text style={[styles.fieldLabel, { marginTop: 16 }]}>Their WhatsApp number</Text>
+        <View style={styles.phoneInputCard}>
+          <Text style={styles.phonePrefix}>+91</Text>
+          <TextInput
+            style={styles.phoneInput}
+            value={friendPhoneDigits}
+            onChangeText={(text) => setFriendPhoneDigits(formatIndianMobileDisplay(text))}
+            keyboardType="phone-pad"
+            placeholder="Enter 10-digit number"
+            placeholderTextColor="#9A9994"
+            maxLength={14}
+          />
         </View>
-      ) : (
-        /* ============================================================ */
-        /* SCREEN 49b: SENT TO KABIR                                    */
-        /* ============================================================ */
-        <View style={styles.screenInner}>
-          <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={styles.scrollPadSent}
-            showsVerticalScrollIndicator={false}
-          >
-            {/* Big Cream Circle with Black Right Arrow */}
-            <View style={styles.sentIconWrap}>
-              <View style={styles.sentCircle}>
-                <Ionicons name="arrow-forward" size={38} color={colors.black} />
-              </View>
-            </View>
 
-            {/* Display Title: SENT TO KABIR */}
-            <Text style={styles.displayHeadlineCentered}>
-              SENT TO{'\n'}
-              <Text style={{ color: colors.orange }}>{(friendName || 'KABIR').toUpperCase()}</Text>
-            </Text>
+        <Text style={styles.helperFootnote}>
+          Once {displayFriend} accepts, your QR code stops working. No money changes hands in altcrew.
+        </Text>
+      </ScrollView>
 
-            <Text style={styles.sentSubtext}>
-              He has a WhatsApp link. Until he accepts, the ticket is still yours and you can take it back.
-            </Text>
-
-            {/* Cream Status Card */}
-            <View style={styles.creamStatusCard}>
-              <View style={styles.statusRow}>
-                <Text style={styles.statusLabel}>Status</Text>
-                <Text style={styles.statusVal}>Waiting for {friendName || 'Kabir'}</Text>
-              </View>
-
-              <View style={styles.cardDivider} />
-
-              <View style={styles.statusRow}>
-                <Text style={styles.statusLabel}>Sent</Text>
-                <Text style={styles.statusVal}>14:24 Sun, 11:42 AM</Text>
-              </View>
-            </View>
-          </ScrollView>
-
-          {/* Bottom Actions */}
-          <View style={styles.bottomBar}>
-            <TouchableOpacity
-              onPress={onDone}
-              style={styles.creamPillBtn}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.creamPillBtnText}>DONE  →</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={handleCancelTransfer}
-              style={styles.keepTicketTouch}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.cancelTransferText}>Cancel transfer</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
+      <View style={styles.bottomActions}>
+        <TouchableOpacity style={styles.blackPillIconBtn} onPress={handleSendTicket} activeOpacity={0.88}>
+          <Ionicons name="chatbubble-outline" size={16} color="#FFFFFF" />
+          <Text style={styles.blackPillText}>Send ticket to {displayFriend}</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  screenInner: {
+  flexOne: {
     flex: 1,
   },
-  topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.gutter,
-    paddingTop: Platform.OS === 'ios' ? 44 : 14,
-    paddingBottom: 8,
+  root: {
+    flex: 1,
+    backgroundColor: STONE_BG,
   },
-  circleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
+  topBar: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 6,
+  },
+  whiteCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrollPad: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingTop: 14,
     paddingBottom: 24,
   },
-  scrollPadSent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 40,
-    paddingBottom: 24,
-    alignItems: 'center',
+  recipientAvatar: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    marginBottom: 14,
   },
-  displayHeadline: {
-    fontFamily: fonts.display,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.2,
-    marginTop: 8,
-    marginBottom: 8,
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 28,
+    color: '#111214',
+    lineHeight: 33,
   },
-  displayHeadlineCentered: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.cream,
-    letterSpacing: 0.2,
-    textAlign: 'center',
-    marginBottom: 12,
-  },
-  subtext: {
-    fontFamily: fonts.text400,
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#999999',
+  subtitle: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 6,
     marginBottom: 20,
   },
-  inputFieldLabel: {
-    fontFamily: fonts.display,
-    fontSize: 11,
-    color: '#888888',
-    letterSpacing: 0.5,
-    marginBottom: 6,
+  fieldLabel: {
+    fontSize: 13,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
+    marginBottom: 8,
   },
-  textInputBox: {
-    backgroundColor: colors.cream,
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontFamily: fonts.text600,
-    fontSize: 14,
-    color: colors.black,
-    marginBottom: 16,
+  whiteInput: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    height: 50,
+    paddingHorizontal: 14,
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.medium,
   },
-
-  /* Notice Card */
-  noticeCard: {
-    backgroundColor: '#141416',
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: colors.orange,
-    padding: 16,
+  phoneInputCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    height: 50,
+    paddingHorizontal: 14,
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginTop: 6,
-  },
-  checkboxSquare: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: '#666666',
-    backgroundColor: 'transparent',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-    marginTop: 2,
+    gap: 10,
   },
-  checkboxSquareActive: {
-    backgroundColor: colors.orange,
-    borderColor: colors.orange,
+  phonePrefix: {
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  noticeText: {
-    fontFamily: fonts.text400,
+  phoneInput: {
+    flex: 1,
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.medium,
+  },
+  helperFootnote: {
     fontSize: 12,
     lineHeight: 17,
-    color: colors.cream,
-    flex: 1,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 12,
   },
 
-  /* Sent State */
-  sentIconWrap: {
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  sentCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: colors.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sentSubtext: {
-    fontFamily: fonts.text400,
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#999999',
-    textAlign: 'center',
-    paddingHorizontal: 20,
-    marginBottom: 24,
-  },
-  creamStatusCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 20,
+  // Sent state (49b)
+  statusCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
     padding: 16,
-    width: '100%',
+    gap: 11,
   },
   statusRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 6,
+    justifyContent: 'space-between',
   },
-  statusLabel: {
-    fontFamily: fonts.text400,
-    fontSize: 12.5,
-    color: '#666666',
+  statusKey: {
+    fontSize: 13,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+  },
+  statusDotVal: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#8E929B',
   },
   statusVal: {
-    fontFamily: fonts.text700,
     fontSize: 13,
-    color: colors.black,
-  },
-  cardDivider: {
-    height: 1,
-    backgroundColor: 'rgba(0,0,0,0.08)',
-    marginVertical: 4,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
   },
 
-  /* Bottom Actions */
-  bottomBar: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 16,
-    backgroundColor: colors.black,
-    borderTopWidth: 1,
-    borderTopColor: '#1C1C1E',
-    gap: 12,
+  bottomActions: {
+    paddingHorizontal: 18,
+    paddingBottom: 22,
+    gap: 10,
   },
-  creamPillBtn: {
+  blackPillBtn: {
     height: 52,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
+    borderRadius: 26,
+    backgroundColor: '#111214',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  creamPillBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 17,
-    color: colors.black,
-    letterSpacing: 0.5,
+  blackPillIconBtn: {
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#111214',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
-  keepTicketTouch: {
-    alignSelf: 'center',
-    paddingVertical: 4,
+  blackPillText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  keepTicketText: {
-    fontFamily: fonts.text500,
-    fontSize: 12,
-    color: '#888888',
-    textDecorationLine: 'underline',
+  whitePillBtn: {
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  cancelTransferText: {
-    fontFamily: fonts.text600,
-    fontSize: 12.5,
-    color: '#E0362C',
-    textDecorationLine: 'underline',
+  whitePillText: {
+    color: '#111214',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
 });

@@ -1,24 +1,85 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { colors, borderRadius } from '../../theme';
 import { Ionicons } from '@expo/vector-icons';
+import { Ticket } from '../../types';
+import { ticketService } from '../../services/ticketService';
+import { copyTextToClipboard } from '../../services/instagramService';
+
+interface SeatStateItem {
+  seatNumber: number;
+  guestName: string;
+  guestPhone?: string;
+  status: 'open' | 'invited' | 'claimed';
+  inviteLink?: string;
+}
 
 interface Screen11GroupSeatsProps {
   userName?: string;
+  ticket?: Ticket;
   onBack: () => void;
 }
 
 export const Screen11GroupSeats: React.FC<Screen11GroupSeatsProps> = ({
   userName = 'Athlete',
+  ticket,
   onBack,
 }) => {
-  const [seat3Claimed, setSeat3Claimed] = useState(false);
-  const [seat4Claimed, setSeat4Claimed] = useState(false);
+  const initialTotal = Math.max(2, Number(ticket?.quantity || ticket?.seats || 2));
+  const [seats, setSeats] = useState<SeatStateItem[]>(() => {
+    const arr: SeatStateItem[] = [{ seatNumber: 1, guestName: userName, status: 'claimed' }];
+    for (let i = 2; i <= initialTotal; i++) {
+      arr.push({
+        seatNumber: i,
+        guestName: '',
+        status: 'open',
+        inviteLink: `https://altcrew.in/pass/${ticket?.id || 'group'}?seat=${i}`,
+      });
+    }
+    return arr;
+  });
 
-  const claimedCount = 2 + (seat3Claimed ? 1 : 0) + (seat4Claimed ? 1 : 0);
+  useEffect(() => {
+    if (!ticket?.id) return;
+    let mounted = true;
+    ticketService.getGroupSeats(ticket.id).then((res) => {
+      if (mounted && res?.seats?.length) {
+        setSeats(res.seats);
+      }
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, [ticket?.id]);
 
-  const copyInviteLink = () => {
-    alert('Crew invite link copied to clipboard! Share with friends to claim their seats.');
+  const totalSeats = seats.length;
+  const claimedCount = seats.filter((s) => s.status === 'claimed').length;
+
+  const copyInviteLink = (seatNum?: number) => {
+    const url = `https://altcrew.in/pass/${ticket?.id || 'group'}${seatNum ? `?seat=${seatNum}` : ''}`;
+    copyTextToClipboard(url);
+    Alert.alert('Invite link copied', `Share ${url} with friends to claim their seat.`);
+  };
+
+  const handleClaimSeat = async (seatNumber: number) => {
+    setSeats((prev) =>
+      prev.map((s) =>
+        s.seatNumber === seatNumber ? { ...s, status: 'claimed', guestName: s.guestName || `Guest ${seatNumber}` } : s
+      )
+    );
+    if (ticket?.id) {
+      const updated = await ticketService.updateGroupSeatStatus(ticket.id, seatNumber, 'claimed');
+      if (updated) setSeats(updated);
+    }
+  };
+
+  const handleInviteSeat = async (seatNumber: number) => {
+    setSeats((prev) =>
+      prev.map((s) => (s.seatNumber === seatNumber ? { ...s, status: 'invited' } : s))
+    );
+    if (ticket?.id) {
+      const res = await ticketService.inviteGroupSeat(ticket.id, seatNumber, `Seat ${seatNumber}`, '');
+      if (res?.seats) setSeats(res.seats);
+    }
+    copyInviteLink(seatNumber);
   };
 
   return (
@@ -30,84 +91,77 @@ export const Screen11GroupSeats: React.FC<Screen11GroupSeatsProps> = ({
         </TouchableOpacity>
 
         <View style={{ flex: 1, marginHorizontal: 10 }}>
-          <Text style={styles.headerStep}>Group ticket • 4 seats</Text>
-          <Text style={styles.headerSub}>Session Pass • Verified Group</Text>
+          <Text style={styles.headerStep}>Group ticket • {totalSeats} seats</Text>
+          <Text style={styles.headerSub}>{ticket?.ticketTypeName || 'Session Pass'} • Verified Group</Text>
         </View>
 
         <View style={{ width: 36 }} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={styles.title}>{claimedCount} of 4 seats claimed</Text>
+        <Text style={styles.title}>{claimedCount} of {totalSeats} seats claimed</Text>
         <Text style={styles.subtitle}>
           Each person claims their seat, picks their own pace and signs their own waiver.
         </Text>
 
-        {/* Seat 1: You */}
-        <View style={styles.seatRow}>
-          <View style={[styles.avatarCircle, { backgroundColor: colors.primary }]}>
-            <Text style={styles.avatarLetter}>Y</Text>
-          </View>
-          <View style={{ flex: 1, marginHorizontal: 12 }}>
-            <Text style={styles.seatPerson}>You ({userName})</Text>
-            <Text style={styles.seatStatus}>Claimed • Organizer seat • waiver at check-in</Text>
-          </View>
-          <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
-        </View>
+        {seats.map((seat) => {
+          const isOrganizer = seat.seatNumber === 1;
+          const isClaimed = seat.status === 'claimed';
+          const isInvited = seat.status === 'invited';
 
-        {/* Seat 2 */}
-        <View style={styles.seatRow}>
-          <View style={styles.numberCircle}>
-            <Text style={styles.numberText}>2</Text>
-          </View>
-          <View style={{ flex: 1, marginHorizontal: 12 }}>
-            <Text style={styles.seatPerson}>Seat 2</Text>
-            <Text style={styles.seatStatus}>Invite sent • not claimed yet</Text>
-          </View>
-          <TouchableOpacity onPress={copyInviteLink} style={styles.claimActionBtn}>
-            <Text style={styles.claimActionText}>Share link</Text>
-          </TouchableOpacity>
-        </View>
+          return (
+            <View key={seat.seatNumber} style={styles.seatRow}>
+              {isOrganizer ? (
+                <View style={[styles.avatarCircle, { backgroundColor: colors.primary }]}>
+                  <Text style={styles.avatarLetter}>Y</Text>
+                </View>
+              ) : (
+                <View style={styles.numberCircle}>
+                  <Text style={styles.numberText}>{seat.seatNumber}</Text>
+                </View>
+              )}
 
-        {/* Seat 3 */}
-        <View style={styles.seatRow}>
-          <View style={styles.numberCircle}>
-            <Text style={styles.numberText}>3</Text>
-          </View>
-          <View style={{ flex: 1, marginHorizontal: 12 }}>
-            <Text style={styles.seatPerson}>{seat3Claimed ? 'Guest (Claimed)' : 'Seat 3'}</Text>
-            <Text style={styles.seatStatus}>
-              {seat3Claimed ? 'Claimed • waiver at check-in' : 'Open seat'}
-            </Text>
-          </View>
-          {!seat3Claimed ? (
-            <TouchableOpacity onPress={() => setSeat3Claimed(true)} style={styles.claimActionBtn}>
-              <Text style={styles.claimActionText}>Mark claimed</Text>
-            </TouchableOpacity>
-          ) : (
-            <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
-          )}
-        </View>
+              <View style={{ flex: 1, marginHorizontal: 12 }}>
+                <Text style={styles.seatPerson}>
+                  {isOrganizer
+                    ? `You (${userName})`
+                    : seat.guestName || (isClaimed ? 'Guest (Claimed)' : `Seat ${seat.seatNumber}`)}
+                </Text>
+                <Text style={styles.seatStatus}>
+                  {isOrganizer
+                    ? 'Claimed • Organizer seat • waiver at check-in'
+                    : isClaimed
+                    ? 'Claimed • waiver at check-in'
+                    : isInvited
+                    ? 'Invite sent • waiting for claim'
+                    : 'Open seat'}
+                </Text>
+              </View>
 
-        {/* Seat 4 */}
-        <View style={styles.seatRow}>
-          <View style={styles.numberCircle}>
-            <Text style={styles.numberText}>4</Text>
-          </View>
-          <View style={{ flex: 1, marginHorizontal: 12 }}>
-            <Text style={styles.seatPerson}>{seat4Claimed ? 'Guest (Claimed)' : 'Seat 4'}</Text>
-            <Text style={styles.seatStatus}>
-              {seat4Claimed ? 'Claimed • waiver at check-in' : 'Open seat'}
-            </Text>
-          </View>
-          {!seat4Claimed ? (
-            <TouchableOpacity onPress={() => setSeat4Claimed(true)} style={styles.inviteActionBtn}>
-              <Text style={styles.inviteActionText}>Invite</Text>
-            </TouchableOpacity>
-          ) : (
-            <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
-          )}
-        </View>
+              {isClaimed ? (
+                <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
+              ) : isInvited ? (
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <TouchableOpacity onPress={() => handleClaimSeat(seat.seatNumber)} style={styles.claimActionBtn}>
+                    <Text style={styles.claimActionText}>Mark claimed</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => copyInviteLink(seat.seatNumber)} style={styles.inviteActionBtn}>
+                    <Text style={styles.inviteActionText}>Share</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <TouchableOpacity onPress={() => handleClaimSeat(seat.seatNumber)} style={styles.claimActionBtn}>
+                    <Text style={styles.claimActionText}>Claim</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => handleInviteSeat(seat.seatNumber)} style={styles.inviteActionBtn}>
+                    <Text style={styles.inviteActionText}>Invite</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          );
+        })}
 
         <Text style={styles.unclaimedHint}>
           Unclaimed seats get a reminder 24h before. You can reassign until check-in opens.
@@ -116,7 +170,7 @@ export const Screen11GroupSeats: React.FC<Screen11GroupSeatsProps> = ({
 
       {/* Bottom CTA: Copy invite link */}
       <View style={styles.bottomBar}>
-        <TouchableOpacity onPress={copyInviteLink} activeOpacity={0.88} style={styles.copyBtn}>
+        <TouchableOpacity onPress={() => copyInviteLink()} activeOpacity={0.88} style={styles.copyBtn}>
           <Ionicons name="link-outline" size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
           <Text style={styles.copyBtnText}>Copy invite link</Text>
         </TouchableOpacity>

@@ -7,119 +7,121 @@ import {
   TextInput,
   ScrollView,
   Alert,
-  Dimensions,
+  Image,
+  ImageSourcePropType,
+  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Rect, Circle, Path, G } from 'react-native-svg';
+import { ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { STONE_BG } from '../tickets/BookingConfirmationViews';
+import { albumService } from '../../services/albumService';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const DiscoverPoster2 = require('../../../assets/discover_poster_2.jpg');
 
 export interface Screen67AskToRemoveProps {
+  eventId?: string;
   photoId?: string;
   uploaderName?: string;
   uploadTime?: string;
+  photoSource?: ImageSourcePropType;
   onBack: () => void;
   onRequestSubmitted?: () => void;
 }
 
-/**
- * Screen 67: Ask To Remove
- * Privacy protection form allowing attendees to request host deletion of photos they appear in.
- */
+const REMOVAL_REASONS = [
+  "I'm in it and don't want to be",
+  'Not flattering',
+  'Private moment',
+  'Other',
+];
+
 export const Screen67AskToRemove: React.FC<Screen67AskToRemoveProps> = ({
-  photoId = 'p_demo_1',
-  uploaderName = 'Priya',
-  uploadTime = '14 min ago',
+  eventId = '',
+  photoId = '',
+  uploaderName = 'this guest',
+  uploadTime = '',
+  photoSource,
   onBack,
   onRequestSubmitted,
 }) => {
-  const [selectedReason, setSelectedReason] = useState<string>("I'M IN IT");
-  const [notes, setNotes] = useState<string>('I’m in the background, blue shirt and cap...');
+  const [selectedReason, setSelectedReason] = useState<string>(REMOVAL_REASONS[0]);
+  const [note, setNote] = useState<string>('');
+  const [sending, setSending] = useState(false);
 
-  const reasons = ["I'M IN IT", 'MY CHILD IS IN IT', 'SOMETHING ELSE'];
-
-  const handleSendToHost = () => {
-    Alert.alert(
-      'Request Sent to Host',
-      `Your removal request has been delivered to host Stride Collective. The photo will be reviewed and removed promptly.`,
-      [
-        {
-          text: 'OK',
-          onPress: () => {
-            if (onRequestSubmitted) onRequestSubmitted();
-            else onBack();
-          },
-        },
-      ]
-    );
+  const handleSend = async () => {
+    if (sending) return;
+    setSending(true);
+    try {
+      if (eventId) {
+        const uriVal =
+          photoSource && typeof photoSource === 'object' && 'uri' in photoSource
+            ? String((photoSource as any).uri || '')
+            : '';
+        await albumService.requestPhotoRemoval(eventId, photoId || 'photo_selected', {
+          reason: selectedReason,
+          note: note.trim(),
+          addedBy: uploaderName,
+          addedAtLabel: uploadTime || 'Just now',
+          photoUri: uriVal,
+        });
+      }
+      Alert.alert(
+        'Request sent',
+        `Your removal request was sent privately to the host. Your name stays hidden from ${uploaderName}.`,
+        [{ text: 'OK', onPress: () => (onRequestSubmitted ? onRequestSubmitted() : onBack()) }]
+      );
+    } catch (e: any) {
+      Alert.alert('Could not send request', e?.message || 'Please check your connection and retry.');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
-    <View style={styles.container}>
-      {/* Top Header Bar */}
+    <View style={styles.root}>
+      <StatusBar barStyle="dark-content" />
+
       <View style={styles.topBar}>
-        <TouchableOpacity
-          onPress={onBack}
-          style={styles.circleBackBtn}
-          activeOpacity={0.8}
-          accessibilityLabel="Back"
-        >
-          <Ionicons name="chevron-back" size={20} color="#08090C" />
+        <TouchableOpacity style={styles.whiteCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="chevron-back" size={18} color="#111214" />
         </TouchableOpacity>
-        <View style={{ width: 38 }} />
       </View>
 
       <ScrollView
+        style={styles.flexOne}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
-        bounces={false}
+        keyboardShouldPersistTaps="handled"
       >
-        {/* Title: ASK TO REMOVE */}
-        <View style={styles.titleRow}>
-          <Text style={styles.titleCream}>ASK TO </Text>
-          <Text style={styles.titleOrange}>REMOVE</Text>
-        </View>
+        <Text style={styles.heading}>Ask to remove</Text>
+        <Text style={styles.subtitle}>
+          Added by {uploaderName}{uploadTime ? ` • ${uploadTime}` : ''}. The host gets your request and decides, usually within a few hours.
+        </Text>
 
-        {/* Target Photo Snippet Card */}
-        <View style={styles.photoSnippetCard}>
-          {/* Photo Thumbnail */}
-          <View style={styles.photoThumb}>
-            <Svg width="100%" height="100%" viewBox="0 0 64 64">
-              <Rect width="64" height="64" fill="#181920" rx="6" />
-              <Circle cx="50" cy="20" r="10" fill="#FFF2DC" opacity="0.8" />
-              <Path d="M0,44 Q32,36 64,44 L64,64 L0,64 Z" fill="#08090C" />
-              <Circle cx="30" cy="38" r="3" fill="#FFF" />
-              <Path d="M29,41 L31,48 L35,54" stroke="#FFF" strokeWidth="1.4" />
-            </Svg>
-          </View>
-
-          {/* Details */}
-          <Text style={styles.photoSnippetCopy}>
-            Added by {uploaderName} {uploadTime}. Your request goes to the event host, who can delete it for everyone.
+        {/* Preview Row */}
+        <View style={styles.previewRow}>
+          <Image
+            source={photoSource || DiscoverPoster2}
+            style={styles.previewThumb}
+            resizeMode="cover"
+          />
+          <Text style={styles.hiddenIdentityNote}>
+            Your name stays hidden from {uploaderName}.
           </Text>
         </View>
 
-        {/* Section: WHAT'S WRONG? */}
-        <Text style={styles.sectionHeading}>WHAT'S WRONG?</Text>
-        <View style={styles.reasonChipsWrap}>
-          {reasons.map((reason) => {
-            const isSelected = selectedReason === reason;
+        <Text style={styles.sectionLabel}>What's wrong?</Text>
+        <View style={styles.reasonsWrap}>
+          {REMOVAL_REASONS.map((reason) => {
+            const active = selectedReason === reason;
             return (
               <TouchableOpacity
                 key={reason}
+                style={[styles.reasonPill, active && styles.reasonPillActive]}
                 onPress={() => setSelectedReason(reason)}
-                style={[
-                  styles.reasonChip,
-                  isSelected ? styles.reasonChipActive : styles.reasonChipInactive,
-                ]}
-                activeOpacity={0.8}
+                activeOpacity={0.82}
               >
-                <Text
-                  style={[
-                    styles.reasonChipText,
-                    isSelected ? styles.reasonChipTextActive : styles.reasonChipTextInactive,
-                  ]}
-                >
+                <Text style={[styles.reasonText, active && styles.reasonTextActive]}>
                   {reason}
                 </Text>
               </TouchableOpacity>
@@ -127,168 +129,139 @@ export const Screen67AskToRemove: React.FC<Screen67AskToRemoveProps> = ({
           })}
         </View>
 
-        {/* Section: ANYTHING TO ADD (OPTIONAL) */}
-        <Text style={styles.sectionHeading}>ANYTHING TO ADD (OPTIONAL)</Text>
-        <View style={styles.textAreaBox}>
-          <TextInput
-            style={styles.textInput}
-            value={notes}
-            onChangeText={setNotes}
-            multiline={true}
-            placeholder="Tell the host where you appear..."
-            placeholderTextColor="#888888"
-          />
-        </View>
-
-        {/* Bottom Button: SEND TO HOST → */}
-        <TouchableOpacity
-          onPress={handleSendToHost}
-          style={styles.sendBtn}
-          activeOpacity={0.88}
-        >
-          <Text style={styles.sendBtnText}>SEND TO HOST  →</Text>
-        </TouchableOpacity>
+        <Text style={styles.sectionLabel}>Anything to add? (optional)</Text>
+        <TextInput
+          style={styles.noteInput}
+          value={note}
+          onChangeText={setNote}
+          multiline
+          placeholder="Add context for the host..."
+          placeholderTextColor="#9A9994"
+          textAlignVertical="top"
+        />
       </ScrollView>
+
+      <View style={styles.bottomBar}>
+        <TouchableOpacity style={styles.blackPillBtn} onPress={handleSend} activeOpacity={0.88}>
+          <Text style={styles.blackPillText}>Send request</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  flexOne: {
     flex: 1,
-    backgroundColor: '#08090C',
+  },
+  root: {
+    flex: 1,
+    backgroundColor: STONE_BG,
   },
   topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 52,
-    paddingBottom: 10,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 6,
   },
-  circleBackBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#FFF2DC',
-    justifyContent: 'center',
+  whiteCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
+    justifyContent: 'center',
   },
   scrollContent: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingTop: 12,
-    paddingBottom: 40,
+    paddingBottom: 24,
   },
-  titleRow: {
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 28,
+    color: '#111214',
+    lineHeight: 33,
+  },
+  subtitle: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 6,
+    marginBottom: 16,
+  },
+  previewRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 20,
+    gap: 12,
+    marginBottom: 22,
   },
-  titleCream: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 38,
-    color: '#FFF2DC',
-    letterSpacing: 0.5,
+  previewThumb: {
+    width: 60,
+    height: 74,
+    borderRadius: 10,
   },
-  titleOrange: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 38,
-    color: '#FF6B00',
-    letterSpacing: 0.5,
-  },
-  photoSnippetCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#121318',
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#22232C',
-    marginBottom: 24,
-  },
-  photoThumb: {
-    width: 54,
-    height: 54,
-    borderRadius: 8,
-    overflow: 'hidden',
-    marginRight: 12,
-  },
-  photoSnippetCopy: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 11.5,
-    color: '#CCCCCC',
-    lineHeight: 16,
+  hiddenIdentityNote: {
     flex: 1,
+    fontSize: 12.5,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
   },
-  sectionHeading: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 11,
-    color: '#8E8E93',
-    letterSpacing: 0.8,
+  sectionLabel: {
+    fontSize: 13,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
     marginBottom: 10,
   },
-  reasonChipsWrap: {
+  reasonsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
     marginBottom: 22,
   },
-  reasonChip: {
+  reasonPill: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
     paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 20,
+    paddingVertical: 10,
   },
-  reasonChipActive: {
-    backgroundColor: '#FF6B00',
+  reasonPillActive: {
+    backgroundColor: '#111214',
   },
-  reasonChipInactive: {
-    backgroundColor: '#FFF2DC',
+  reasonText: {
+    fontSize: 13,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.medium,
   },
-  reasonChipText: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 12,
-    letterSpacing: 0.4,
+  reasonTextActive: {
+    color: '#FFFFFF',
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  reasonChipTextActive: {
-    color: '#08090C',
-  },
-  reasonChipTextInactive: {
-    color: '#08090C',
-  },
-  textAreaBox: {
-    backgroundColor: '#FFF2DC',
+  noteInput: {
+    backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    padding: 14,
-    minHeight: 100,
-    marginBottom: 28,
+    minHeight: 104,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.regular,
   },
-  textInput: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 12.5,
-    color: '#08090C',
-    lineHeight: 18,
-    textAlignVertical: 'top',
+  bottomBar: {
+    paddingHorizontal: 18,
+    paddingBottom: 22,
   },
-  sendBtn: {
-    width: '100%',
+  blackPillBtn: {
     height: 52,
-    backgroundColor: '#FFF2DC',
     borderRadius: 26,
-    justifyContent: 'center',
+    backgroundColor: '#111214',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
+    justifyContent: 'center',
   },
-  sendBtnText: {
-    fontFamily: 'Anton_400Regular',
+  blackPillText: {
+    color: '#FFFFFF',
     fontSize: 15,
-    color: '#08090C',
-    letterSpacing: 0.8,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
 });

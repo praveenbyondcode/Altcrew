@@ -7,20 +7,12 @@ import {
   SafeAreaView,
   StatusBar,
   KeyboardAvoidingView,
+  ScrollView,
   Platform,
+  TouchableOpacity,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  StepHeader,
-  Button,
-} from '../../components/headliner';
+import { HOST_COLORS, HOST_FONTS } from './hostDesign';
+import { HostFadeScreen, HostTopHeader, HostPillButton } from './HostUI';
 
 export interface HostCrewInstagramScreenProps {
   initialUsername?: string;
@@ -38,202 +30,126 @@ export const HostCrewInstagramScreen: React.FC<HostCrewInstagramScreenProps> = (
   const [username, setUsername] = useState(initialUsername);
 
   const cleanUsername = username.replace(/[@\s]/g, '').toLowerCase();
-  const isComplete = cleanUsername.trim().length > 0;
+  const isComplete = cleanUsername.length > 0;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <KeyboardAvoidingView
-        style={styles.keyboardContainer}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <StepHeader currentStep={1} totalSteps={4} onBack={onBack} />
+    <HostFadeScreen style={styles.root}>
+      <StatusBar barStyle="light-content" />
 
-        <View style={styles.content}>
-          {/* Headline */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.headlineCream}>IS YOUR CREW ON</Text>
-            <Text style={styles.headlineOrange}>INSTAGRAM?</Text>
+      <SafeAreaView style={styles.flexOne}>
+        <KeyboardAvoidingView
+          style={styles.flexOne}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <HostTopHeader currentStep={1} totalSteps={4} onBack={onBack} />
+
+          <ScrollView
+            style={styles.flexOne}
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            bounces={false}
+          >
+            <Text style={styles.heading}>Your Instagram handle</Text>
             <Text style={styles.subtitle}>
-              Type its Instagram username. We'll copy the name, bio and photos for you.
+              Enter the handle. We&apos;ll copy your name, bio and photos.
             </Text>
-          </View>
-
-          {/* Input Section */}
-          <View style={styles.inputSection}>
-            <Text style={styles.fieldLabel}>INSTAGRAM USERNAME</Text>
 
             <View style={styles.inputRow}>
-              <Text style={styles.atSign}>@</Text>
+              <Text style={styles.atPrefix}>@</Text>
               <TextInput
-                value={username}
-                onChangeText={(text) => setUsername(text.replace(/[@\s]/g, '').toLowerCase())}
-                placeholder="yourcrew"
-                placeholderTextColor={colors.dimOnBlack}
                 style={styles.usernameInput}
-                autoFocus={true}
+                value={username}
+                onChangeText={(txt) => setUsername(txt.replace(/[@\s]/g, '').toLowerCase())}
+                placeholder="crewusername"
+                placeholderTextColor={HOST_COLORS.greyDim}
                 autoCapitalize="none"
+                autoCorrect={false}
+                autoFocus={Platform.OS !== 'web'}
               />
             </View>
 
-            <View style={styles.underline} />
+            <Text style={styles.helperText}>
+              We only read public posts. We never post for you. You can edit everything before it goes live.
+            </Text>
+          </ScrollView>
 
-            {/* Checklist items */}
-            <View style={styles.checkList}>
-              <View style={styles.checkItem}>
-                <View style={styles.checkCircle}>
-                  <Ionicons name="checkmark" size={14} color={colors.black} />
-                </View>
-                <Text style={styles.checkText}>
-                  We only read public posts. We never post for you.
-                </Text>
-              </View>
-
-              <View style={styles.checkItem}>
-                <View style={styles.checkCircle}>
-                  <Ionicons name="checkmark" size={14} color={colors.black} />
-                </View>
-                <Text style={styles.checkText}>
-                  You can change anything before it goes live.
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          {/* Spacer */}
-          <View style={styles.flexSpacer} />
-
-          {/* Bottom Actions */}
-          <View style={styles.bottomSection}>
-            <Button
-              label="CONTINUE"
-              arrow={true}
-              variant="cream"
+          <View style={styles.bottomActions}>
+            <HostPillButton
+              label="Continue"
+              variant="paper"
               disabled={!isComplete}
               onPress={() => onContinue(cleanUsername)}
-              style={styles.continueBtn}
             />
-
-            <Button
-              label="Skip, I'll fill it in myself"
-              variant="outline-cream"
-              onPress={onSkip}
-              style={styles.skipBtn}
-            />
+            <TouchableOpacity style={styles.skipWrap} onPress={onSkip} activeOpacity={0.75}>
+              <Text style={styles.skipText}>Skip, I&apos;ll fill it in myself</Text>
+            </TouchableOpacity>
           </View>
-        </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </HostFadeScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.black,
+  root: { flex: 1, backgroundColor: HOST_COLORS.black },
+  flexOne: { flex: 1 },
+  scrollContent: {
+    paddingHorizontal: 22,
+    paddingTop: 22,
+    paddingBottom: 24,
   },
-  keyboardContainer: {
-    flex: 1,
-  },
-  content: {
-    flex: 1,
-    paddingHorizontal: spacing.gutter,
-    justifyContent: 'space-between',
-  },
-  headlineContainer: {
-    marginTop: 8,
-  },
-  headlineCream: {
-    fontFamily: typography.posterLg.fontFamily,
-    fontSize: 44,
-    lineHeight: 44,
-    letterSpacing: 0.2,
-    textTransform: 'uppercase',
-    color: colors.cream,
-  },
-  headlineOrange: {
-    fontFamily: typography.posterLg.fontFamily,
-    fontSize: 44,
-    lineHeight: 44,
-    letterSpacing: 0.2,
-    textTransform: 'uppercase',
-    color: colors.orange,
+  heading: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 32,
+    color: HOST_COLORS.paper,
+    lineHeight: 36,
   },
   subtitle: {
-    ...typography.body,
-    color: colors.mutedOnBlack,
-    marginTop: 10,
-    maxWidth: 340,
-  },
-  inputSection: {
-    marginTop: 44,
-  },
-  fieldLabel: {
-    ...typography.chip,
-    color: colors.dimOnBlack,
     fontSize: 14,
-    marginBottom: 8,
-    letterSpacing: 0.6,
+    lineHeight: 20,
+    color: HOST_COLORS.grey,
+    fontFamily: HOST_FONTS.regular,
+    marginTop: 6,
+    marginBottom: 28,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    borderBottomWidth: 1.5,
+    borderBottomColor: HOST_COLORS.dividerOnDark,
+    paddingVertical: 10,
+    gap: 8,
   },
-  atSign: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 40,
-    lineHeight: 42,
-    color: colors.labelOnCream,
-    marginRight: 6,
+  atPrefix: {
+    fontSize: 26,
+    color: HOST_COLORS.grey,
+    fontFamily: HOST_FONTS.bold,
   },
   usernameInput: {
     flex: 1,
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 40,
-    lineHeight: 42,
-    color: colors.cream,
-    padding: 0,
-    letterSpacing: 0.4,
+    fontSize: 24,
+    color: HOST_COLORS.paper,
+    fontFamily: HOST_FONTS.bold,
   },
-  underline: {
-    height: 2,
-    backgroundColor: colors.cream,
-    marginTop: 8,
+  helperText: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: HOST_COLORS.greyDim,
+    fontFamily: HOST_FONTS.regular,
+    marginTop: 14,
   },
-  checkList: {
-    marginTop: 22,
+  bottomActions: {
+    paddingHorizontal: 20,
+    paddingBottom: 24,
     gap: 14,
   },
-  checkItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  skipWrap: {
+    alignSelf: 'center',
   },
-  checkCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  checkText: {
-    ...typography.body,
-    fontSize: 14,
-    lineHeight: 18,
-    color: colors.cream,
-    flex: 1,
-  },
-  flexSpacer: {
-    flex: 1,
-  },
-  bottomSection: {
-    paddingBottom: 24,
-  },
-  continueBtn: {
-    marginBottom: 12,
-  },
-  skipBtn: {
-    marginBottom: 4,
+  skipText: {
+    fontSize: 13.5,
+    color: HOST_COLORS.grey,
+    fontFamily: HOST_FONTS.semibold,
+    textDecorationLine: 'underline',
   },
 });

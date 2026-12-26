@@ -1,5 +1,5 @@
-import React from 'react';
-import { TouchableOpacity, Text, StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { TouchableOpacity, Text, StyleSheet, View, Animated } from 'react-native';
 import { colors, borderRadius } from '../../theme';
 
 interface RadioButtonProps {
@@ -17,29 +17,68 @@ export const RadioButton: React.FC<RadioButtonProps> = ({
   subtitle,
   disabled = false,
 }) => {
+  const pressScale = useRef(new Animated.Value(1)).current;
+  const dotScale = useRef(new Animated.Value(selected ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (selected) {
+      dotScale.setValue(0.3);
+      Animated.spring(dotScale, {
+        toValue: 1,
+        friction: 6,
+        tension: 150,
+        useNativeDriver: true,
+      }).start();
+    } else {
+      dotScale.setValue(0);
+    }
+  }, [dotScale, selected]);
+
+  const handlePressIn = () => {
+    Animated.spring(pressScale, {
+      toValue: 0.97,
+      speed: 50,
+      bounciness: 0,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(pressScale, {
+      toValue: 1,
+      speed: 36,
+      bounciness: 4,
+      useNativeDriver: true,
+    }).start();
+  };
+
   return (
-    <TouchableOpacity
-      activeOpacity={0.7}
-      disabled={disabled}
-      onPress={onSelect}
-      style={[
-        styles.container,
-        selected && styles.containerSelected,
-        disabled && styles.disabled,
-      ]}
-    >
-      <View style={[styles.outerCircle, selected && styles.outerCircleSelected]}>
-        {selected && <View style={styles.innerDot} />}
-      </View>
-      <View style={styles.textContainer}>
-        {typeof label === 'string' ? (
-          <Text style={[styles.label, selected && styles.labelSelected]}>{label}</Text>
-        ) : (
-          label
-        )}
-        {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
-      </View>
-    </TouchableOpacity>
+    <Animated.View style={{ transform: [{ scale: pressScale }] }}>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        disabled={disabled}
+        onPress={onSelect}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        style={[
+          styles.container,
+          selected && styles.containerSelected,
+          disabled && styles.disabled,
+        ]}
+      >
+        <View style={[styles.outerCircle, selected && styles.outerCircleSelected]}>
+          {selected && <Animated.View style={[styles.innerDot, { transform: [{ scale: dotScale }] }]} />}
+        </View>
+        <View style={styles.textContainer}>
+          {typeof label === 'string' ? (
+            <Text style={[styles.label, selected && styles.labelSelected]}>{label}</Text>
+          ) : (
+            label
+          )}
+          {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
+        </View>
+      </TouchableOpacity>
+    </Animated.View>
   );
 };
 

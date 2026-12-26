@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -6,17 +6,21 @@ import {
   ScrollView,
   TouchableOpacity,
   Alert,
-  Platform,
+  Image,
+  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Defs, LinearGradient as SvgLinearGradient, Stop, Rect } from 'react-native-svg';
-import QRCode from 'react-native-qrcode-svg';
-import { AltCrewIcon } from '../../components/common/AltCrewGraphics';
+import { useApp } from '../../store/AppContext';
+import { ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { resolveEventCoverSource } from '../../services/apiClient';
+import { STONE_BG } from '../tickets/BookingConfirmationViews';
+
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
 
 export interface Screen77DeleteAccountProps {
   onBack?: () => void;
   onGoToTickets?: () => void;
-  onConfirmDelete?: () => void;
+  onConfirmDelete?: () => Promise<void> | void;
   onNavigateBoard9Screen?: (screenId: string) => void;
 }
 
@@ -26,405 +30,251 @@ export const Screen77DeleteAccount: React.FC<Screen77DeleteAccountProps> = ({
   onConfirmDelete,
   onNavigateBoard9Screen,
 }) => {
+  const { tickets } = useApp();
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+
+  const pendingTickets = (tickets || [])
+    .filter((t) => t.status !== 'past' && !dismissedIds.includes(t.id))
+    .map((t) => ({
+      id: t.id,
+      title: t.eventTitle || 'Upcoming event',
+      meta: [t.eventDateDisplay || t.eventDate, t.eventTime, t.eventLocation].filter(Boolean).join(', '),
+      poster: resolveEventCoverSource(t.eventCoverImage, DiscoverPoster1),
+    }));
+
+  const canDelete = pendingTickets.length === 0;
+
+  const handleTicketAction = (id: string, kind: 'refund' | 'pass') => {
+    if (onNavigateBoard9Screen) {
+      onNavigateBoard9Screen(kind === 'refund' ? '48_cancel_refund' : '49_pass_it_on');
+      return;
+    }
+    if (onGoToTickets) {
+      onGoToTickets();
+      return;
+    }
+    setDismissedIds((prev) => [...prev, id]);
+  };
+
   const handleDeletePress = () => {
+    if (!canDelete) {
+      Alert.alert(
+        'Sort out upcoming tickets first',
+        `You still have ${pendingTickets.length} upcoming tickets. Cancel them for a refund or pass them to a friend first.`
+      );
+      return;
+    }
+
     Alert.alert(
-      'Tickets Still Active',
-      'You have 2 active tickets. Please cancel them or transfer them to friends before deleting your account.',
+      'Delete account?',
+      'Your photos will leave every album and your phone number will be removed within 30 days.',
       [
-        { text: 'Go to Tickets', onPress: onGoToTickets },
+        { text: 'Keep my account', style: 'cancel' },
         {
-          text: 'Force Delete Anyway',
+          text: 'Delete account',
           style: 'destructive',
-          onPress: () => {
-            if (onConfirmDelete) onConfirmDelete();
+          onPress: async () => {
+            try {
+              await onConfirmDelete?.();
+            } catch (err: any) {
+              Alert.alert('Delete Failed', err?.message || 'Could not delete your account.');
+            }
           },
         },
-        { text: 'Cancel', style: 'cancel' },
       ]
     );
   };
 
   return (
-    <View style={styles.container}>
+    <View style={styles.root}>
+      <StatusBar barStyle="dark-content" />
+
+      <View style={styles.topBar}>
+        <TouchableOpacity style={styles.whiteCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="chevron-back" size={18} color="#111214" />
+        </TouchableOpacity>
+      </View>
+
       <ScrollView
+        style={styles.flexOne}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Back Button */}
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={onBack}
-          activeOpacity={0.8}
-        >
-          <Ionicons name="chevron-back" size={20} color="#08090C" />
-        </TouchableOpacity>
-
-        {/* Title: DELETE YOUR ACCOUNT? */}
-        <View style={styles.headerTitleRow}>
-          <Text style={styles.titleCream}>DELETE YOUR </Text>
-          <Text style={styles.titleOrange}>ACCOUNT?</Text>
-        </View>
-
-        {/* Warning Subtitle */}
-        <Text style={styles.warningSubtitle}>
-          First, sort out your 2 upcoming tickets. Cancel them for a refund or pass them to a friend.
+        <Text style={styles.heading}>Delete your account?</Text>
+        <Text style={styles.subtitle}>
+          {pendingTickets.length > 0
+            ? `First, sort out your ${pendingTickets.length} upcoming ${pendingTickets.length === 1 ? 'ticket' : 'tickets'}. Cancel them for a refund or pass them to a friend.`
+            : "Once you're ready, deleting removes your account and unlinks your photos from shared albums."}
         </Text>
 
-        {/* --- TICKET CARD 1: SUNDAY SUNRISE 10K --- */}
-        <View style={styles.ticketCard}>
-          <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
-            <Defs>
-              <SvgLinearGradient id="ticketGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
-                <Stop offset="0%" stopColor="#EC4899" />
-                <Stop offset="50%" stopColor="#F97316" />
-                <Stop offset="100%" stopColor="#06B6D4" />
-              </SvgLinearGradient>
-            </Defs>
-            <Rect width="100%" height="100%" fill="url(#ticketGrad1)" rx="16" />
-          </Svg>
+        {/* Upcoming Ticket Blocker Cards */}
+        <View style={styles.ticketsList}>
+          {pendingTickets.map((tkt) => (
+            <View key={tkt.id} style={styles.ticketCard}>
+              <Image source={tkt.poster} style={styles.ticketThumb} resizeMode="cover" />
+              <View style={styles.flexOne}>
+                <Text style={styles.ticketTitle}>{tkt.title}</Text>
+                <Text style={styles.ticketMeta}>{tkt.meta}</Text>
 
-          <View style={styles.ticketLeftCol}>
-            <View style={styles.crewBadgeRow}>
-              <View style={styles.orangeDot}>
-                <Ionicons name="ellipse" size={8} color="#FF6B00" />
+                <View style={styles.ticketLinksRow}>
+                  <TouchableOpacity
+                    onPress={() => handleTicketAction(tkt.id, 'refund')}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.actionUnderline}>Refund</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => handleTicketAction(tkt.id, 'pass')}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.actionUnderline}>Pass on</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-              <Text style={styles.crewNameText}>STRIDE COLLECTIVE</Text>
             </View>
-            <Text style={styles.ticketTitleText}>SUNDAY SUNRISE 10K</Text>
-            <Text style={styles.ticketMetaText}>SUN, 12 OCT · 5:30 AM · GATE 2</Text>
-          </View>
-
-          {/* Perforation divider */}
-          <View style={styles.ticketDivider}>
-            <View style={styles.notchTop} />
-            <View style={styles.dashedLine} />
-            <View style={styles.notchBottom} />
-          </View>
-
-          {/* Ticket Right: QR */}
-          <View style={styles.ticketRightCol}>
-            <View style={styles.qrWhiteBox}>
-              <QRCode value="ALTCREW-TKT-10K" size={40} color="#08090C" backgroundColor="transparent" />
-            </View>
-            <AltCrewIcon size={14} style={{ marginTop: 4 }} />
-          </View>
+          ))}
         </View>
 
-        {/* --- TICKET CARD 2: RIDGE TREK 12K --- */}
-        <View style={styles.ticketCard}>
-          <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
-            <Defs>
-              <SvgLinearGradient id="ticketGrad2" x1="0%" y1="0%" x2="100%" y2="100%">
-                <Stop offset="0%" stopColor="#A855F7" />
-                <Stop offset="50%" stopColor="#EC4899" />
-                <Stop offset="100%" stopColor="#06B6D4" />
-              </SvgLinearGradient>
-            </Defs>
-            <Rect width="100%" height="100%" fill="url(#ticketGrad2)" rx="16" />
-          </Svg>
-
-          <View style={styles.ticketLeftCol}>
-            <View style={styles.crewBadgeRow}>
-              <View style={styles.orangeDot}>
-                <Ionicons name="ellipse" size={8} color="#FF6B00" />
-              </View>
-              <Text style={styles.crewNameText}>STRIDE COLLECTIVE</Text>
-            </View>
-            <Text style={styles.ticketTitleText}>RIDGE TREK 12K</Text>
-            <Text style={styles.ticketMetaText}>SUN, 26 OCT · 5:00 AM</Text>
-          </View>
-
-          {/* Perforation divider */}
-          <View style={styles.ticketDivider}>
-            <View style={styles.notchTop} />
-            <View style={styles.dashedLine} />
-            <View style={styles.notchBottom} />
-          </View>
-
-          {/* Ticket Right: QR */}
-          <View style={styles.ticketRightCol}>
-            <View style={styles.qrWhiteBox}>
-              <QRCode value="ALTCREW-TKT-12K" size={40} color="#08090C" backgroundColor="transparent" />
-            </View>
-            <AltCrewIcon size={14} style={{ marginTop: 4 }} />
-          </View>
-        </View>
-
-
-        {/* Explanatory Consequence Copy */}
-        <Text style={styles.consequenceText}>
-          After that, deleting removes your name, number, photo and shoe locker. Photos you added to open flash albums are removed too.
+        <Text style={styles.footnote}>
+          Once these are done, deleting takes one tap. Your photos leave every album and your number is removed within 30 days.
         </Text>
+      </ScrollView>
 
-        {/* Spacer */}
-        <View style={{ flex: 1, minHeight: 30 }} />
-
-        {/* --- PRIMARY CTA: GO TO MY TICKETS  → --- */}
+      <View style={styles.bottomActions}>
         <TouchableOpacity
-          style={styles.goToTicketsBtn}
-          onPress={onGoToTickets}
+          style={[styles.deletePillBtn, canDelete && styles.deletePillBtnReady]}
+          onPress={handleDeletePress}
           activeOpacity={0.85}
         >
-          <Text style={styles.goToTicketsBtnText}>GO TO MY TICKETS  →</Text>
+          <Text style={[styles.deletePillText, canDelete && styles.deletePillTextReady]}>
+            Delete account
+          </Text>
         </TouchableOpacity>
 
-        {/* --- SECONDARY LINK: Delete my account --- */}
-        <TouchableOpacity
-          style={styles.deleteLink}
-          onPress={handleDeletePress}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.deleteLinkText}>Delete my account</Text>
+        <TouchableOpacity style={styles.keepWrap} onPress={onBack} activeOpacity={0.75}>
+          <Text style={styles.keepText}>Keep my account</Text>
         </TouchableOpacity>
-
-        {/* Board 9 Quick Switcher Strip */}
-        <View style={styles.boardSwitcherSection}>
-          <Text style={styles.boardSwitcherHeader}>BOARD 9 · SWITCH SCREEN</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.boardSwitcherScroll}>
-            {[
-              { id: '70_you_tab', label: '70 You' },
-              { id: '71_shoe_locker', label: '71 Locker' },
-              { id: '72_add_pair', label: '72 Add Pair' },
-              { id: '73_after_session_prompt', label: '73 Prompt' },
-              { id: '74_shoe_health', label: '74 Health' },
-              { id: '75_edit_profile', label: '75 Edit' },
-              { id: '76_logout', label: '76 Logout' },
-              { id: '77_delete_account', label: '77 Delete' },
-            ].map(btn => (
-              <TouchableOpacity
-                key={btn.id}
-                style={[
-                  styles.boardChip,
-                  btn.id === '77_delete_account' && styles.boardChipActive,
-                ]}
-                onPress={() => onNavigateBoard9Screen && onNavigateBoard9Screen(btn.id)}
-                activeOpacity={0.8}
-              >
-                <Text
-                  style={[
-                    styles.boardChipText,
-                    btn.id === '77_delete_account' && styles.boardChipTextActive,
-                  ]}
-                >
-                  {btn.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-      </ScrollView>
+      </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#08090C',
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'ios' ? 14 : 18,
-    paddingBottom: 110,
-    flexGrow: 1,
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#FFF2DC',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    marginBottom: 6,
-  },
-  titleCream: {
-    fontFamily: 'Anton',
-    fontSize: 28,
-    color: '#FFF2DC',
-    letterSpacing: 0.5,
-  },
-  titleOrange: {
-    fontFamily: 'Anton',
-    fontSize: 28,
-    color: '#FF6B00',
-    letterSpacing: 0.5,
-  },
-  warningSubtitle: {
-    fontFamily: 'Archivo',
-    fontSize: 12,
-    lineHeight: 18,
-    color: '#F59E0B',
-    fontWeight: '700',
-    marginBottom: 20,
-  },
-
-  /* Gradient Ticket Cards */
-  ticketCard: {
-    borderRadius: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    marginBottom: 14,
-    overflow: 'hidden',
-  },
-  ticketLeftCol: {
+  flexOne: {
     flex: 1,
   },
-  crewBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  orangeDot: {
-    marginRight: 4,
-  },
-  crewNameText: {
-    fontFamily: 'Anton',
-    fontSize: 9,
-    color: '#08090C',
-    letterSpacing: 0.4,
-  },
-  ticketTitleText: {
-    fontFamily: 'Anton',
-    fontSize: 16,
-    color: '#08090C',
-    letterSpacing: 0.4,
-    marginBottom: 4,
-  },
-  ticketMetaText: {
-    fontFamily: 'Archivo',
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#08090C',
-    letterSpacing: 0.2,
-  },
-
-  /* Ticket Perforation */
-  ticketDivider: {
-    width: 20,
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginHorizontal: 4,
-  },
-  notchTop: {
-    width: 14,
-    height: 7,
-    borderBottomLeftRadius: 7,
-    borderBottomRightRadius: 7,
-    backgroundColor: '#08090C',
-  },
-  dashedLine: {
-    width: 1,
+  root: {
     flex: 1,
-    borderWidth: 0.5,
-    borderColor: 'rgba(8, 9, 12, 0.4)',
-    borderStyle: 'dashed',
-    marginVertical: 4,
+    backgroundColor: STONE_BG,
   },
-  notchBottom: {
-    width: 14,
-    height: 7,
-    borderTopLeftRadius: 7,
-    borderTopRightRadius: 7,
-    backgroundColor: '#08090C',
-  },
-
-  /* Ticket Right Column */
-  ticketRightCol: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingLeft: 6,
-  },
-  qrWhiteBox: {
-    backgroundColor: '#FFF',
-    padding: 4,
-    borderRadius: 6,
-  },
-
-  /* Consequence Copy */
-  consequenceText: {
-    fontFamily: 'Archivo',
-    fontSize: 11.5,
-    lineHeight: 18,
-    color: '#94A3B8',
-    fontWeight: '600',
-    marginTop: 8,
-    marginBottom: 16,
-  },
-
-  /* CTAs */
-  goToTicketsBtn: {
-    backgroundColor: '#FFF2DC',
-    borderRadius: 24,
-    height: 50,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  goToTicketsBtnText: {
-    fontFamily: 'Anton',
-    fontSize: 16,
-    color: '#08090C',
-    letterSpacing: 0.8,
-  },
-  deleteLink: {
-    alignSelf: 'center',
-    paddingVertical: 6,
-    marginBottom: 14,
-  },
-  deleteLinkText: {
-    fontFamily: 'Archivo',
-    fontSize: 12,
-    color: '#EF4444',
-    fontWeight: '700',
-    textDecorationLine: 'underline',
-  },
-
-  /* Board Switcher */
-  boardSwitcherSection: {
-    marginTop: 16,
+  topBar: {
+    paddingHorizontal: 18,
     paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#1E232F',
-  },
-  boardSwitcherHeader: {
-    fontFamily: 'Anton',
-    fontSize: 11,
-    color: '#64748B',
-    letterSpacing: 0.8,
-    marginBottom: 8,
-  },
-  boardSwitcherScroll: {
-    gap: 6,
     paddingBottom: 6,
   },
-  boardChip: {
-    backgroundColor: '#181B22',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#2C3242',
+  whiteCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  boardChipActive: {
-    backgroundColor: '#FF6B00',
-    borderColor: '#FF6B00',
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 24,
   },
-  boardChipText: {
-    fontFamily: 'Archivo',
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#CBD5E1',
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 28,
+    color: '#111214',
+    lineHeight: 33,
   },
-  boardChipTextActive: {
-    color: '#FFF2DC',
+  subtitle: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 6,
+    marginBottom: 18,
+  },
+  ticketsList: {
+    gap: 12,
+    marginBottom: 18,
+  },
+  ticketCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  ticketThumb: {
+    width: 48,
+    height: 58,
+    borderRadius: 10,
+  },
+  ticketTitle: {
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  ticketMeta: {
+    fontSize: 12,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 2,
+  },
+  ticketLinksRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    marginTop: 8,
+  },
+  actionUnderline: {
+    fontSize: 12.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
+    textDecorationLine: 'underline',
+  },
+  footnote: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+  },
+  bottomActions: {
+    paddingHorizontal: 18,
+    paddingBottom: 22,
+    gap: 12,
+  },
+  deletePillBtn: {
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#DFDED8',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deletePillBtnReady: {
+    backgroundColor: '#B32B23',
+  },
+  deletePillText: {
+    color: '#95948F',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  deletePillTextReady: {
+    color: '#FFFFFF',
+  },
+  keepWrap: {
+    alignSelf: 'center',
+  },
+  keepText: {
+    fontSize: 13.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
+    textDecorationLine: 'underline',
   },
 });

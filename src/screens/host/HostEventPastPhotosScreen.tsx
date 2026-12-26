@@ -9,37 +9,28 @@ import {
   TouchableOpacity,
   Image,
   Alert,
-  Dimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import { StepHeader, Button, Sticker } from '../../components/headliner';
-
-const GRID_GAP = 8;
-const GRID_COLS = 3;
-const screenWidth = Dimensions.get('window').width;
-const gridPadding = spacing.gutter * 2;
-const cellSize = Math.floor(
-  (Math.min(screenWidth, 460) - gridPadding - GRID_GAP * (GRID_COLS - 1)) / GRID_COLS
-);
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { EventBuilderHeader, STONE_BG } from './EventBuilderHeader';
 
 export interface HostEventPastPhotosScreenProps {
   initialPhotos?: string[];
+  eventName?: string;
   onBack: () => void;
+  onExitBuilder?: () => void;
+  onDeleteDraft?: () => void;
   onNext: (photos: string[]) => void;
   onSkip?: () => void;
 }
 
 export const HostEventPastPhotosScreen: React.FC<HostEventPastPhotosScreenProps> = ({
   initialPhotos = [],
+  eventName,
   onBack,
+  onExitBuilder,
+  onDeleteDraft,
   onNext,
   onSkip,
 }) => {
@@ -51,134 +42,136 @@ export const HostEventPastPhotosScreen: React.FC<HostEventPastPhotosScreenProps>
       if (status !== 'granted') {
         Alert.alert(
           'Permission needed',
-          'Photo library access is required to choose past event photos.',
-          [{ text: 'OK' }]
+          'Photo library access is required to choose past event photos.'
         );
         return;
       }
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsMultipleSelection: true,
-        selectionLimit: 12,
-        quality: 0.85,
+        selectionLimit: 25,
+        quality: 0.72,
+        base64: true,
       });
       if (!result.canceled && result.assets?.length) {
-        const uris = result.assets.map(a => a.uri);
-        setPhotos(prev => {
-          const merged = [...prev, ...uris];
-          return merged.slice(0, 12);
-        });
+        const uris = result.assets
+          .map((a) => (a.base64 ? `data:image/jpeg;base64,${a.base64}` : a.uri))
+          .filter(Boolean);
+        setPhotos((prev) => Array.from(new Set([...prev, ...uris])).slice(0, 30));
       }
     } catch {
-      Alert.alert('Gallery error', 'Could not open your photo library.');
+      Alert.alert('Upload', 'Could not open your photo library.');
     }
   }, []);
 
-  const removePhoto = (index: number) => {
-    setPhotos(prev => prev.filter((_, i) => i !== index));
+  const removePhotoAt = (idx: number) => {
+    setPhotos((prev) => prev.filter((_, i) => i !== idx));
   };
-
-  const hasPhotos = photos.length > 0;
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="light-content" />
       <View style={styles.container}>
-        {/* Step progress header with back arrow */}
-        <StepHeader currentStep={7} totalSteps={9} onBack={onBack} icon="back" />
+        <EventBuilderHeader
+          currentStep={6}
+          totalSteps={8}
+          onBack={onBack}
+          onExitBuilder={onExitBuilder}
+          onDeleteDraft={onDeleteDraft}
+          eventName={eventName}
+        />
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           bounces={false}
           showsVerticalScrollIndicator={false}
         >
-          {!hasPhotos ? (
-            /* ── Screen 20p: empty state ── */
-            <>
-              {/* Headline row: title + OPTIONAL sticker */}
-              <View style={styles.headlineRow}>
-                <View style={styles.headlineTextCol}>
-                  <Text style={styles.titleCream}>PAST EVENT</Text>
-                  <Text style={styles.titleOrange}>PHOTOS?</Text>
-                </View>
-                <Sticker text="OPTIONAL" color={colors.orange} rotation="-6deg" />
-              </View>
-
-              {/* Subtitle */}
+          {photos.length === 0 ? (
+            /* H26b: Past event photos empty state */
+            <View>
+              <Text style={styles.heading}>Past event photos</Text>
               <Text style={styles.subtitle}>
-                They show on your event page once it is live. People book more when they can see what a morning with you looks like.
+                They show on your event page once it&apos;s live. People book more when they can see what a morning with you looks like.
               </Text>
 
-              {/* Dashed choose box */}
               <TouchableOpacity
-                style={styles.chooseBox}
                 onPress={pickPhotos}
-                activeOpacity={0.85}
-                accessibilityRole="button"
-                accessibilityLabel="Choose photos from gallery"
+                activeOpacity={0.86}
+                style={styles.uploadDropCard}
               >
-                <View style={styles.plusCircle}>
-                  <Ionicons name="add" size={28} color={colors.black} />
-                </View>
-                <Text style={styles.chooseBoxLabel}>CHOOSE PHOTOS</Text>
+                <Ionicons name="images-outline" size={26} color="#111214" />
+                <Text style={styles.uploadDropText}>Up to 30, from your phone</Text>
               </TouchableOpacity>
 
-              {/* Disclaimer */}
-              <Text style={styles.disclaimer}>
-                Only photos you think is ok are allowed to share.
+              <Text style={styles.captionText}>
+                Only photos you took or are allowed to share.
               </Text>
-            </>
+            </View>
           ) : (
-            /* ── Screen 20q: has photos ── */
-            <>
-              <Text style={styles.titleCream}>LOOKING</Text>
-              <Text style={styles.titleOrange}>GOOD</Text>
+            /* H26c: Past photos picked */
+            <View>
+              <Text style={styles.heading}>
+                {photos.length} {photos.length === 1 ? 'photo' : 'photos'} added
+              </Text>
 
-              <View style={styles.countRow}>
-                <Text style={styles.photoCount}>{photos.length} PHOTOS</Text>
-                <TouchableOpacity onPress={pickPhotos} activeOpacity={0.75}>
-                  <Text style={styles.addMoreLink}>+ ADD MORE</Text>
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.grid}>
-                {photos.map((uri, index) => (
-                  <View key={`${uri}-${index}`} style={styles.gridCell}>
-                    <Image source={{ uri }} style={styles.gridImage} resizeMode="cover" />
-                    <TouchableOpacity
-                      style={styles.removeBtn}
-                      onPress={() => removePhoto(index)}
-                      accessibilityLabel="Remove photo"
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    >
-                      <Ionicons name="close" size={14} color={colors.black} />
-                    </TouchableOpacity>
-                  </View>
+              <View style={styles.photosGrid}>
+                {photos.map((uri, idx) => (
+                  <TouchableOpacity
+                    key={`${uri}-${idx}`}
+                    onLongPress={() => removePhotoAt(idx)}
+                    activeOpacity={0.9}
+                    style={styles.photoCell}
+                  >
+                    <Image source={{ uri }} style={styles.photoImg} resizeMode="cover" />
+                  </TouchableOpacity>
                 ))}
               </View>
 
-              <Text style={styles.gridCaption}>
-                They appear under 'Past events' on the event page. People in them can ask you to take them down, and you can remove any photo later.
+              <TouchableOpacity
+                onPress={pickPhotos}
+                activeOpacity={0.86}
+                style={styles.addMorePill}
+              >
+                <Ionicons name="add" size={18} color="#111214" />
+                <Text style={styles.addMoreText}>Add more</Text>
+              </TouchableOpacity>
+
+              <Text style={styles.captionText}>
+                They appear under &quot;Past events&quot; on the event page. People in them can ask you to take them down.
               </Text>
-            </>
+            </View>
           )}
         </ScrollView>
 
-        {/* Bottom action buttons */}
-        <View style={styles.bottomSection}>
-          <Button
-            label={hasPhotos ? 'NEXT' : 'CHOOSE PHOTOS'}
-            arrow={true}
-            variant="cream"
-            onPress={hasPhotos ? () => onNext(photos) : pickPhotos}
-          />
-          {!hasPhotos && (
+        <View style={styles.bottomBar}>
+          {photos.length === 0 ? (
+            <>
+              <TouchableOpacity
+                onPress={pickPhotos}
+                activeOpacity={0.88}
+                style={styles.blackPillBtn}
+              >
+                <Text style={styles.blackPillText}>Choose photos</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => {
+                  if (onSkip) onSkip();
+                  else onNext([]);
+                }}
+                activeOpacity={0.75}
+                style={styles.skipBtn}
+              >
+                <Text style={styles.skipText}>Skip for now</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
             <TouchableOpacity
-              onPress={() => (onSkip ? onSkip() : onNext([]))}
-              style={styles.skipTouch}
-              activeOpacity={0.75}
+              onPress={() => onNext(photos)}
+              activeOpacity={0.88}
+              style={styles.blackPillBtn}
             >
-              <Text style={styles.skipText}>Skip for now</Text>
+              <Text style={styles.blackPillText}>Next</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -190,161 +183,110 @@ export const HostEventPastPhotosScreen: React.FC<HostEventPastPhotosScreenProps>
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: STONE_BG,
   },
   scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
+    paddingHorizontal: 20,
+    paddingTop: 14,
     paddingBottom: 24,
   },
-  /* ─── Headline ─── */
-  headlineRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: '#F3F4F2',
     marginBottom: 12,
   },
-  headlineTextCol: {
-    flex: 1,
-    paddingRight: 8,
-  },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.cream,
-    letterSpacing: 0.3,
-  },
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.orange,
-    letterSpacing: 0.3,
-  },
-  /* ─── Subtitle ─── */
   subtitle: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.cream,
-    opacity: 0.88,
-    marginBottom: 28,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#B9BCBF',
+    marginBottom: 20,
   },
-  /* ─── Dashed choose box (20p) ─── */
-  chooseBox: {
-    borderWidth: 2,
-    borderColor: colors.cream,
-    borderStyle: 'dashed',
-    borderRadius: radius.card,
-    minHeight: 200,
+  uploadDropCard: {
+    height: 170,
+    borderRadius: 22,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 14,
     gap: 10,
   },
-  plusCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: colors.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
+  uploadDropText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#111214',
   },
-  chooseBoxLabel: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 16,
-    color: colors.cream,
-    letterSpacing: 1.6,
-  },
-  disclaimer: {
-    fontFamily: typography.info.fontFamily,
+  captionText: {
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 12,
     lineHeight: 17,
-    color: '#8A8A8A',
-    textAlign: 'center',
+    color: '#B9BCBF',
+    marginTop: 12,
   },
-  /* ─── Photo count row (20q) ─── */
-  countRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 6,
-    marginBottom: 14,
-  },
-  photoCount: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 13,
-    color: colors.cream,
-    letterSpacing: 1,
-  },
-  addMoreLink: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 13,
-    color: colors.orange,
-    letterSpacing: 0.8,
-  },
-  /* ─── Photo grid (20q) ─── */
-  grid: {
+  photosGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: GRID_GAP,
-    marginBottom: 16,
+    gap: 8,
+    marginTop: 4,
+    marginBottom: 14,
   },
-  gridCell: {
-    width: cellSize,
-    height: cellSize,
-    borderRadius: 12,
+  photoCell: {
+    width: '31.6%',
+    aspectRatio: 1,
+    borderRadius: 14,
     overflow: 'hidden',
-    borderWidth: borders.standard,
-    borderColor: colors.black,
-    backgroundColor: '#1E1E1E',
+    backgroundColor: '#E5E3DB',
   },
-  gridImage: {
+  photoImg: {
     width: '100%',
     height: '100%',
   },
-  removeBtn: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.cream,
+  addMorePill: {
+    height: 48,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  addMoreText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
+    color: '#111214',
+  },
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 22,
+  },
+  blackPillBtn: {
+    height: 56,
+    borderRadius: 999,
+    backgroundColor: '#F3F4F2',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  gridCaption: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 13,
-    lineHeight: 20,
-    color: '#8A8A8A',
-    textAlign: 'center',
+  blackPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15.5,
+    color: '#0A0A0B',
   },
-  /* ─── Bottom section ─── */
-  bottomSection: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 28,
-    paddingTop: 8,
-  },
-  skipTouch: {
-    marginTop: 16,
-    alignItems: 'center',
+  skipBtn: {
+    alignSelf: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    marginTop: 4,
   },
   skipText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    color: colors.cream,
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#F3F4F2',
     textDecorationLine: 'underline',
   },
 });
-
-export default HostEventPastPhotosScreen;

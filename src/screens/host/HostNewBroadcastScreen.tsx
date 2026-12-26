@@ -8,17 +8,12 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  Alert,
   Modal,
   Pressable,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-} from '../../theme/headliner';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG } from '../../features/tickets/BookingConfirmationViews';
 
 export interface HostNewBroadcastScreenProps {
   crewName?: string;
@@ -40,8 +35,27 @@ export interface HostNewBroadcastScreenProps {
   }) => void;
 }
 
+const getInitials = (name: string): string => {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'AC';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+};
+
+const formatCrewName = (raw: string): string => {
+  const cleaned = (raw || 'Your Crew').trim();
+  if (!cleaned) return 'Your Crew';
+  if (cleaned === cleaned.toUpperCase()) {
+    return cleaned
+      .split(/\s+/)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .join(' ');
+  }
+  return cleaned;
+};
+
 export const HostNewBroadcastScreen: React.FC<HostNewBroadcastScreenProps> = ({
-  crewName = 'YOUR CREW',
+  crewName = '',
   initialTitle = '',
   initialMessage = '',
   initialTargetId = 'everyone',
@@ -50,315 +64,237 @@ export const HostNewBroadcastScreen: React.FC<HostNewBroadcastScreenProps> = ({
   onClose,
   onSend,
 }) => {
-  const [title, setTitle] = useState(initialTitle);
-  const [message, setMessage] = useState(initialMessage);
-  const [selectedTargetId, setSelectedTargetId] =
-    useState<'everyone' | 'members' | 'going'>(initialTargetId);
-  const [confirmSheetVisible, setConfirmSheetVisible] = useState(
-    initialShowConfirmSheet
+  const [title, setTitle] = useState(initialTitle || '');
+  const [message, setMessage] = useState(initialMessage || '');
+  const [selectedTargetId, setSelectedTargetId] = useState<'everyone' | 'members' | 'going'>(
+    initialTargetId || 'everyone'
   );
+  const [confirmSheetVisible, setConfirmSheetVisible] = useState(initialShowConfirmSheet);
 
-  // Recipient counts per target group
   const counts = {
     everyone: recipientCounts?.everyone ?? 0,
-    members: recipientCounts?.members ?? 0,
     going: recipientCounts?.going ?? 0,
+    members: recipientCounts?.members ?? 0,
   };
 
   const recipientCount = counts[selectedTargetId];
+  const displayCrew = formatCrewName(crewName);
+  const initials = getInitials(displayCrew);
+  const isValid = title.trim().length > 0 && message.trim().length > 0;
 
-  // Title casing crew display name (e.g. Stride Collective)
-  const formattedCrewName = crewName
-    ? crewName
-        .split(' ')
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-        .join(' ')
-    : 'Your Crew';
-
-  const handleOpenConfirm = () => {
-    if (!title.trim()) {
-      Alert.alert('Title required', 'Please enter a title for your broadcast.');
-      return;
-    }
-    if (!message.trim()) {
-      Alert.alert('Message required', 'Please enter a broadcast message.');
-      return;
-    }
-
-    setConfirmSheetVisible(true);
-  };
-
-  const handleConfirmSendNow = () => {
-    setConfirmSheetVisible(false);
-    onSend({
-      title: title.trim(),
-      message: message.trim(),
-      targetId: selectedTargetId,
-      recipientCount,
-    });
-  };
+  const targetOptions: {
+    id: 'everyone' | 'going' | 'members';
+    title: string;
+    subtitle: string;
+    count: number;
+  }[] = [
+    {
+      id: 'everyone',
+      title: 'All crew followers',
+      subtitle: `${counts.everyone} ${counts.everyone === 1 ? 'person' : 'people'} in your crew`,
+      count: counts.everyone,
+    },
+    {
+      id: 'going',
+      title: 'Next event guests',
+      subtitle: `${counts.going} ${counts.going === 1 ? 'person' : 'people'} registered`,
+      count: counts.going,
+    },
+    {
+      id: 'members',
+      title: 'Paid members only',
+      subtitle: `${counts.members} active ${counts.members === 1 ? 'member' : 'members'}`,
+      count: counts.members,
+    },
+  ];
+  const selectedOption = targetOptions.find((t) => t.id === selectedTargetId) || targetOptions[0];
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="dark-content" />
       <View style={styles.container}>
-        {/* Top Header: Close Button on Left, Watermark Crew Name on Right */}
-        <View style={styles.topBar}>
+        {/* Top Bar */}
+        <View style={styles.topHeader}>
           <TouchableOpacity
             onPress={onClose}
-            style={styles.closeBtnCircle}
-            activeOpacity={0.8}
+            activeOpacity={0.82}
+            style={styles.closeCircleBtn}
             accessibilityRole="button"
-            accessibilityLabel="Close broadcast"
+            accessibilityLabel="Close"
           >
-            <Ionicons name="close" size={22} color={colors.black} />
+            <Ionicons name="close" size={20} color="#111214" />
           </TouchableOpacity>
-
-          <Text style={styles.crewWatermarkText}>
-            {crewName.toUpperCase()}
-          </Text>
+          <Text style={styles.headerTitle}>New broadcast</Text>
+          <View style={styles.headerSpacer} />
         </View>
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           bounces={false}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {/* Main Title: NEW (cream) BROADCAST (orange) */}
-          <View style={styles.titleRow}>
-            <Text style={styles.titleCream}>NEW </Text>
-            <Text style={styles.titleOrange}>BROADCAST</Text>
+          <Text style={styles.sectionLabel}>Choose who receives this update</Text>
+          <View style={styles.audienceStack}>
+            {targetOptions.map((opt) => {
+              const active = selectedTargetId === opt.id;
+              return (
+                <TouchableOpacity
+                  key={opt.id}
+                  onPress={() => setSelectedTargetId(opt.id)}
+                  activeOpacity={0.85}
+                  style={[styles.audienceCard, active && styles.audienceCardActive]}
+                >
+                  <View style={styles.audienceCopy}>
+                    <Text style={[styles.targetText, active && styles.targetTextActive]}>
+                      {opt.title}
+                    </Text>
+                    <Text style={[styles.audienceSub, active && styles.audienceSubActive]}>
+                      {opt.subtitle}
+                    </Text>
+                  </View>
+                  <View style={[styles.countBadge, active && styles.countBadgeActive]}>
+                    <Text style={[styles.countBadgeText, active && styles.countBadgeTextActive]}>
+                      {opt.count}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
-          {/* Section 1: TITLE */}
-          <Text style={styles.sectionLabel}>TITLE</Text>
-          <View style={styles.titleInputCard}>
+          <Text style={styles.fieldLabel}>Title</Text>
+          <View style={styles.inputCard}>
             <TextInput
+              style={styles.textInput}
               value={title}
               onChangeText={setTitle}
-              placeholder="e.g. Schedule update or route info"
-              placeholderTextColor="#888888"
-              style={styles.titleInputText}
+              placeholder="Broadcast title"
+              placeholderTextColor="#9A9994"
             />
           </View>
 
-          {/* Section 2: SEND TO */}
-          <Text style={styles.sectionLabel}>SEND TO</Text>
-          <View style={styles.chipsContainer}>
-            <View style={styles.chipsRow1}>
-              {/* EVERYONE */}
-              <TouchableOpacity
-                onPress={() => setSelectedTargetId('everyone')}
-                activeOpacity={0.85}
-                style={[
-                  styles.targetChip,
-                  selectedTargetId === 'everyone'
-                    ? styles.chipSelected
-                    : styles.chipUnselected,
-                ]}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selectedTargetId === 'everyone' }}
-                accessibilityLabel={`Send to everyone: ${counts.everyone} people`}
-              >
-                <Text style={styles.chipText}>EVERYONE · {counts.everyone}</Text>
-              </TouchableOpacity>
-
-              {/* PAID MEMBERS */}
-              <TouchableOpacity
-                onPress={() => setSelectedTargetId('members')}
-                activeOpacity={0.85}
-                style={[
-                  styles.targetChip,
-                  selectedTargetId === 'members'
-                    ? styles.chipSelected
-                    : styles.chipUnselected,
-                ]}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selectedTargetId === 'members' }}
-                accessibilityLabel={`Send to paid members: ${counts.members} people`}
-              >
-                <Text style={styles.chipText}>PAID MEMBERS · {counts.members}</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* GOING TO EVENT */}
-            <TouchableOpacity
-              onPress={() => setSelectedTargetId('going')}
-              activeOpacity={0.85}
-              style={[
-                styles.targetChip,
-                styles.chipRow2,
-                selectedTargetId === 'going'
-                  ? styles.chipSelected
-                  : styles.chipUnselected,
-              ]}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selectedTargetId === 'going' }}
-              accessibilityLabel={`Send to people registered: ${counts.going} people`}
-            >
-              <Text style={styles.chipText}>GOING TO EVENT · {counts.going}</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Section 3: MESSAGE */}
-          <Text style={styles.sectionLabel}>MESSAGE</Text>
-          <View style={styles.messageCard}>
+          <Text style={[styles.fieldLabel, { marginTop: 16 }]}>Message</Text>
+          <View style={styles.textAreaCard}>
             <TextInput
+              style={styles.textAreaInput}
               value={message}
               onChangeText={setMessage}
-              placeholder="Write your broadcast message..."
-              placeholderTextColor="#888888"
+              placeholder="Write your update..."
+              placeholderTextColor="#9A9994"
               multiline
-              numberOfLines={4}
               textAlignVertical="top"
-              style={styles.messageInputText}
             />
           </View>
 
-          {/* Audience Notification Pill */}
-          <View style={styles.audiencePill}>
-            <Ionicons
-              name="notifications-outline"
-              size={17}
-              color={colors.cream}
-              style={styles.audienceIcon}
-            />
-            <Text style={styles.audienceText}>
-              <Text style={styles.audienceTextBold}>
-                {recipientCount} people
-              </Text>{' '}
-              will get this as a notification.
-            </Text>
-          </View>
+          <Text style={styles.recipientNote}>
+            {recipientCount > 0
+              ? `Will notify ${recipientCount} ${recipientCount === 1 ? 'person' : 'people'} (${selectedOption.title.toLowerCase()}).`
+              : `No recipients in "${selectedOption.title}" yet — this will still post to your crew feed.`}
+          </Text>
         </ScrollView>
 
-        {/* Bottom CTA Button */}
-        <View style={styles.bottomSection}>
+        <View style={styles.bottomBar}>
           <TouchableOpacity
-            onPress={handleOpenConfirm}
-            style={styles.sendBtn}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Send broadcast"
+            onPress={() => {
+              if (isValid) setConfirmSheetVisible(true);
+            }}
+            disabled={!isValid}
+            activeOpacity={0.88}
+            style={[styles.blackPillBtn, !isValid && styles.blackPillBtnDisabled]}
           >
-            <View style={styles.sendBtnContent}>
-              <Text style={styles.sendBtnText}>SEND BROADCAST</Text>
-              <Ionicons
-                name="arrow-forward"
-                size={18}
-                color={colors.black}
-                style={{ marginLeft: 8 }}
-              />
-            </View>
+            <Text style={[styles.blackPillText, !isValid && styles.blackPillTextDisabled]}>
+              Review and send
+            </Text>
           </TouchableOpacity>
         </View>
+      </View>
 
-        {/* ======================================================= */}
-        {/* CONFIRMATION BOTTOM SHEET: "SEND TO 31 PEOPLE?"         */}
-        {/* ======================================================= */}
-        <Modal
-          visible={confirmSheetVisible}
-          transparent
-          animationType="slide"
-          onRequestClose={() => setConfirmSheetVisible(false)}
+      {/* H55: Confirm broadcast sheet */}
+      <Modal
+        visible={confirmSheetVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setConfirmSheetVisible(false)}
+      >
+        <Pressable
+          style={styles.sheetBackdrop}
+          onPress={() => setConfirmSheetVisible(false)}
         >
-          <Pressable
-            style={styles.modalOverlay}
-            onPress={() => setConfirmSheetVisible(false)}
-          >
-            <Pressable
-              style={styles.confirmSheetContainer}
-              onPress={(e) => e.stopPropagation()}
-            >
-              {/* Drag Handle Bar */}
-              <View style={styles.confirmHandleBar} />
+          <Pressable style={styles.sheetCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.handleBar} />
 
-              {/* Title: SEND TO 31 PEOPLE? */}
-              <Text style={styles.confirmTitle}>
-                SEND TO {recipientCount} PEOPLE?
-              </Text>
-
-              {/* Sub-label: THIS IS WHAT THEY'LL SEE */}
-              <Text style={styles.confirmSubLabel}>
-                THIS IS WHAT THEY'LL SEE
-              </Text>
-
-              {/* Notification Preview Card */}
-              <View style={styles.notifCard}>
-                {/* Orange-framed 2x2 Checkerboard Logo */}
-                <View style={styles.checkerLogoBox}>
-                  <View style={styles.checkerLogoGrid}>
-                    <View
-                      style={[
-                        styles.checkerTile,
-                        { backgroundColor: colors.black },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.checkerTile,
-                        { backgroundColor: colors.orange },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.checkerTile,
-                        { backgroundColor: colors.orange },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.checkerTile,
-                        { backgroundColor: colors.black },
-                      ]}
-                    />
-                  </View>
-                </View>
-
-                {/* Notification Text Column */}
-                <View style={styles.notifTextCol}>
-                  <Text style={styles.notifSender}>
-                    {formattedCrewName} · now
-                  </Text>
-                  <Text style={styles.notifTitle} numberOfLines={1}>
-                    {title}
-                  </Text>
-                  <Text style={styles.notifBody} numberOfLines={2}>
-                    {message}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Notice / Warning Text */}
-              <Text style={styles.confirmWarningText}>
-                You can't unsend a broadcast. To fix a mistake, send a new one.
-              </Text>
-
-              {/* Primary Action: SEND NOW */}
-              <TouchableOpacity
-                onPress={handleConfirmSendNow}
-                activeOpacity={0.85}
-                style={styles.sendNowBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Send now"
-              >
-                <Text style={styles.sendNowBtnText}>SEND NOW</Text>
-              </TouchableOpacity>
-
-              {/* Secondary Action: Edit message */}
+            <View style={styles.sheetHeaderRow}>
+              <Text style={styles.sheetTitle}>Send to {recipientCount} people?</Text>
               <TouchableOpacity
                 onPress={() => setConfirmSheetVisible(false)}
-                activeOpacity={0.7}
-                style={styles.editMessageBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Edit message"
+                activeOpacity={0.82}
+                style={styles.sheetCloseCircle}
               >
-                <Text style={styles.editMessageBtnText}>Edit message</Text>
+                <Ionicons name="close" size={18} color="#111214" />
               </TouchableOpacity>
-            </Pressable>
+            </View>
+
+            <Text style={styles.previewEyebrow}>This is what they&apos;ll see</Text>
+
+            {/* Dark Push Notification Preview */}
+            <View style={styles.pushPreviewCard}>
+              <View style={styles.pushBadge}>
+                <Text style={styles.pushBadgeText}>{initials}</Text>
+              </View>
+              <View style={styles.pushCopyCol}>
+                <View style={styles.pushTopRow}>
+                  <Text style={styles.pushSender}>{displayCrew}</Text>
+                  <Text style={styles.pushTime}>now</Text>
+                </View>
+                <Text style={styles.pushTitle} numberOfLines={1}>
+                  {title.trim()}
+                </Text>
+                <Text style={styles.pushBody} numberOfLines={2}>
+                  {message.trim()}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.warningRow}>
+              <Ionicons
+                name="warning-outline"
+                size={15}
+                color="#7A7974"
+                style={{ marginTop: 1 }}
+              />
+              <Text style={styles.warningText}>
+                You can&apos;t unsend a broadcast. To fix a mistake, send a new one.
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              onPress={() => {
+                setConfirmSheetVisible(false);
+                onSend({
+                  title: title.trim(),
+                  message: message.trim(),
+                  targetId: selectedTargetId,
+                  recipientCount,
+                });
+              }}
+              activeOpacity={0.88}
+              style={styles.sendNowBtn}
+            >
+              <Ionicons name="megaphone-outline" size={16} color="#FFFFFF" />
+              <Text style={styles.blackPillText}>Send now</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => setConfirmSheetVisible(false)}
+              activeOpacity={0.75}
+              style={styles.editMessageBtn}
+            >
+              <Text style={styles.editMessageText}>Edit message</Text>
+            </TouchableOpacity>
           </Pressable>
-        </Modal>
-      </View>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -366,312 +302,301 @@ export const HostNewBroadcastScreen: React.FC<HostNewBroadcastScreenProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: STONE_BG,
   },
-  topBar: {
+  topHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: spacing.gutter,
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
     paddingTop: 12,
     paddingBottom: 8,
   },
-  closeBtnCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.cream,
+  closeCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  crewWatermarkText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 13,
-    letterSpacing: 0.8,
-    color: '#6A6A6E',
-    textTransform: 'uppercase',
+  headerTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15.5,
+    color: '#111214',
+  },
+  headerSpacer: {
+    width: 40,
   },
   scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
+    paddingHorizontal: 20,
+    paddingTop: 12,
     paddingBottom: 24,
   },
-  titleRow: {
+  sectionLabel: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13.5,
+    color: '#111214',
+    marginBottom: 10,
+  },
+  audienceStack: {
+    gap: 8,
+    marginBottom: 18,
+  },
+  audienceCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 26,
-  },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.orange,
-    letterSpacing: 0.5,
-  },
-  sectionLabel: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    color: '#746D5F',
-    textTransform: 'uppercase',
-    marginBottom: 8,
-  },
-  titleInputCard: {
-    backgroundColor: colors.cream,
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    marginBottom: 22,
+    paddingHorizontal: 15,
+    paddingVertical: 12,
   },
-  titleInputText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.black,
-    padding: 0,
-    outlineStyle: 'none' as any,
+  audienceCardActive: {
+    backgroundColor: '#0F1012',
   },
-  chipsContainer: {
-    marginBottom: 22,
+  audienceCopy: {
+    flex: 1,
+    paddingRight: 10,
   },
-  chipsRow1: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
+  audienceSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#7A7974',
+    marginTop: 2,
   },
-  chipRow2: {
-    alignSelf: 'flex-start',
-    marginTop: 10,
+  audienceSubActive: {
+    color: '#B8B6AE',
   },
-  targetChip: {
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: radius.pill,
+  countBadge: {
+    minWidth: 32,
+    height: 28,
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    backgroundColor: STONE_BG,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chipSelected: {
-    backgroundColor: colors.orange,
+  countBadgeActive: {
+    backgroundColor: 'rgba(255,255,255,0.16)',
   },
-  chipUnselected: {
-    backgroundColor: colors.cream,
+  countBadgeText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 12.5,
+    color: '#111214',
   },
-  chipText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 14,
-    letterSpacing: 0.5,
-    color: colors.black,
-    textTransform: 'uppercase',
+  countBadgeTextActive: {
+    color: '#FFFFFF',
   },
-  messageCard: {
-    backgroundColor: colors.cream,
+  targetText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 13,
+    color: '#111214',
+  },
+  targetTextActive: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    color: '#FFFFFF',
+  },
+  fieldLabel: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 12.5,
+    color: '#6D6C67',
+    marginBottom: 8,
+  },
+  inputCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    height: 52,
+    justifyContent: 'center',
+  },
+  textInput: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 14.5,
+    color: '#111214',
+    padding: 0,
+  },
+  textAreaCard: {
+    backgroundColor: '#FFFFFF',
     borderRadius: 18,
     padding: 16,
     minHeight: 120,
-    marginBottom: 16,
   },
-  messageInputText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.black,
+  textAreaInput: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14.5,
+    lineHeight: 20,
+    color: '#111214',
+    minHeight: 88,
     padding: 0,
-    outlineStyle: 'none' as any,
   },
-  audiencePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: colors.cream,
-    borderRadius: radius.pill,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    marginBottom: 16,
+  recipientNote: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#7A7974',
+    marginTop: 10,
   },
-  audienceIcon: {
-    marginRight: 10,
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 22,
   },
-  audienceText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 13,
-    color: colors.cream,
-    letterSpacing: 0.2,
-  },
-  audienceTextBold: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 13,
-    color: colors.cream,
-    fontWeight: '700',
-  },
-  bottomSection: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 24,
-    paddingTop: 8,
-  },
-  sendBtn: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.pill,
-    paddingVertical: 16,
+  blackPillBtn: {
+    height: 56,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sendBtnContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+  blackPillBtnDisabled: {
+    backgroundColor: '#DCDAD2',
   },
-  sendBtnText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 18,
-    letterSpacing: 0.8,
-    color: colors.black,
-    textTransform: 'uppercase',
+  blackPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15.5,
+    color: '#FFFFFF',
   },
-  /* Modal / Confirmation Sheet Styles */
-  modalOverlay: {
+  blackPillTextDisabled: {
+    color: '#8E8D87',
+  },
+
+  /* H55 Confirm sheet */
+  sheetBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+    backgroundColor: 'rgba(0,0,0,0.48)',
     justifyContent: 'flex-end',
   },
-  confirmSheetContainer: {
-    backgroundColor: colors.cream,
+  sheetCard: {
+    backgroundColor: STONE_BG,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingTop: 12,
-    paddingBottom: 36,
-    maxWidth: 460,
-    width: '100%',
+    paddingBottom: 26,
+  },
+  handleBar: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#C4C2BA',
     alignSelf: 'center',
-  },
-  confirmHandleBar: {
-    width: 44,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: '#C5BBA7',
-    alignSelf: 'center',
-    marginBottom: 18,
-  },
-  confirmTitle: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 34,
-    lineHeight: 36,
-    color: colors.black,
-    letterSpacing: 0.5,
-    marginBottom: 10,
-  },
-  confirmSubLabel: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    color: '#746D5F',
-    textTransform: 'uppercase',
     marginBottom: 14,
   },
-  notifCard: {
-    backgroundColor: colors.black,
-    borderRadius: 16,
-    padding: 14,
+  sheetHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 16,
-  },
-  checkerLogoBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 8,
-    backgroundColor: colors.orange,
-    padding: 3,
-    marginRight: 12,
-    marginTop: 2,
-    justifyContent: 'center',
     alignItems: 'center',
-  },
-  checkerLogoGrid: {
-    width: 32,
-    height: 32,
-    borderRadius: 5,
-    overflow: 'hidden',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-  checkerTile: {
-    width: 16,
-    height: 16,
-  },
-  notifTextCol: {
-    flex: 1,
-  },
-  notifSender: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 12,
-    color: '#8E8E93',
-    marginBottom: 3,
-  },
-  notifTitle: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    marginBottom: 4,
-  },
-  notifBody: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#B0B0B5',
-  },
-  confirmWarningText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 13.5,
-    lineHeight: 19,
-    color: '#222222',
-    marginBottom: 20,
-  },
-  sendNowBtn: {
-    backgroundColor: colors.black,
-    borderRadius: radius.pill,
-    paddingVertical: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
     marginBottom: 10,
   },
-  sendNowBtnText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 18,
-    letterSpacing: 0.8,
-    color: colors.cream,
-    textTransform: 'uppercase',
+  sheetTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 23,
+    color: '#111214',
   },
-  editMessageBtn: {
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: colors.black,
-    borderRadius: radius.pill,
-    paddingVertical: 14,
+  sheetCloseCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  editMessageBtnText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.black,
+  previewEyebrow: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    color: '#6D6C67',
+    marginBottom: 10,
+  },
+  pushPreviewCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: '#0F1012',
+    borderRadius: 18,
+    padding: 14,
+    marginBottom: 14,
+  },
+  pushBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+    marginTop: 2,
+  },
+  pushBadgeText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 11,
+    color: '#111214',
+  },
+  pushCopyCol: {
+    flex: 1,
+  },
+  pushTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  pushSender: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 11,
+    color: '#9A9994',
+  },
+  pushTime: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 11,
+    color: '#9A9994',
+  },
+  pushTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#FFFFFF',
+    marginTop: 2,
+  },
+  pushBody: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: '#D6D4CC',
+    marginTop: 2,
+  },
+  warningRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginBottom: 16,
+  },
+  warningText: {
+    flex: 1,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#7A7974',
+  },
+  sendNowBtn: {
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  editMessageBtn: {
+    alignSelf: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginTop: 2,
+  },
+  editMessageText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13.5,
+    color: '#111214',
+    textDecorationLine: 'underline',
   },
 });

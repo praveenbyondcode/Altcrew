@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -7,160 +7,265 @@ import {
   TouchableOpacity,
   SafeAreaView,
   StatusBar,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, fonts, spacing, radius, borders } from '../../theme/headliner';
+import { useApp } from '../../store/AppContext';
+import { communityService } from '../../services/communityService';
+import { Community } from '../../types';
+import { ONBOARDING_COLORS, ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
 
 interface Screen14CrewsProps {
   onSelectCrew: (crewId: string) => void;
+  onOpenSearch?: () => void;
 }
 
-interface CrewDirectoryItem {
+interface SuggestedCrewItem {
   id: string;
   initials: string;
   name: string;
-  location: string;
-  followers: number;
-  avatarColor: string;
+  subtitle: string;
   isFollowing: boolean;
 }
 
-export const Screen14Crews: React.FC<Screen14CrewsProps> = ({ onSelectCrew }) => {
-  const [crewsList, setCrewsList] = useState<CrewDirectoryItem[]>([
-    {
-      id: 'pc-1',
-      initials: 'PC',
-      name: 'Pedal Club',
-      location: 'Indiranagar',
-      followers: 340,
-      avatarColor: '#2563EB',
-      isFollowing: false,
-    },
-    {
-      id: 'rh-1',
-      initials: 'RH',
-      name: 'Raw House',
-      location: 'Koramangala',
-      followers: 890,
-      avatarColor: '#E11D48',
-      isFollowing: false,
-    },
-    {
-      id: 'mt-1',
-      initials: 'MT',
-      name: 'Mountain Tribe',
-      location: 'HSR Layout',
-      followers: 510,
-      avatarColor: '#059669',
-      isFollowing: false,
-    },
-    {
-      id: 'bw-1',
-      initials: 'BW',
-      name: 'Blue Wave',
-      location: 'Domlur',
-      followers: 230,
-      avatarColor: '#0891B2',
-      isFollowing: false,
-    },
-  ]);
+const getInitials = (name: string) => {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'AC';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+};
 
-  const toggleFollow = (id: string) => {
-    setCrewsList((prev) =>
-      prev.map((crew) =>
-        crew.id === id
-          ? {
-              ...crew,
-              isFollowing: !crew.isFollowing,
-              followers: crew.isFollowing ? crew.followers - 1 : crew.followers + 1,
-            }
-          : crew
-      )
-    );
+export const Screen14Crews: React.FC<Screen14CrewsProps> = ({
+  onSelectCrew,
+  onOpenSearch,
+}) => {
+  const { events, user, updateProfile } = useApp();
+  const [communities, setCommunities] = useState<Community[]>([]);
+  const [followedIds, setFollowedIds] = useState<string[]>(() =>
+    Array.isArray(user?.joinedCommunityIds) ? user.joinedCommunityIds : []
+  );
+
+  useEffect(() => {
+    let mounted = true;
+    communityService.getCommunities().then((list) => {
+      if (!mounted) return;
+      setCommunities(list);
+      const joined = list.filter((c) => c.isJoined).map((c) => c.id);
+      if (joined.length > 0) {
+        setFollowedIds((prev) => Array.from(new Set([...prev, ...joined])));
+      }
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, [events.length, user?.id]);
+
+  const derivedCrews = useMemo<SuggestedCrewItem[]>(() => {
+    const map = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        activity: string;
+        count: number;
+        memberCount: number;
+        hostOwnerId?: string;
+        hostPhone?: string;
+      }
+    >();
+
+    for (const comm of communities) {
+      const rawName = (comm.name || '').trim();
+      if (!rawName) continue;
+      map.set(comm.id, {
+        id: comm.id,
+        name: rawName,
+        activity: comm.primaryActivity || 'Crew',
+        count: 0,
+        memberCount: comm.memberCount || 1,
+        hostOwnerId: (comm as any).hostOwnerId,
+        hostPhone: (comm as any).hostPhone,
+      });
+    }
+
+    const cleanDigits = (p?: string) => (p ? String(p).replace(/\D/g, '').slice(-10) : '');
+
+    for (const ev of events) {
+      if (ev.status === 'cancelled') continue;
+      const rawName = (ev.communityName || '').trim();
+      const evCommId = ev.communityId && ev.communityId !== 'comm_general' ? ev.communityId : '';
+      const evHostId = (ev as any).hostOwnerId;
+      const evHostPhone = cleanDigits((ev as any).hostPhone);
+
+      const matched =
+        (evCommId ? map.get(evCommId) : undefined) ||
+        (rawName && rawName.toLowerCase() !== 'your crew'
+          ? Array.from(map.values()).find((c) => c.name.toLowerCase() === rawName.toLowerCase())
+          : undefined) ||
+        Array.from(map.values()).find(
+          (c) =>
+            (evHostId && c.hostOwnerId && c.hostOwnerId === evHostId) ||
+            (evHostPhone && cleanDigits(c.hostPhone) === evHostPhone)
+        );
+
+      if (matched) {
+        matched.count += 1;
+      }
+    }
+
+    return Array.from(map.values()).map((c) => ({
+      id: c.id,
+      initials: getInitials(c.name),
+      name: c.name,
+      subtitle: `${c.activity} · ${c.count} ${c.count === 1 ? 'event' : 'events'} · ${c.memberCount} ${c.memberCount === 1 ? 'member' : 'members'}`,
+      isFollowing: followedIds.includes(c.id),
+    }));
+  }, [communities, events, followedIds]);
+
+  const toggleFollow = async (id: string) => {
+    const wasFollowing = followedIds.includes(id);
+    const prevIds = followedIds;
+    const nextIds = wasFollowing
+      ? followedIds.filter((x) => x !== id)
+      : [...followedIds, id];
+    setFollowedIds(nextIds);
+
+    try {
+      const updated = await communityService.toggleJoinCommunity(id);
+      if (!updated) {
+        setFollowedIds(prevIds);
+        Alert.alert('Unable to Follow', 'This crew is not yet synced with the directory.');
+        return;
+      }
+      setCommunities((prev) => prev.map((c) => (c.id === id ? { ...c, ...updated } : c)));
+      if (user && updateProfile) {
+        updateProfile({ joinedCommunityIds: nextIds }).catch(() => {});
+      }
+    } catch (err: any) {
+      setFollowedIds(prevIds);
+      Alert.alert('Connection Error', err?.message || 'Could not update crew follow status.');
+    }
   };
+
+  const followedCrews = derivedCrews.filter((c) => c.isFollowing);
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="light-content" />
       <View style={styles.container}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {/* Header Title: CREWS (Cream Anton display font) */}
-          <Text style={styles.titleCream}>CREWS</Text>
+          {/* Top Header */}
+          <View style={styles.headerRow}>
+            <Text style={styles.pageTitle}>Crews</Text>
+            <TouchableOpacity
+              onPress={onOpenSearch}
+              activeOpacity={0.8}
+              style={styles.searchCircleBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Search crews"
+            >
+              <Ionicons name="search" size={18} color={ONBOARDING_COLORS.textPrimary} />
+            </TouchableOpacity>
+          </View>
 
-          {/* Subtitle - Exact copy: FIND YOUR TRIBE */}
-          <Text style={styles.subtitle}>FIND YOUR TRIBE</Text>
+          {/* Section: You follow */}
+          <Text style={styles.sectionLabel}>You follow</Text>
 
-          {/* Featured Trending Crew Banner (Stride Collective) */}
-          <TouchableOpacity
-            onPress={() => onSelectCrew('stride-collective')}
-            activeOpacity={0.85}
-            style={styles.featuredCard}
-          >
-            <View style={styles.featuredAvatar}>
-              <Text style={styles.featuredAvatarText}>SC</Text>
+          {followedCrews.length === 0 ? (
+            <View style={styles.followingCard}>
+              <View style={styles.followingInfo}>
+                <Text style={styles.crewName}>No crews followed yet</Text>
+                <Text style={styles.followingMeta}>
+                  Follow a crew below to keep track of their next events.
+                </Text>
+              </View>
             </View>
-            <View style={styles.featuredInfo}>
-              <Text style={styles.featuredName}>STRIDE COLLECTIVE</Text>
-              <Text style={styles.featuredMeta}>
-                Recently trending near Church Street
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.cream} />
-          </TouchableOpacity>
-
-          {/* Section: ORGANISER DIRECTORY */}
-          <Text style={styles.sectionHeader}>ORGANISER DIRECTORY</Text>
-
-          {/* Crew Rows List */}
-          <View style={styles.crewList}>
-            {crewsList.map((crew) => (
-              <View key={crew.id} style={styles.crewRow}>
-                {/* Crew Avatar */}
-                <View
-                  style={[
-                    styles.crewAvatar,
-                    { backgroundColor: crew.avatarColor },
-                  ]}
-                >
+          ) : (
+            followedCrews.map((crew) => (
+              <TouchableOpacity
+                key={crew.id}
+                onPress={() => onSelectCrew(crew.id)}
+                activeOpacity={0.84}
+                style={styles.followingCard}
+              >
+                <View style={styles.crewAvatar}>
                   <Text style={styles.crewAvatarText}>{crew.initials}</Text>
                 </View>
-
-                {/* Crew Name & Location */}
-                <TouchableOpacity
-                  onPress={() => onSelectCrew(crew.id)}
-                  activeOpacity={0.7}
-                  style={styles.crewInfo}
-                >
+                <View style={styles.followingInfo}>
                   <Text style={styles.crewName}>{crew.name}</Text>
-                  <Text style={styles.crewMeta}>
-                    {crew.location} · {crew.followers} followers
-                  </Text>
-                </TouchableOpacity>
+                  <Text style={styles.followingMeta}>{crew.subtitle}</Text>
+                </View>
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={ONBOARDING_COLORS.textSecondary}
+                />
+              </TouchableOpacity>
+            ))
+          )}
 
-                {/* Follow Button */}
+          {/* Section: Suggested for you */}
+          <Text style={styles.sectionLabel}>Suggested for you</Text>
+
+          {derivedCrews.length === 0 ? (
+            <View style={styles.followingCard}>
+              <View style={styles.followingInfo}>
+                <Text style={styles.crewName}>No active crews yet</Text>
+                <Text style={styles.followingMeta}>
+                  Crews hosting events will show up here.
+                </Text>
+              </View>
+            </View>
+          ) : (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.suggestedScroll}
+            >
+              {derivedCrews.map((crew) => (
                 <TouchableOpacity
-                  onPress={() => toggleFollow(crew.id)}
-                  activeOpacity={0.8}
-                  style={[
-                    styles.followBtn,
-                    crew.isFollowing && styles.followingBtn,
-                  ]}
+                  key={crew.id}
+                  onPress={() => onSelectCrew(crew.id)}
+                  activeOpacity={0.88}
+                  style={styles.suggestedCard}
                 >
-                  <Text
+                  <View style={styles.crewAvatar}>
+                    <Text style={styles.crewAvatarText}>{crew.initials}</Text>
+                  </View>
+
+                  <Text style={styles.suggestedName} numberOfLines={1}>
+                    {crew.name}
+                  </Text>
+                  <Text style={styles.suggestedSub} numberOfLines={2}>
+                    {crew.subtitle}
+                  </Text>
+
+                  <TouchableOpacity
+                    onPress={() => toggleFollow(crew.id)}
+                    activeOpacity={0.85}
                     style={[
-                      styles.followBtnText,
-                      crew.isFollowing && styles.followingBtnText,
+                      styles.followPill,
+                      crew.isFollowing && styles.followingPill,
                     ]}
                   >
-                    {crew.isFollowing ? 'FOLLOWING' : '+ FOLLOW'}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.followPillText,
+                        crew.isFollowing && styles.followingPillText,
+                      ]}
+                    >
+                      {crew.isFollowing ? 'Following' : 'Follow'}
+                    </Text>
+                  </TouchableOpacity>
                 </TouchableOpacity>
-              </View>
-            ))}
-          </View>
+              ))}
+            </ScrollView>
+          )}
+
+          <Text style={styles.footerCaption}>
+            Follow a crew to hear first when they post an event.
+          </Text>
         </ScrollView>
       </View>
     </SafeAreaView>
@@ -170,142 +275,138 @@ export const Screen14Crews: React.FC<Screen14CrewsProps> = ({ onSelectCrew }) =>
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
   scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 16,
-    paddingBottom: 110,
+    paddingTop: 12,
+    paddingBottom: 115,
   },
-  titleCream: {
-    fontFamily: fonts.display,
-    fontSize: 52,
-    lineHeight: 50,
-    color: colors.cream,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 4,
-  },
-  subtitle: {
-    fontFamily: fonts.text700,
-    fontSize: 13,
-    color: colors.dimOnBlack,
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-    marginBottom: 20,
-  },
-  featuredCard: {
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#121316',
-    borderRadius: radius.card,
-    borderWidth: borders.ink,
-    borderColor: '#24262E',
-    padding: 14,
-    marginBottom: 26,
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    marginBottom: 18,
   },
-  featuredAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.pill,
-    backgroundColor: colors.orange,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
+  pageTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 34,
+    lineHeight: 38,
+    color: ONBOARDING_COLORS.textPrimary,
   },
-  featuredAvatarText: {
-    fontFamily: fonts.display,
-    fontSize: 16,
-    color: colors.black,
-    fontWeight: '900',
-  },
-  featuredInfo: {
-    flex: 1,
-  },
-  featuredName: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    color: colors.cream,
-    letterSpacing: 0.5,
-    marginBottom: 2,
-  },
-  featuredMeta: {
-    fontFamily: fonts.text400,
-    fontSize: 12,
-    color: colors.dimOnBlack,
-  },
-  sectionHeader: {
-    fontFamily: fonts.display,
-    fontSize: 13,
-    color: colors.dimOnBlack,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-    marginBottom: 14,
-  },
-  crewList: {
-    gap: 14,
-  },
-  crewRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#121316',
-    borderRadius: radius.card,
-    borderWidth: borders.ink,
-    borderColor: '#24262E',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-  },
-  crewAvatar: {
+  searchCircleBtn: {
     width: 40,
     height: 40,
-    borderRadius: radius.pill,
+    borderRadius: 20,
+    backgroundColor: ONBOARDING_COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionLabel: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13,
+    color: ONBOARDING_COLORS.textPrimary,
+    paddingHorizontal: 18,
+    marginBottom: 10,
+  },
+  followingCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: ONBOARDING_COLORS.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    marginHorizontal: 18,
+    padding: 14,
+    marginBottom: 24,
+  },
+  crewAvatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: ONBOARDING_COLORS.pillWhite,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
   },
   crewAvatarText: {
-    fontFamily: fonts.display,
-    fontSize: 14,
-    color: colors.cream,
-    fontWeight: '800',
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13,
+    color: ONBOARDING_COLORS.pillWhiteText,
   },
-  crewInfo: {
+  followingInfo: {
     flex: 1,
+    marginRight: 8,
   },
   crewName: {
-    fontFamily: fonts.text700,
-    fontSize: 15,
-    color: colors.cream,
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
+    color: ONBOARDING_COLORS.textPrimary,
     marginBottom: 2,
   },
-  crewMeta: {
-    fontFamily: fonts.text400,
+  followingMeta: {
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 12,
-    color: colors.dimOnBlack,
+    color: ONBOARDING_COLORS.textSecondary,
   },
-  followBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: colors.cream,
-    backgroundColor: 'transparent',
+  suggestedScroll: {
+    paddingHorizontal: 18,
+    gap: 10,
   },
-  followingBtn: {
-    backgroundColor: colors.cream,
-    borderColor: colors.cream,
+  suggestedCard: {
+    width: 158,
+    backgroundColor: ONBOARDING_COLORS.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    padding: 14,
   },
-  followBtnText: {
-    fontFamily: fonts.display,
+  suggestedName: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
+    color: ONBOARDING_COLORS.textPrimary,
+    marginTop: 12,
+    marginBottom: 3,
+  },
+  suggestedSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 12,
-    color: colors.cream,
-    letterSpacing: 0.5,
+    lineHeight: 16,
+    color: ONBOARDING_COLORS.textSecondary,
+    minHeight: 34,
+    marginBottom: 12,
   },
-  followingBtnText: {
-    color: colors.black,
+  followPill: {
+    height: 36,
+    borderRadius: 999,
+    backgroundColor: ONBOARDING_COLORS.pillWhite,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  followingPill: {
+    backgroundColor: '#191B21',
+    borderWidth: 1,
+    borderColor: '#2E303A',
+  },
+  followPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13,
+    color: ONBOARDING_COLORS.pillWhiteText,
+  },
+  followingPillText: {
+    color: ONBOARDING_COLORS.textPrimary,
+  },
+  footerCaption: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    color: ONBOARDING_COLORS.textSecondary,
+    paddingHorizontal: 18,
+    marginTop: 18,
   },
 });

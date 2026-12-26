@@ -1,32 +1,29 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Platform,
   TextInput,
-  Switch,
   Modal,
   Alert,
-  Dimensions,
+  Image,
+  StatusBar,
+  Pressable,
+  SafeAreaView,
+  PanResponder,
   Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Rect, Circle, Line, Polygon } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Stop, Rect, Path } from 'react-native-svg';
 import { AltEvent, Ticket } from '../../types';
 import { useApp } from '../../store/AppContext';
-import { colors, fonts, radius, borders, spacing } from '../../theme/headliner';
-import { StarburstSeal, VectorQRCode } from '../../components/common/AltCrewGraphics';
-import { ApiClient, getDevBackendUrl } from '../../services/apiClient';
 import { ticketService } from '../../services/ticketService';
 import { RazorpayService } from '../../services/razorpayService';
-import { Screen40PaymentFailed } from './Screen40PaymentFailed';
-import { Screen44WhoIsComing } from './Screen44WhoIsComing';
-import { Screen45MultiTickets } from './Screen45MultiTickets';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+import { ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { resolveBookingPoster, formatSignerName } from './BookingConfirmationViews';
+import { getLateRegistrationStatus } from '../../utils/ticketQr';
 
 interface Screen08BookingWhoProps {
   event: AltEvent;
@@ -38,2142 +35,1577 @@ interface Screen08BookingWhoProps {
   onBackToDiscover?: () => void;
 }
 
+type BookingStage =
+  | 'tickets'
+  | 'holding'
+  | 'held'
+  | 'almost_in'
+  | 'paying'
+  | 'checking'
+  | 'paid';
+
+interface CheckoutTier {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  spotsPerTicket: number;
+  left: number;
+}
+
+const PACE_OPTIONS = [
+  { key: 'Chill', label: 'Chill', leader: 'Easy conversational pace' },
+  { key: 'Steady', label: 'Steady', leader: 'Comfortably brisk groove' },
+  { key: 'Push', label: 'Push', leader: 'Fast tempo effort' },
+] as const;
+
+const formatTimer = (sec: number): string => {
+  const safe = Math.max(0, sec);
+  const m = Math.floor(safe / 60);
+  const s = String(safe % 60).padStart(2, '0');
+  return `${m}:${s}`;
+};
+
 export const Screen08BookingWho: React.FC<Screen08BookingWhoProps> = ({
   event,
   onBack,
-  onContinue,
   onPaymentSuccess,
-  onDone,
-  onOpenMyTickets,
-  onBackToDiscover,
 }) => {
-  const { user, saveTicket } = useApp();
+  const { user, saveTicket, refreshEvents } = useApp();
 
-  // Wizard Step:
-  // 1: Screen 30 (CHOOSE A TICKET)
-  // 2: Screen 31 (PICK YOUR PACE)
-  // 3: Screen 32 (QUICK QUESTIONS)
-  // 4: Screen 33 (READ AND SIGN)
-  // 5: Screen 34 (CHECK AND PAY)
-  // 6: Screen 36 (SEE YOU SUNDAY)
-  // 7: Screen 37 (YOUR PACE PALS)
-  const [step, setStep] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7>(1);
+  const [stage, setStage] = useState<BookingStage>('tickets');
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [holdSecondsLeft, setHoldSecondsLeft] = useState(600);
 
-  // Screen 30 state
-  const [selectedTicketType, setSelectedTicketType] = useState<'general' | 'early' | 'member'>('general');
-  const [ticketQuantity, setTicketQuantity] = useState(1);
+  // Almost in form state
+  const [selectedPace, setSelectedPace] = useState<'Chill' | 'Steady' | 'Push'>('Steady');
+  const [firstSession, setFirstSession] = useState<'yes' | 'no' | null>(null);
+  const [emergencyContact, setEmergencyContact] = useState(user?.phone || '');
+  const [customAnswers, setCustomAnswers] = useState<Record<string, string>>({});
+  const [friendDetails, setFriendDetails] = useState<Array<{ name: string; phone: string }>>([]);
 
-  // Screen 31 state
-  const [selectedPace, setSelectedPace] = useState<'EASY' | 'MEDIUM' | 'FAST'>('MEDIUM');
+  const hostQuestions = useMemo(() => {
+    const raw = Array.isArray(event?.questionnaire) ? event.questionnaire : [];
+    return raw
+      .map((q: any, idx: number) => ({
+        key: String(q?.id || `hq_${idx}`),
+        question: String(q?.question || q?.title || '').trim(),
+        type: String(q?.type || 'text').toLowerCase(),
+        required: Boolean(q?.required),
+        options: Array.isArray(q?.options)
+          ? q.options.map((o: any) => String(o || '').trim()).filter(Boolean)
+          : [],
+      }))
+      .filter((q) => q.question.length > 0);
+  }, [event?.questionnaire]);
+  const [showWaiverModal, setShowWaiverModal] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const pollCancelRef = useRef<(() => void) | null>(null);
 
-  // Screen 32 state
-  const [activeGuestTab, setActiveGuestTab] = useState(1);
-  const [emergencyName, setEmergencyName] = useState(user?.name ? `${user.name} Contact` : 'Anil Sharma');
-  const [emergencyPhone, setEmergencyPhone] = useState('+91 98400 22110');
-  const [isFirst10K, setIsFirst10K] = useState<'YES' | 'NO'>('YES');
+  useEffect(() => {
+    return () => {
+      if (pollCancelRef.current) {
+        pollCancelRef.current();
+        pollCancelRef.current = null;
+      }
+    };
+  }, []);
 
-  // Screen 33 state
-  const [waiverAgreed, setWaiverAgreed] = useState(true);
-  const [signatureName, setSignatureName] = useState(user?.name || 'Priya Sharma');
+  // Interactive SVG Signature Pad
+  const [signaturePaths, setSignaturePaths] = useState<string[]>([]);
+  const [currentPath, setCurrentPath] = useState<string>('');
+  const currentPathRef = useRef('');
 
-  // Screen 35 Razorpay Modal & Live Gateway State
-  const [showRazorpaySheet, setShowRazorpaySheet] = useState(false);
-  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
-  const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
-  const [isWaitingForPayment, setIsWaitingForPayment] = useState(false);
-
-  // Screen 36/37 state
-  const [createdTicket, setCreatedTicket] = useState<Ticket | null>(null);
-  const [showNameInPaceGroup, setShowNameInPaceGroup] = useState(true);
-  const [showPaymentFailed, setShowPaymentFailed] = useState(false);
-  const [guestName, setGuestName] = useState('Rahul');
-  const [guestPhone, setGuestPhone] = useState('+91 99667 88211');
-
-  const isEventPaid = Boolean(
-    event?.isPaidEvent === true ||
-    (typeof event?.eventPrice === 'number' && event.eventPrice > 0) ||
-    (event?.ticketTypes && event.ticketTypes.some((t: any) => Number(t.price) > 0))
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderGrant: (evt) => {
+          const { locationX, locationY } = evt.nativeEvent;
+          const d = `M${locationX.toFixed(1)},${locationY.toFixed(1)}`;
+          currentPathRef.current = d;
+          setCurrentPath(d);
+        },
+        onPanResponderMove: (evt) => {
+          const { locationX, locationY } = evt.nativeEvent;
+          const d = `${currentPathRef.current} L${locationX.toFixed(1)},${locationY.toFixed(1)}`;
+          currentPathRef.current = d;
+          setCurrentPath(d);
+        },
+        onPanResponderRelease: () => {
+          if (currentPathRef.current) {
+            const finalized = currentPathRef.current;
+            setSignaturePaths((prev) => [...prev, finalized]);
+            currentPathRef.current = '';
+            setCurrentPath('');
+          }
+        },
+      }),
+    []
   );
 
-  const hostBasePrice = isEventPaid
-    ? (event?.eventPrice !== undefined && event.eventPrice !== null
-      ? Number(event.eventPrice)
-      : (Number(event?.ticketTypes?.[0]?.price) || 0))
-    : 0;
+  const hasSignature = signaturePaths.length > 0;
+  const signatureSvg = useMemo(() => signaturePaths.join(' '), [signaturePaths]);
 
-  const ticketTiers = React.useMemo(() => {
-    if (event?.ticketTypes && Array.isArray(event.ticketTypes) && event.ticketTypes.length > 0) {
-      return event.ticketTypes.map((t, idx) => {
-        const tierPrice = isEventPaid
-          ? (typeof t.price === 'number' && t.price !== 299 ? t.price : hostBasePrice)
-          : 0;
-        return {
-          id: t.id || `tier_${idx}`,
-          name: t.name ? t.name.toUpperCase() : (tierPrice === 0 ? 'FREE COMMUNITY PASS' : 'GENERAL'),
-          price: tierPrice,
-          availableQuantity: t.availableQuantity ?? (event.capacity || 50),
-          description: t.description || `${event.dateDisplay || event.date || 'Event Day'}, ${event.time || 'Morning'}`,
-          isSoldOut: t.availableQuantity !== undefined && t.availableQuantity <= 0,
-        };
-      });
+  const basePrice = useMemo(() => {
+    const raw =
+      event?.isPaidEvent === false
+        ? 0
+        : event?.eventPrice !== undefined && event?.eventPrice !== null
+        ? Number(event.eventPrice)
+        : Number(event?.ticketTypes?.[0]?.price) || 0;
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  }, [event]);
+
+  const capacityLeft = useMemo(() => {
+    if (!event?.capacity || event.capacity <= 0) return 30;
+    return Math.max(0, event.capacity - (event.attendeeCount || 0));
+  }, [event]);
+
+  const tiers = useMemo<CheckoutTier[]>(() => {
+    if (Array.isArray(event?.ticketTypes) && event.ticketTypes.length > 0) {
+      return event.ticketTypes.map((t, idx) => ({
+        id: t.id || `tier_${idx}`,
+        name: t.name || 'General pass',
+        description: t.description || 'Admit one for the session.',
+        price: Math.max(0, Number(t.price) || 0),
+        spotsPerTicket: Math.max(1, Number((t as any).spotsPerTicket || (t as any).seats || 1)),
+        left: Math.max(
+          0,
+          t.availableQuantity !== undefined
+            ? Number(t.availableQuantity)
+            : Number(t.quantity || event.capacity || 30)
+        ),
+      }));
     }
-
     return [
       {
         id: 'general',
-        name: isEventPaid ? 'GENERAL' : 'FREE COMMUNITY PASS',
-        price: hostBasePrice,
-        availableQuantity: event?.capacity || 50,
-        description: `${event?.dateDisplay || event?.date || 'Event Day'}, ${event?.time || 'Morning'}`,
-        isSoldOut: false,
+        name: 'General pass',
+        description: 'Entry, pace group & flash album.',
+        price: basePrice,
+        spotsPerTicket: 1,
+        left: capacityLeft,
       },
     ];
-  }, [event?.ticketTypes, isEventPaid, hostBasePrice, event?.capacity, event?.dateDisplay, event?.date, event?.time]);
+  }, [event, basePrice, capacityLeft]);
 
-  const [selectedTierId, setSelectedTierId] = useState<string>(() => ticketTiers[0]?.id || 'general');
-
-  React.useEffect(() => {
-    if (ticketTiers[0]?.id && !ticketTiers.some(t => t.id === selectedTierId)) {
-      setSelectedTierId(ticketTiers[0].id);
+  // Auto-select first tier with qty 1 on mount
+  useEffect(() => {
+    if (tiers.length > 0 && Object.keys(quantities).length === 0) {
+      setQuantities({ [tiers[0].id]: 1 });
     }
-  }, [ticketTiers]);
+  }, [tiers]);
 
-  const selectedTier = ticketTiers.find(t => t.id === selectedTierId) || ticketTiers[0];
-  const pricePerTicket = selectedTier ? selectedTier.price : hostBasePrice;
-  const totalPrice = pricePerTicket * ticketQuantity;
-  const eventTitle = (event?.title || 'SUNDAY SUNRISE 10K').toUpperCase();
-  const venueStr = event?.meetingPoint || (event as any)?.locationName || 'Beach Road, Gate 3';
-  const dateStr = `${event?.dateDisplay || event?.date || 'Sun 18 Oct'} · ${event?.time || '5:30 to 7:30 AM'}`;
-  const dateSubText = `${event?.dateDisplay || event?.date || '18 Oct'}, ${event?.time || '5:30 to 7:30 AM'}`;
+  // Hold countdown during almost_in
+  useEffect(() => {
+    if (stage !== 'almost_in') return;
+    const timer = setInterval(() => {
+      setHoldSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [stage]);
 
-  // Navigate back across steps
-  const handleStepBack = () => {
-    if (step === 1) {
-      onBack();
-    } else if (step === 7) {
-      setStep(6);
-    } else if (step === 6) {
-      if (onBackToDiscover) onBackToDiscover();
-      else onBack();
-    } else {
-      setStep((prev) => (prev - 1) as any);
+  // Auto-transition holding -> held -> almost_in
+  useEffect(() => {
+    if (stage === 'holding') {
+      const t = setTimeout(() => setStage('held'), 1000);
+      return () => clearTimeout(t);
     }
+    if (stage === 'held') {
+      const t = setTimeout(() => setStage('almost_in'), 1100);
+      return () => clearTimeout(t);
+    }
+  }, [stage]);
+
+  const selectedItems = useMemo(
+    () =>
+      tiers
+        .map((tier) => ({ tier, qty: quantities[tier.id] || 0 }))
+        .filter((x) => x.qty > 0),
+    [tiers, quantities]
+  );
+
+  const totalTickets = useMemo(
+    () => selectedItems.reduce((sum, x) => sum + x.qty, 0),
+    [selectedItems]
+  );
+  const totalPeople = useMemo(
+    () => selectedItems.reduce((sum, x) => sum + x.qty * x.tier.spotsPerTicket, 0),
+    [selectedItems]
+  );
+  const totalPrice = useMemo(
+    () => selectedItems.reduce((sum, x) => sum + x.qty * x.tier.price, 0),
+    [selectedItems]
+  );
+
+  const paceStats = useMemo(() => {
+    const total = Math.max(3, event?.attendeeCount || 0);
+    const chill = Math.round(total * 0.45);
+    const steady = Math.round(total * 0.35);
+    const push = Math.max(0, total - chill - steady);
+    return { chill, steady, push };
+  }, [event?.attendeeCount]);
+
+  const posterSource = useMemo(
+    () => resolveBookingPoster({ title: event?.title, coverImage: event?.coverImage }),
+    [event?.title, event?.coverImage]
+  );
+  const signerName = formatSignerName(user?.name || 'Guest');
+  const communityName = event?.communityName || 'Crew';
+  const dateLine = `${event?.dateDisplay || event?.date || 'Date TBA'}${
+    event?.time ? `, ${event.time}` : ''
+  }`;
+
+  const MAX_PEOPLE_PER_USER = 10;
+
+  useEffect(() => {
+    const needed = Math.max(0, totalPeople - 1);
+    setFriendDetails((prev) => {
+      if (prev.length === needed) return prev;
+      if (prev.length > needed) return prev.slice(0, needed);
+      return [
+        ...prev,
+        ...Array.from({ length: needed - prev.length }, () => ({ name: '', phone: '' })),
+      ];
+    });
+  }, [totalPeople]);
+
+  const adjustQty = (tierId: string, delta: number, maxLeft: number) => {
+    const targetTier = tiers.find((t) => t.id === tierId);
+    const spotsPer = targetTier?.spotsPerTicket || 1;
+    setQuantities((prev) => {
+      const current = prev[tierId] || 0;
+      const next = Math.max(0, Math.min(maxLeft > 0 ? maxLeft : MAX_PEOPLE_PER_USER, current + delta));
+      const nextTotalPeople = tiers.reduce((sum, t) => {
+        const q = t.id === tierId ? next : prev[t.id] || 0;
+        return sum + q * t.spotsPerTicket;
+      }, 0);
+      if (delta > 0 && nextTotalPeople > MAX_PEOPLE_PER_USER) {
+        Alert.alert(
+          'Maximum 10 people',
+          `One user can book for a maximum of ${MAX_PEOPLE_PER_USER} people per event.`
+        );
+        return prev;
+      }
+      return { ...prev, [tierId]: next };
+    });
   };
 
-  // Finalize ticket booking into local state & PostgreSQL
-  const finalizeTicketBooking = async (confirmedOrderId?: string) => {
-    try {
-      const ticketId = `tkt_${Date.now()}`;
-      const payload: Partial<Ticket> = {
-        id: ticketId,
-        eventId: event?.id || 'evt_sunday_sunrise_10k',
-        eventTitle: eventTitle,
-        userId: user?.id || 'usr_athlete',
-        userName: signatureName || user?.name || 'Athlete',
-        userPhone: user?.phone || emergencyPhone,
-        status: 'active',
-        ticketTypeId: selectedTier?.id || 'general',
-        ticketTypeName: selectedTier?.name || (totalPrice === 0 ? 'Free Community Pass' : 'General Entry Pass'),
-        price: totalPrice,
-        quantity: ticketQuantity,
-        selectedLevel: selectedPace,
-        nameVisibility: showNameInPaceGroup,
-        waiverSigned: true,
-        waiverSignedAt: new Date().toISOString(),
-        purchaseDate: new Date().toISOString(),
-        qrCode: `ALT-${ticketId}`,
-        eventDate: event?.date || new Date().toISOString().split('T')[0],
-        eventDateDisplay: event?.dateDisplay || dateStr,
-        eventTime: event?.time || '5:30 AM',
-        eventLocation: venueStr,
-        eventCoverImage: event?.coverImage || '',
-      };
-
-      let confirmedTicket: Ticket = payload as Ticket;
-
-      // Persist directly to PostgreSQL database
-      try {
-        const bookRes = await ApiClient.request<{ ticket: Ticket }>('/api/v1/tickets/book', {
-          method: 'POST',
-          body: JSON.stringify({
-            eventId: event?.id || 'evt_sunday_sunrise_10k',
-            ticketTypeId: selectedTier?.id || 'general',
-            selectedLevel: selectedPace,
-            nameVisibility: showNameInPaceGroup,
-            seats: ticketQuantity,
-            orderId: confirmedOrderId || activeOrderId,
-            price: totalPrice,
-            userName: signatureName || user?.name || 'Athlete',
-            userPhone: user?.phone || emergencyPhone,
-            signatureRecordId: `wv_rec_${Date.now()}`,
-            waiverFingerprint: 'sha256_verified',
-            waiverVersion: '3.0',
-            paymentStatus: totalPrice > 0 ? 'paid' : 'free',
-          }),
-        });
-        if (bookRes?.ticket) {
-          confirmedTicket = {
-            ...payload,
-            ...bookRes.ticket,
-          } as Ticket;
-          console.log('[TICKETS] Saved to PostgreSQL database:', confirmedTicket.id);
-        }
-      } catch (err) {
-        console.warn('[BOOKING] PostgreSQL save note:', err);
-      }
-
-      await ticketService.saveVerifiedTicket(confirmedTicket);
-      await saveTicket(confirmedTicket);
-
-      setCreatedTicket(confirmedTicket);
-      setIsProcessingPayment(false);
-      setIsWaitingForPayment(false);
-      setShowRazorpaySheet(false);
-
-      if (onPaymentSuccess) {
-        onPaymentSuccess(confirmedTicket, signatureName);
-      }
-
-      setStep(6); // Advance to Screen 36: SEE YOU SUNDAY
-    } catch (err) {
-      setIsProcessingPayment(false);
-      setIsWaitingForPayment(false);
-      setShowRazorpaySheet(false);
-      setStep(6);
+  const handleContinueFromTickets = () => {
+    if (totalTickets === 0) return;
+    if (totalPeople > MAX_PEOPLE_PER_USER) {
+      Alert.alert(
+        'Maximum 10 people',
+        `One user can book for a maximum of ${MAX_PEOPLE_PER_USER} people per event.`
+      );
+      return;
     }
+    setHoldSecondsLeft(600);
+    setStage('holding');
   };
 
-  // Launch Live Razorpay Standard Checkout
-  const handleExecutePayment = async () => {
-    if (totalPrice === 0) {
-      setShowRazorpaySheet(false);
-      setIsProcessingPayment(true);
-      await finalizeTicketBooking();
+  const friendsComplete = friendDetails.every(
+    (f) => f.name.trim().length > 0 && f.phone.replace(/\D/g, '').length === 10
+  );
+  const missingRequiredHostQuestion = hostQuestions.find((q) => {
+    if (!q.required) return false;
+    const val = (customAnswers[q.key] || '').trim();
+    if (q.type === 'phone') return val.replace(/\D/g, '').length < 10;
+    return val.length === 0;
+  });
+  const questionsAnswered = firstSession !== null && !missingRequiredHostQuestion;
+  const ctaLabel = !friendsComplete
+    ? 'Add friend details'
+    : !questionsAnswered
+    ? missingRequiredHostQuestion && firstSession !== null
+      ? 'Answer host questions'
+      : 'Answer 1 question'
+    : !hasSignature
+    ? 'Sign the waiver'
+    : totalPrice > 0
+    ? `Pay ₹${totalPrice}`
+    : 'Reserve spot';
+
+  const handleCompleteBooking = async () => {
+    if (isSubmitting) return;
+    if (totalPeople > MAX_PEOPLE_PER_USER) {
+      Alert.alert(
+        'Maximum 10 people',
+        `One user can book for a maximum of ${MAX_PEOPLE_PER_USER} people per event.`
+      );
+      return;
+    }
+    if (!friendsComplete) {
+      Alert.alert(
+        'Friend details required',
+        'Please enter the name and 10-digit phone number for every friend you are booking for.'
+      );
+      return;
+    }
+    if (!questionsAnswered) {
+      if (firstSession === null) {
+        Alert.alert('Quick question', `Please answer whether this is your first session with ${communityName}.`);
+      } else if (missingRequiredHostQuestion) {
+        Alert.alert('Required question', `Please answer: "${missingRequiredHostQuestion.question}"`);
+      }
+      return;
+    }
+    if (!hasSignature) {
+      Alert.alert('Waiver signature', 'Please sign the waiver box before continuing.');
       return;
     }
 
-    setIsProcessingPayment(true);
+    const primaryItem = selectedItems[0] || { tier: tiers[0], qty: 1 };
+    const ticketTypeObj = {
+      id: primaryItem.tier.id,
+      name: primaryItem.tier.name,
+      description: primaryItem.tier.description,
+      price: totalPrice,
+      quantity: primaryItem.tier.left + totalTickets,
+      availableQuantity: primaryItem.tier.left,
+    };
+    const questionnaireAnswers = [
+      {
+        question: 'Is this your first session?',
+        answer: firstSession === 'yes' ? 'Yes' : 'No',
+      },
+      ...(emergencyContact.trim()
+        ? [{ question: 'Emergency contact', answer: emergencyContact.trim() }]
+        : []),
+      ...hostQuestions
+        .map((q) => ({
+          question: q.question,
+          answer: (customAnswers[q.key] || '').trim(),
+        }))
+        .filter((a) => a.answer.length > 0),
+    ];
+    const guestSeats = friendDetails.map((f, idx) => ({
+      seatNumber: idx + 2,
+      guestName: f.name.trim(),
+      guestPhone: f.phone.trim(),
+      status: 'invited' as const,
+    }));
+    const bookingData = {
+      eventId: event.id,
+      ticketTypeId: ticketTypeObj.id,
+      selectedLevel: selectedPace,
+      nameVisibility: true,
+      userId: user?.id || 'usr_guest',
+      userName: user?.name || 'Guest',
+      userPhone: emergencyContact.trim() || user?.phone || '',
+      signatureSvg,
+      waiverVersion: event?.waiver?.version || '1.0',
+      quantity: totalTickets,
+      seats: totalPeople,
+      guestSeats,
+      questionnaireAnswers,
+    };
 
-    try {
-      // 1. Create live Razorpay Order on server using active credentials
-      const orderRes: any = await ApiClient.request('/api/v1/payments/create-order', {
-        method: 'POST',
-        body: JSON.stringify({
-          eventId: event?.id || 'evt_sunday_sunrise_10k',
-          eventTitle: eventTitle,
-          amount: totalPrice * 100,
-          currency: 'INR',
-          ticketTypeId: selectedTier?.id || 'general',
-          seats: ticketQuantity,
-          userId: user?.id || 'usr_athlete',
-          userName: signatureName || user?.name || 'Athlete',
-          userPhone: user?.phone || emergencyPhone,
+    const finalizeTicket = async (issuedTicket: Ticket) => {
+      setStage('paid');
+      if (saveTicket) await saveTicket(issuedTicket);
+      await refreshEvents?.();
+      await new Promise((r) => setTimeout(r, 650));
+      if (onPaymentSuccess) {
+        onPaymentSuccess(issuedTicket, signatureSvg);
+      }
+    };
+
+    const lateStatus = getLateRegistrationStatus(event);
+    if (lateStatus.isRegistrationClosed) {
+      Alert.alert(
+        'Registration closed',
+        event.status === 'cancelled'
+          ? 'This event has been cancelled.'
+          : 'Registration closed 20 minutes after the event started.'
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    // Free events bypass Razorpay and book directly
+    if (totalPrice <= 0) {
+      setStage('checking');
+      try {
+        const ticket = await ticketService.purchaseTicket({
+          event,
+          ticketType: ticketTypeObj,
           selectedLevel: selectedPace,
-          nameVisibility: showNameInPaceGroup,
-        }),
+          nameVisibility: true,
+          userId: bookingData.userId,
+          userName: bookingData.userName,
+          userPhone: bookingData.userPhone,
+          signatureSvg,
+          waiverVersion: bookingData.waiverVersion,
+          quantity: totalTickets,
+          seats: totalPeople,
+          guestSeats,
+          questionnaireAnswers,
+        } as any);
+        await finalizeTicket(ticket);
+      } catch (err: any) {
+        setStage('almost_in');
+        Alert.alert('Booking failed', err?.message || 'Could not complete your booking. Please try again.');
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    // Paid events use the existing RazorpayService checkout & backend verification
+    setStage('paying');
+    try {
+      const order = await RazorpayService.createOrder({
+        eventId: event.id,
+        ticketTypeId: ticketTypeObj.id,
+        amount: totalPrice,
+        eventTitle: event.title,
+        userId: bookingData.userId,
+        userName: bookingData.userName,
+        userPhone: bookingData.userPhone,
+        userEmail: user?.email,
+        selectedLevel: selectedPace,
+        signatureSvg,
+        waiverVersion: bookingData.waiverVersion,
+        nameVisibility: true,
+        seats: totalPeople,
+        questionnaireAnswers,
       });
-
-      const orderData = orderRes?.data || orderRes;
-      const orderId = orderData?.orderId || orderData?.id;
-      const keyId = orderData?.keyId || 'rzp_test_TlpNdLGDOhtL2O';
-
-      if (!orderId) {
-        throw new Error('Failed to generate secure Razorpay order ID.');
-      }
-
-      setActiveOrderId(orderId);
-      console.log('[RAZORPAY] Live Order created:', orderId);
-
-      // 2. Web vs Mobile native checkout
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        setShowRazorpaySheet(false);
-        const loaded = await RazorpayService.loadScript();
-        if (loaded && typeof (window as any).Razorpay !== 'undefined') {
-          const rzp = new (window as any).Razorpay({
-            key: keyId,
-            amount: totalPrice * 100,
-            currency: 'INR',
-            name: 'Alt Crew Athletics',
-            description: `${eventTitle} · ${selectedTier?.name || 'Entry Pass'}`,
-            order_id: orderId,
-            prefill: {
-              name: signatureName || user?.name || 'Athlete',
-              contact: user?.phone || emergencyPhone,
-            },
-            theme: { color: '#FF5500' },
-            handler: async (response: any) => {
-              setIsProcessingPayment(true);
-              try {
-                await ApiClient.request('/api/v1/payments/verify', {
-                  method: 'POST',
-                  body: JSON.stringify(response),
-                });
-              } catch {}
-              await finalizeTicketBooking(orderId);
-            },
-            modal: {
-              ondismiss: () => {
-                setIsProcessingPayment(false);
-              },
-            },
-          });
-          rzp.open();
-          return;
-        }
-      }
-
-      // 3. Mobile Native (Expo Go / Android / iOS):
-      // Open the Razorpay interactive checkout page via Linking
-      const checkoutUrl = `${getDevBackendUrl()}/api/v1/payments/checkout-page?orderId=${orderId}`;
-      setShowRazorpaySheet(false);
-      setIsWaitingForPayment(true);
-      setIsProcessingPayment(false);
 
       try {
-        await Linking.openURL(checkoutUrl);
-      } catch (linkErr) {
-        console.warn('[RAZORPAY] Linking openURL note:', linkErr);
-      }
-
-      // Poll in background for payment verification on PostgreSQL
-      RazorpayService.pollForPaymentStatus(orderId, async (verifiedTicket) => {
-        if (verifiedTicket) {
-          console.log('[RAZORPAY] Payment verified in background!');
-          await finalizeTicketBooking(orderId);
+        await RazorpayService.openCheckout({
+          order,
+          event,
+          tier: ticketTypeObj,
+          userName: bookingData.userName,
+          userPhone: bookingData.userPhone,
+          userEmail: user?.email,
+          bookingData,
+          onSuccess: async (payment) => {
+            try {
+              setStage('checking');
+              const verifiedTicket = await RazorpayService.verifyPaymentAndBook({
+                payment,
+                bookingData,
+              });
+              await finalizeTicket(verifiedTicket);
+            } catch (verifyErr: any) {
+              setStage('almost_in');
+              Alert.alert(
+                'Verification failed',
+                verifyErr?.message || 'Payment could not be verified. Please contact support if charged.'
+              );
+            } finally {
+              setIsSubmitting(false);
+            }
+          },
+          onError: (payErr) => {
+            setStage('almost_in');
+            setIsSubmitting(false);
+            Alert.alert('Payment failed', payErr?.message || 'Razorpay payment was cancelled or failed.');
+          },
+          onDismiss: () => {
+            setStage('almost_in');
+            setIsSubmitting(false);
+          },
+        });
+      } catch (openErr: any) {
+        if (openErr?.code === 'USE_NATIVE_MODAL') {
+          const checkoutUrl = RazorpayService.createCheckoutPageUrl(order);
+          if (pollCancelRef.current) pollCancelRef.current();
+          pollCancelRef.current = RazorpayService.pollForPaymentStatus(
+            order.orderId,
+            async (verifiedTicket) => {
+              pollCancelRef.current = null;
+              await finalizeTicket(verifiedTicket);
+              setIsSubmitting(false);
+            }
+          );
+          await Linking.openURL(checkoutUrl);
+          return;
         }
-      });
+        throw openErr;
+      }
     } catch (err: any) {
-      console.error('[RAZORPAY] Payment order creation note:', err);
-      setIsProcessingPayment(false);
-      Alert.alert(
-        'Razorpay Gateway',
-        'Unable to initialize payment gateway. Proceeding with offline booking fallback.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Continue', onPress: () => finalizeTicketBooking() },
-        ]
-      );
+      setStage('almost_in');
+      setIsSubmitting(false);
+      Alert.alert('Payment failed', err?.message || 'Could not start Razorpay checkout. Please try again.');
     }
   };
 
+  const renderMoodyBg = () => (
+    <Svg
+      width="100%"
+      height="100%"
+      style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+      pointerEvents="none"
+    >
+      <Defs>
+        <LinearGradient id="bookingMoodyGrad" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0%" stopColor="#2A4C52" />
+          <Stop offset="50%" stopColor="#172F34" />
+          <Stop offset="100%" stopColor="#0C1719" />
+        </LinearGradient>
+      </Defs>
+      <Rect width="100%" height="100%" fill="url(#bookingMoodyGrad)" />
+    </Svg>
+  );
+
+  // Stage: holding / held
+  if (stage === 'holding' || stage === 'held') {
+    const isHeld = stage === 'held';
+    return (
+      <View style={styles.root}>
+        <StatusBar barStyle="light-content" />
+        {renderMoodyBg()}
+        <SafeAreaView style={styles.centerStage}>
+          <View style={styles.miniHoldCard}>
+            <Image source={posterSource} style={styles.miniHoldPoster} resizeMode="cover" />
+            <View style={styles.miniHoldBody}>
+              <Text style={styles.miniHoldTitle} numberOfLines={2}>
+                {event?.title || 'Event'}
+              </Text>
+              <Text style={styles.miniHoldMeta}>{dateLine}</Text>
+            </View>
+            {isHeld && (
+              <View style={styles.heldCheckOverlay}>
+                <Ionicons name="checkmark" size={28} color="#0A0A0B" />
+              </View>
+            )}
+          </View>
+          <Text style={styles.stageBigHeading}>
+            {isHeld ? "They're yours" : 'Holding your spots'}
+          </Text>
+          <Text style={styles.stageSubCopy}>
+            {isHeld
+              ? 'Held for 10 minutes while you pay'
+              : `${totalTickets} ${totalTickets === 1 ? 'ticket' : 'tickets'}, ${totalPeople} ${
+                  totalPeople === 1 ? 'person' : 'people'
+                }`}
+          </Text>
+        </SafeAreaView>
+      </View>
+    );
+  }
+
+  // Stage: paying / checking / paid
+  if (stage === 'paying' || stage === 'checking' || stage === 'paid') {
+    return (
+      <View style={styles.root}>
+        <StatusBar barStyle="light-content" />
+        {renderMoodyBg()}
+        <SafeAreaView style={styles.centerStage}>
+          <View style={styles.payingPosterFrame}>
+            <Image source={posterSource} style={styles.payingPosterImg} resizeMode="cover" />
+            {stage === 'paid' && (
+              <View style={styles.paidCheckCircle}>
+                <Ionicons name="checkmark" size={34} color="#0A0A0B" />
+              </View>
+            )}
+          </View>
+          <Text style={styles.stageBigHeading}>
+            {stage === 'paying'
+              ? totalPrice > 0
+                ? `Opening Razorpay for ₹${totalPrice}`
+                : 'Confirming your spot'
+              : stage === 'checking'
+              ? 'Verifying payment'
+              : 'Paid'}
+          </Text>
+          <Text style={styles.stageSubCopy}>
+            {stage === 'paid'
+              ? 'Your ticket pass is ready.'
+              : 'Keep this screen open for a moment.'}
+          </Text>
+        </SafeAreaView>
+      </View>
+    );
+  }
+
   return (
-    <View style={styles.container}>
-      {/* ============================================================ */}
-      {/* SCREEN 30: CHOOSE A TICKET                                   */}
-      {/* ============================================================ */}
-      {step === 1 && (
-        <View style={styles.screenInner}>
-          {/* Top Bar */}
-          <View style={styles.topHeaderSimple}>
-            <TouchableOpacity onPress={onBack} style={styles.circleBtn} activeOpacity={0.8}>
-              <Ionicons name="close" size={20} color={colors.cream} />
-            </TouchableOpacity>
-            <Text style={styles.topMiniLabel} numberOfLines={1}>{eventTitle}</Text>
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
+      {renderMoodyBg()}
+
+      <SafeAreaView style={styles.flexOne}>
+        {/* Top Bar */}
+        <View style={styles.topBar}>
+          <TouchableOpacity
+            style={styles.glassCircleBtn}
+            onPress={() => {
+              if (stage === 'almost_in') setStage('tickets');
+              else onBack();
+            }}
+            activeOpacity={0.82}
+          >
+            <Ionicons name="chevron-back" size={18} color="#FFFFFF" />
+          </TouchableOpacity>
+
+          <View style={styles.topBarMid}>
+            <Text style={styles.topBarTitle} numberOfLines={1}>
+              {stage === 'almost_in' ? 'Almost in' : event?.title || 'Tickets'}
+            </Text>
+            <Text style={styles.topBarSub} numberOfLines={1}>
+              {stage === 'almost_in' ? `Held for ${formatTimer(holdSecondsLeft)}` : dateLine}
+            </Text>
           </View>
 
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>
-            <Text style={styles.mainDisplayTitle}>CHOOSE A TICKET</Text>
+          <Image source={posterSource} style={styles.topMiniPoster} resizeMode="cover" />
+        </View>
 
-            {/* Ticket Option 1: GENERAL (Host Price) */}
-            <TouchableOpacity
-              onPress={() => setSelectedTierId(ticketTiers[0]?.id || 'general')}
-              style={[
-                styles.ticketOptionCard,
-                selectedTierId === (ticketTiers[0]?.id || 'general') && styles.ticketOptionCardSelected,
-              ]}
-              activeOpacity={0.85}
+        {stage === 'tickets' ? (
+          <>
+            <ScrollView
+              contentContainerStyle={styles.scrollContent}
+              showsVerticalScrollIndicator={false}
             >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.ticketOptionNameSelected}>{ticketTiers[0]?.name || 'GENERAL'}</Text>
-                <Text style={styles.ticketOptionDateSub}>{dateSubText}</Text>
-              </View>
-              <View style={styles.ticketPriceBadgeSelected}>
-                <Text style={styles.ticketPriceSelectedText}>
-                  {hostBasePrice === 0 ? 'FREE' : `₹${hostBasePrice}`}
-                </Text>
-                <View style={styles.radioDotOuter}>
-                  <View style={styles.radioDotInner} />
-                </View>
-              </View>
-            </TouchableOpacity>
+              <Text style={styles.mainHeading}>Pick your tickets</Text>
+              <Text style={styles.mainSub}>Prices are all in. No surprise fees at checkout.</Text>
 
-            {/* Ticket Option 2: EARLY BIRD */}
-            <View style={styles.ticketOptionCardDisabled}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.ticketOptionNameDisabled}>EARLY BIRD</Text>
-                <Text style={styles.ticketOptionDisabledSub}>Sold out</Text>
-              </View>
-              <Text style={styles.ticketPriceDisabledText}>
-                {hostBasePrice > 50 ? `₹${hostBasePrice - 50}` : '₹249'}
-              </Text>
-            </View>
+              <View style={styles.tierList}>
+                {tiers.map((tier) => {
+                  const qty = quantities[tier.id] || 0;
+                  const selected = qty > 0;
+                  return (
+                    <View
+                      key={tier.id}
+                      style={[styles.tierCard, selected && styles.tierCardSelected]}
+                    >
+                      <View style={styles.tierTopRow}>
+                        <View style={styles.flexOne}>
+                          <Text
+                            style={[styles.tierName, selected && styles.tierNameSelected]}
+                          >
+                            {tier.name}
+                          </Text>
+                          <Text
+                            style={[styles.tierDesc, selected && styles.tierDescSelected]}
+                          >
+                            {tier.description}
+                          </Text>
+                        </View>
+                        <Text
+                          style={[styles.tierPrice, selected && styles.tierPriceSelected]}
+                        >
+                          {tier.price <= 0 ? 'Free' : `₹${tier.price}`}
+                        </Text>
+                      </View>
 
-            {/* Ticket Option 3: CREW MEMBER (₹0) */}
-            <View style={styles.ticketOptionCardDisabled}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.ticketOptionNameDisabled}>CREW MEMBER</Text>
-                <Text style={styles.ticketOptionDisabledSub}>Member passcode required</Text>
-              </View>
-              <Text style={styles.ticketPriceDisabledText}>₹0</Text>
-            </View>
+                      <View style={styles.tierBottomRow}>
+                        <View style={styles.badgesRow}>
+                          <View style={[styles.metaPill, selected && styles.metaPillSelected]}>
+                            <Text
+                              style={[
+                                styles.metaPillText,
+                                selected && styles.metaPillTextSelected,
+                              ]}
+                            >
+                              Lets in {tier.spotsPerTicket}
+                            </Text>
+                          </View>
+                          <View style={[styles.metaPill, selected && styles.metaPillSelected]}>
+                            <Text
+                              style={[
+                                styles.metaPillText,
+                                selected && styles.metaPillTextSelected,
+                              ]}
+                            >
+                              {tier.left} left
+                            </Text>
+                          </View>
+                        </View>
 
-            {/* Stepper Card: HOW MANY? */}
-            <View style={styles.stepperCard}>
+                        {selected ? (
+                          <View style={styles.stepper}>
+                            <TouchableOpacity
+                              onPress={() => adjustQty(tier.id, -1, tier.left)}
+                              style={styles.stepperBtn}
+                            >
+                              <Ionicons name="remove" size={16} color="#0A0A0B" />
+                            </TouchableOpacity>
+                            <Text style={styles.stepperQty}>{qty}</Text>
+                            <TouchableOpacity
+                              onPress={() => adjustQty(tier.id, 1, tier.left)}
+                              style={styles.stepperBtn}
+                            >
+                              <Ionicons name="add" size={16} color="#0A0A0B" />
+                            </TouchableOpacity>
+                          </View>
+                        ) : (
+                          <TouchableOpacity
+                            onPress={() => adjustQty(tier.id, 1, tier.left)}
+                            style={styles.addCircleBtn}
+                            activeOpacity={0.82}
+                          >
+                            <Ionicons name="add" size={18} color="#FFFFFF" />
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            </ScrollView>
+
+            <View style={styles.stickyFooter}>
               <View>
-                <Text style={styles.stepperTitle}>HOW MANY?</Text>
-                <Text style={styles.stepperSubtitle}>Limit 1 per account</Text>
-              </View>
-              <View style={styles.stepperControls}>
-                <TouchableOpacity
-                  onPress={() => setTicketQuantity(Math.max(1, ticketQuantity - 1))}
-                  style={styles.stepperBtn}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.stepperBtnText}>−</Text>
-                </TouchableOpacity>
-                <Text style={styles.stepperValueText}>{ticketQuantity}</Text>
-                <TouchableOpacity
-                  onPress={() => setTicketQuantity(Math.min(4, ticketQuantity + 1))}
-                  style={styles.stepperBtn}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.stepperBtnText}>+</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </ScrollView>
-
-          {/* Bottom Bar: ₹{totalPrice} + CONTINUE → */}
-          <View style={styles.bottomBarSplit}>
-            <Text style={styles.bottomBarTotalText}>
-              {totalPrice === 0 ? 'FREE' : `₹${totalPrice}`}
-            </Text>
-            <TouchableOpacity
-              onPress={() => setStep(2)}
-              style={styles.bottomPillBtn}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.bottomPillBtnText}>CONTINUE  →</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
-      {/* ============================================================ */}
-      {/* SCREEN 31: PICK YOUR PACE                                    */}
-      {/* ============================================================ */}
-      {step === 2 && (
-        <View style={styles.screenInner}>
-          {/* Progress Header: Step 1 of 5 */}
-          <View style={styles.topHeaderWithProgress}>
-            <TouchableOpacity onPress={handleStepBack} style={styles.circleBtn} activeOpacity={0.8}>
-              <Ionicons name="chevron-back" size={20} color={colors.cream} />
-            </TouchableOpacity>
-            <View style={styles.progressBarWrapper}>
-              <View style={[styles.progressSegment, styles.progressSegmentActive]} />
-              <View style={styles.progressSegment} />
-              <View style={styles.progressSegment} />
-              <View style={styles.progressSegment} />
-              <View style={styles.progressSegment} />
-            </View>
-            <Text style={styles.stepNumLabel}>1/5</Text>
-          </View>
-
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>
-            <Text style={styles.mainDisplayTitle}>PICK YOUR PACE</Text>
-            <Text style={styles.screenSubtitleMuted}>
-              Pick the speed you want to run. Not sure? Go Easy. You can switch on the day.
-            </Text>
-
-            {/* EASY PACE CARD */}
-            <TouchableOpacity
-              onPress={() => setSelectedPace('EASY')}
-              style={[
-                styles.paceOptionCard,
-                selectedPace === 'EASY' && styles.paceOptionCardActive,
-              ]}
-              activeOpacity={0.85}
-            >
-              <View style={[styles.paceVerticalAccent, { backgroundColor: '#2DB56A' }]} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.paceOptionHeading}>EASY</Text>
-                <Text style={styles.paceOptionTimeSub}>Slower than 7:00 min/km</Text>
-                <View style={styles.firstTimersTag}>
-                  <Text style={styles.firstTimersTagText}>MOST FIRST-TIMERS HERE</Text>
-                </View>
-              </View>
-              <View style={[styles.radioCircleBase, selectedPace === 'EASY' && styles.radioCircleBaseActive]}>
-                {selectedPace === 'EASY' && <View style={styles.radioCircleDot} />}
-              </View>
-            </TouchableOpacity>
-
-            {/* MEDIUM PACE CARD */}
-            <TouchableOpacity
-              onPress={() => setSelectedPace('MEDIUM')}
-              style={[
-                styles.paceOptionCard,
-                selectedPace === 'MEDIUM' && styles.paceOptionCardActive,
-              ]}
-              activeOpacity={0.85}
-            >
-              <View style={[styles.paceVerticalAccent, { backgroundColor: colors.orange }]} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.paceOptionHeading}>MEDIUM</Text>
-                <Text style={styles.paceOptionTimeSub}>6:00 to 7:00 min/km</Text>
-              </View>
-              <View style={[styles.radioCircleBase, selectedPace === 'MEDIUM' && styles.radioCircleBaseActive]}>
-                {selectedPace === 'MEDIUM' && <View style={styles.radioCircleDot} />}
-              </View>
-            </TouchableOpacity>
-
-            {/* FAST PACE CARD */}
-            <TouchableOpacity
-              onPress={() => setSelectedPace('FAST')}
-              style={[
-                styles.paceOptionCard,
-                selectedPace === 'FAST' && styles.paceOptionCardActive,
-              ]}
-              activeOpacity={0.85}
-            >
-              <View style={[styles.paceVerticalAccent, { backgroundColor: '#2447F5' }]} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.paceOptionHeading}>FAST</Text>
-                <Text style={styles.paceOptionTimeSub}>Under 6:00 min/km</Text>
-              </View>
-              <View style={[styles.radioCircleBase, selectedPace === 'FAST' && styles.radioCircleBaseActive]}>
-                {selectedPace === 'FAST' && <View style={styles.radioCircleDot} />}
-              </View>
-            </TouchableOpacity>
-          </ScrollView>
-
-          <View style={styles.bottomBarSingle}>
-            <TouchableOpacity
-              onPress={() => setStep(3)}
-              style={styles.fullPillCreamBtn}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.fullPillCreamBtnText}>CONTINUE  →</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
-      {/* ============================================================ */}
-      {/* SCREEN 32: QUICK QUESTIONS / SCREEN 44: WHO'S COMING         */}
-      {/* ============================================================ */}
-      {step === 3 && ticketQuantity > 1 ? (
-        <Screen44WhoIsComing
-          event={event}
-          totalPrice={totalPrice}
-          ticketQuantity={ticketQuantity}
-          onBack={handleStepBack}
-          onContinue={(guest) => {
-            setGuestName(guest.name);
-            setGuestPhone(guest.phone);
-            setStep(4);
-          }}
-        />
-      ) : step === 3 ? (
-        <View style={styles.screenInner}>
-          {/* Progress Header: Step 2 of 5 */}
-          <View style={styles.topHeaderWithProgress}>
-            <TouchableOpacity onPress={handleStepBack} style={styles.circleBtn} activeOpacity={0.8}>
-              <Ionicons name="chevron-back" size={20} color={colors.cream} />
-            </TouchableOpacity>
-            <View style={styles.progressBarWrapper}>
-              <View style={[styles.progressSegment, styles.progressSegmentActive]} />
-              <View style={[styles.progressSegment, styles.progressSegmentActive]} />
-              <View style={styles.progressSegment} />
-              <View style={styles.progressSegment} />
-              <View style={styles.progressSegment} />
-            </View>
-            <Text style={styles.stepNumLabel}>2/5</Text>
-          </View>
-
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>
-            <Text style={styles.twoColorDisplayTitle}>
-              QUICK <Text style={{ color: colors.orange }}>QUESTIONS</Text>
-            </Text>
-            <Text style={styles.screenSubtitleMuted}>
-              Only Stride Collective organizers see your answers.
-            </Text>
-
-            {/* Guest Tab indicators */}
-            <View style={styles.guestTabsRow}>
-              {[1, 2, 3, 4].map((num) => (
-                <TouchableOpacity
-                  key={`guest-${num}`}
-                  onPress={() => setActiveGuestTab(num)}
-                  style={[
-                    styles.guestNumCircle,
-                    activeGuestTab === num && styles.guestNumCircleActive,
-                  ]}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      styles.guestNumText,
-                      activeGuestTab === num && styles.guestNumTextActive,
-                    ]}
-                  >
-                    {num}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            {/* Question 1: EMERGENCY CONTACT NAME */}
-            <View style={styles.questionBlock}>
-              <Text style={styles.questionInputLabel}>EMERGENCY CONTACT NAME</Text>
-              <TextInput
-                style={styles.creamTextInput}
-                value={emergencyName}
-                onChangeText={setEmergencyName}
-                placeholder="Name of emergency contact"
-                placeholderTextColor="#888888"
-              />
-            </View>
-
-            {/* Question 2: EMERGENCY PHONE NUMBER */}
-            <View style={styles.questionBlock}>
-              <Text style={styles.questionInputLabel}>EMERGENCY PHONE NUMBER</Text>
-              <TextInput
-                style={styles.creamTextInput}
-                value={emergencyPhone}
-                onChangeText={setEmergencyPhone}
-                keyboardType="phone-pad"
-                placeholder="+91 Phone number"
-                placeholderTextColor="#888888"
-              />
-            </View>
-
-            {/* Question 3: IS THIS YOUR FIRST 10K? */}
-            <View style={styles.questionBlock}>
-              <Text style={styles.questionInputLabel}>IS THIS YOUR FIRST 10K?</Text>
-              <View style={styles.yesNoToggleRow}>
-                <TouchableOpacity
-                  onPress={() => setIsFirst10K('YES')}
-                  style={[
-                    styles.yesNoBtn,
-                    isFirst10K === 'YES' && styles.yesNoBtnActive,
-                  ]}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      styles.yesNoBtnText,
-                      isFirst10K === 'YES' && styles.yesNoBtnTextActive,
-                    ]}
-                  >
-                    YES
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={() => setIsFirst10K('NO')}
-                  style={[
-                    styles.yesNoBtn,
-                    isFirst10K === 'NO' && styles.yesNoBtnActive,
-                  ]}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      styles.yesNoBtnText,
-                      isFirst10K === 'NO' && styles.yesNoBtnTextActive,
-                    ]}
-                  >
-                    NO
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </ScrollView>
-
-          <View style={styles.bottomBarSingle}>
-            <TouchableOpacity
-              onPress={() => setStep(4)}
-              style={styles.fullPillCreamBtn}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.fullPillCreamBtnText}>CONTINUE  →</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      ) : null}
-
-      {/* ============================================================ */}
-      {/* SCREEN 33: READ AND SIGN                                     */}
-      {/* ============================================================ */}
-      {step === 4 && (
-        <View style={styles.screenInner}>
-          {/* Progress Header: Step 3 of 5 */}
-          <View style={styles.topHeaderWithProgress}>
-            <TouchableOpacity onPress={handleStepBack} style={styles.circleBtn} activeOpacity={0.8}>
-              <Ionicons name="chevron-back" size={20} color={colors.cream} />
-            </TouchableOpacity>
-            <View style={styles.progressBarWrapper}>
-              <View style={[styles.progressSegment, styles.progressSegmentActive]} />
-              <View style={[styles.progressSegment, styles.progressSegmentActive]} />
-              <View style={[styles.progressSegment, styles.progressSegmentActive]} />
-              <View style={styles.progressSegment} />
-              <View style={styles.progressSegment} />
-            </View>
-            <Text style={styles.stepNumLabel}>3/5</Text>
-          </View>
-
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>
-            <Text style={styles.twoColorDisplayTitle}>
-              READ AND <Text style={{ color: colors.orange }}>SIGN</Text>
-            </Text>
-
-            {/* Cream Waiver Card */}
-            <View style={styles.creamWaiverCard}>
-              <Text style={styles.waiverCardTitle}>STRIDE COLLECTIVE WAIVER</Text>
-              <Text style={styles.waiverBodyText}>
-                I am taking part in Sunday Sunrise 10K by choice. I know running has
-                risks, like falls, strains and heat.{'\n\n'}
-                I am fit to run this distance. I will tell the host if I feel unwell,
-                and I will stop if asked.{'\n\n'}
-                I will follow instructions from the leaders of the run.{'\n\n'}
-                Photos and videos may be taken during the event. Every picture goes in
-                the flash album for people who checked in.
-              </Text>
-            </View>
-
-            {/* Agreement Checkbox */}
-            <TouchableOpacity
-              onPress={() => setWaiverAgreed(!waiverAgreed)}
-              style={styles.checkboxTouchRow}
-              activeOpacity={0.8}
-            >
-              <View
-                style={[
-                  styles.checkboxSquare,
-                  waiverAgreed && styles.checkboxSquareActive,
-                ]}
-              >
-                {waiverAgreed && <Ionicons name="checkmark" size={16} color={colors.black} />}
-              </View>
-              <Text style={styles.checkboxLabelText}>I've read this and agree</Text>
-            </TouchableOpacity>
-
-            {/* Digital Signature Typing Box */}
-            <View style={styles.signatureInputBlock}>
-              <Text style={styles.signatureLabel}>TYPE YOUR FULL NAME TO SIGN</Text>
-              <TextInput
-                style={styles.signatureTextInput}
-                value={signatureName}
-                onChangeText={setSignatureName}
-                placeholder="Full Legal Name"
-                placeholderTextColor="#888888"
-              />
-            </View>
-          </ScrollView>
-
-          <View style={styles.bottomBarSingle}>
-            <TouchableOpacity
-              onPress={() => {
-                if (!waiverAgreed) {
-                  Alert.alert('Notice', 'Please agree to the waiver terms.');
-                  return;
-                }
-                setStep(5);
-              }}
-              style={[
-                styles.fullPillCreamBtn,
-                !waiverAgreed && styles.fullPillDisabledBtn,
-              ]}
-              activeOpacity={0.85}
-            >
-              <Text
-                style={[
-                  styles.fullPillCreamBtnText,
-                  !waiverAgreed && styles.fullPillDisabledBtnText,
-                ]}
-              >
-                {waiverAgreed ? 'CONTINUE  →' : 'TICK THE BOX TO SIGN'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
-      {/* ============================================================ */}
-      {/* SCREEN 34: CHECK AND PAY                                     */}
-      {/* ============================================================ */}
-      {step === 5 && (
-        <View style={styles.screenInner}>
-          {/* Progress Header: Step 4 of 5 */}
-          <View style={styles.topHeaderWithProgress}>
-            <TouchableOpacity onPress={handleStepBack} style={styles.circleBtn} activeOpacity={0.8}>
-              <Ionicons name="chevron-back" size={20} color={colors.cream} />
-            </TouchableOpacity>
-            <View style={styles.progressBarWrapper}>
-              <View style={[styles.progressSegment, styles.progressSegmentActive]} />
-              <View style={[styles.progressSegment, styles.progressSegmentActive]} />
-              <View style={[styles.progressSegment, styles.progressSegmentActive]} />
-              <View style={[styles.progressSegment, styles.progressSegmentActive]} />
-              <View style={styles.progressSegment} />
-            </View>
-            <Text style={styles.stepNumLabel}>4/5</Text>
-          </View>
-
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>
-            <Text style={styles.mainDisplayTitle}>CHECK AND PAY</Text>
-
-            {/* Order Review Cream Card */}
-            <View style={styles.creamOrderReviewCard}>
-              <View style={styles.reviewEventHeader}>
-                <View style={styles.reviewEventThumb}>
-                  <Ionicons name="image-outline" size={22} color="#666666" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.reviewEventTitle}>{eventTitle}</Text>
-                  <Text style={styles.reviewEventSub}>{dateStr} · {venueStr}</Text>
-                </View>
-              </View>
-
-              <View style={styles.reviewDivider} />
-
-              <View style={styles.reviewLineItem}>
-                <Text style={styles.reviewLineLabel}>{selectedTier?.name || 'General ticket'} × {ticketQuantity}</Text>
-                <Text style={styles.reviewLineValue}>{totalPrice === 0 ? 'FREE' : `₹${totalPrice}`}</Text>
-              </View>
-
-              <View style={styles.reviewLineItem}>
-                <Text style={styles.reviewLineLabel}>Pace group</Text>
-                <Text style={styles.reviewLineValue}>{selectedPace}</Text>
-              </View>
-
-              <View style={styles.reviewLineItem}>
-                <Text style={styles.reviewLineLabel}>Waiver</Text>
-                <Text style={styles.reviewLineValue}>Signed</Text>
-              </View>
-
-              <View style={styles.reviewDivider} />
-
-              <View style={styles.reviewTotalRow}>
-                <Text style={styles.reviewTotalLabel}>TOTAL</Text>
-                <Text style={styles.reviewTotalAmount}>{totalPrice === 0 ? 'FREE' : `₹${totalPrice}`}</Text>
-              </View>
-            </View>
-
-            {/* Policies List with Checkmarks */}
-            <View style={styles.policiesBlock}>
-              <View style={styles.policyRow}>
-                <Ionicons name="checkmark-circle" size={17} color={colors.orange} style={{ marginRight: 8 }} />
-                <Text style={styles.policyText}>Full refund if you cancel by Sun 5:30 AM.</Text>
-              </View>
-              <View style={styles.policyRow}>
-                <Ionicons name="checkmark-circle" size={17} color={colors.orange} style={{ marginRight: 8 }} />
-                <Text style={styles.policyText}>If the run cancels, you get your money back on its own.</Text>
-              </View>
-              <View style={styles.policyRow}>
-                <Ionicons name="checkmark-circle" size={17} color={colors.orange} style={{ marginRight: 8 }} />
-                <Text style={styles.policyText}>UPI, cards and net banking through Razorpay.</Text>
-              </View>
-            </View>
-          </ScrollView>
-
-          {/* Bottom Button: PAY ₹{totalPrice} → (Orange Pill Button) */}
-          <View style={styles.bottomBarSingle}>
-            <TouchableOpacity
-              onPress={() => {
-                if (totalPrice === 0) {
-                  handleExecutePayment();
-                } else {
-                  setShowRazorpaySheet(true);
-                }
-              }}
-              style={styles.fullPillOrangeBtn}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.fullPillOrangeBtnText}>
-                {totalPrice === 0 ? 'CONFIRM FREE SPOT  →' : `PAY ₹${totalPrice}  →`}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
-      {/* ============================================================ */}
-      {/* SCREEN 35: RAZORPAY PAYMENT SHEET MODAL                      */}
-      {/* ============================================================ */}
-      <Modal
-        visible={showRazorpaySheet}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowRazorpaySheet(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.sheetContainer}>
-            <View style={styles.sheetHandle} />
-
-            <View style={styles.sheetHeaderRow}>
-              <Text style={styles.sheetTitleDisplay}>PAY ₹{totalPrice}</Text>
-              <TouchableOpacity
-                onPress={() => setShowRazorpaySheet(false)}
-                style={styles.sheetCloseBtn}
-                activeOpacity={0.7}
-              >
-                <Ionicons name="close" size={20} color={colors.black} />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.sheetSubtitleSecured}>
-              Secured by Razorpay. Test Key: rzp_test_TlpNdLGDOhtL2O
-            </Text>
-
-            {/* Direct Open Button */}
-            <TouchableOpacity
-              onPress={handleExecutePayment}
-              style={[styles.fullPillOrangeBtn, { marginTop: 12, marginBottom: 8 }]}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.fullPillOrangeBtnText}>
-                OPEN RAZORPAY GATEWAY (₹{totalPrice})  →
-              </Text>
-            </TouchableOpacity>
-
-            {/* Payment Options List */}
-            <View style={styles.paymentOptionsList}>
-              {/* Google Pay */}
-              <TouchableOpacity
-                onPress={handleExecutePayment}
-                style={styles.paymentOptionItem}
-                activeOpacity={0.75}
-              >
-                <View style={styles.payOptionLeft}>
-                  <Ionicons name="logo-google" size={20} color={colors.black} style={{ marginRight: 14 }} />
-                  <Text style={styles.payOptionTitle}>Google Pay</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#999999" />
-              </TouchableOpacity>
-
-              <View style={styles.payOptionDivider} />
-
-              {/* PhonePe */}
-              <TouchableOpacity
-                onPress={handleExecutePayment}
-                style={styles.paymentOptionItem}
-                activeOpacity={0.75}
-              >
-                <View style={styles.payOptionLeft}>
-                  <View style={[styles.miniAppIconBox, { backgroundColor: '#5F259F' }]}>
-                    <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 11 }}>पे</Text>
-                  </View>
-                  <Text style={styles.payOptionTitle}>PhonePe</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#999999" />
-              </TouchableOpacity>
-
-              <View style={styles.payOptionDivider} />
-
-              {/* Any UPI App */}
-              <TouchableOpacity
-                onPress={handleExecutePayment}
-                style={styles.paymentOptionItem}
-                activeOpacity={0.75}
-              >
-                <View style={styles.payOptionLeft}>
-                  <Ionicons name="qr-code-outline" size={20} color={colors.black} style={{ marginRight: 14 }} />
-                  <View>
-                    <Text style={styles.payOptionTitle}>Any UPI App</Text>
-                    <Text style={styles.payOptionSub}>GPay, PhonePe, Paytm, BHIM</Text>
-                  </View>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#999999" />
-              </TouchableOpacity>
-
-              <View style={styles.payOptionDivider} />
-
-              {/* Cards or netbanking */}
-              <TouchableOpacity
-                onPress={handleExecutePayment}
-                style={styles.paymentOptionItem}
-                activeOpacity={0.75}
-              >
-                <View style={styles.payOptionLeft}>
-                  <Ionicons name="card-outline" size={20} color={colors.black} style={{ marginRight: 14 }} />
-                  <View>
-                    <Text style={styles.payOptionTitle}>Cards or netbanking</Text>
-                    <Text style={styles.payOptionSub}>Visa, Mastercard, RuPay</Text>
-                  </View>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#999999" />
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity
-              onPress={() => setShowRazorpaySheet(false)}
-              style={styles.cancelPaymentTouch}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.cancelPaymentText}>Cancel payment</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* ============================================================ */}
-      {/* LIVE RAZORPAY STATUS & CONFIRMATION MODAL                    */}
-      {/* ============================================================ */}
-      <Modal
-        visible={isWaitingForPayment}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setIsWaitingForPayment(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.sheetContainer, { paddingBottom: 24 }]}>
-            <View style={styles.sheetHandle} />
-
-            <View style={{ alignItems: 'center', marginVertical: 14 }}>
-              <Ionicons name="card" size={40} color={colors.orange} />
-              <Text style={[styles.sheetTitleDisplay, { marginTop: 10, textAlign: 'center' }]}>
-                RAZORPAY GATEWAY ACTIVE
-              </Text>
-              <Text style={[styles.sheetSubtitleSecured, { textAlign: 'center', marginTop: 6 }]}>
-                Complete payment of ₹{totalPrice} in your browser window using UPI, Card, or Netbanking.
-              </Text>
-            </View>
-
-            {activeOrderId ? (
-              <View style={{ backgroundColor: '#F0ECE1', borderRadius: 8, padding: 12, marginVertical: 10, alignItems: 'center' }}>
-                <Text style={{ fontSize: 13, fontWeight: '800', color: colors.black }}>
-                  ORDER: {activeOrderId}
+                <Text style={styles.footerTotal}>
+                  {totalPrice <= 0 ? 'Free' : `₹${totalPrice}`}
                 </Text>
-                <Text style={{ fontSize: 11, color: '#666666', marginTop: 3 }}>
-                  Razorpay Key: rzp_test_TlpNdLGDOhtL2O
+                <Text style={styles.footerMeta}>
+                  {totalTickets} {totalTickets === 1 ? 'ticket' : 'tickets'} · {totalPeople}{' '}
+                  {totalPeople === 1 ? 'person' : 'people'}
                 </Text>
               </View>
-            ) : null}
-
-            <TouchableOpacity
-              onPress={async () => {
-                if (activeOrderId) {
-                  try {
-                    const statusRes: any = await ApiClient.request(`/api/v1/payments/order-status/${activeOrderId}`);
-                    if (statusRes?.status === 'paid' || statusRes?.ticket) {
-                      await finalizeTicketBooking(activeOrderId);
-                      return;
-                    }
-                  } catch {}
-                }
-                await finalizeTicketBooking(activeOrderId || undefined);
-              }}
-              style={[styles.fullPillOrangeBtn, { marginTop: 8 }]}
-              activeOpacity={0.85}
+              <TouchableOpacity
+                onPress={handleContinueFromTickets}
+                disabled={totalTickets === 0}
+                style={[styles.whiteCtaBtn, totalTickets === 0 && { opacity: 0.45 }]}
+                activeOpacity={0.88}
+              >
+                <Text style={styles.whiteCtaText}>Continue</Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        ) : (
+          <>
+            <ScrollView
+              contentContainerStyle={styles.scrollContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
             >
-              <Text style={styles.fullPillOrangeBtnText}>I'VE COMPLETED PAYMENT  ✓</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => {
-                if (activeOrderId) {
-                  const checkoutUrl = `${getDevBackendUrl()}/api/v1/payments/checkout-page?orderId=${activeOrderId}`;
-                  Linking.openURL(checkoutUrl);
-                }
-              }}
-              style={[styles.cancelPaymentTouch, { marginTop: 12 }]}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.cancelPaymentText, { color: colors.orange, fontWeight: '700' }]}>
-                Re-open Razorpay Checkout ↗
+              {/* Your pace */}
+              <Text style={styles.sectionHeading}>Your pace</Text>
+              <View style={styles.paceRow}>
+                {PACE_OPTIONS.map((opt) => {
+                  const active = selectedPace === opt.key;
+                  const count =
+                    opt.key === 'Chill'
+                      ? paceStats.chill
+                      : opt.key === 'Steady'
+                      ? paceStats.steady
+                      : paceStats.push;
+                  return (
+                    <TouchableOpacity
+                      key={opt.key}
+                      onPress={() => setSelectedPace(opt.key)}
+                      style={[styles.paceCard, active && styles.paceCardActive]}
+                      activeOpacity={0.84}
+                    >
+                      <Text style={[styles.paceTitle, active && styles.paceTitleActive]}>
+                        {opt.label}
+                      </Text>
+                      <Text style={[styles.paceCount, active && styles.paceCountActive]}>
+                        {count} going
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <Text style={styles.paceLeaderCaption}>
+                {PACE_OPTIONS.find((p) => p.key === selectedPace)?.leader}
               </Text>
-            </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={() => setIsWaitingForPayment(false)}
-              style={[styles.cancelPaymentTouch, { marginTop: 6 }]}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.cancelPaymentText}>Close</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* ============================================================ */}
-      {/* SCREEN 36: SEE YOU SUNDAY / SCREEN 45: 2 TICKETS PASS        */}
-      {/* ============================================================ */}
-      {step === 6 && ticketQuantity > 1 ? (
-        <Screen45MultiTickets
-          event={event}
-          primaryTicket={createdTicket || undefined}
-          friendName={guestName}
-          friendPhone={guestPhone}
-          onBack={() => setStep(5)}
-          onOpenMyTickets={() => {
-            if (onOpenMyTickets) onOpenMyTickets();
-            else if (onDone) onDone();
-            else onBack();
-          }}
-        />
-      ) : step === 6 ? (
-        <View style={styles.screenInner}>
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>
-            {/* Top Starburst Badge */}
-            <View style={styles.starburstTopWrap}>
-              <StarburstSeal
-                size={74}
-                points={20}
-                color={colors.orange}
-                textColor={colors.black}
-                text="YOU'RE IN"
-                rotation="-8deg"
-              />
-            </View>
-
-            {/* Display Title: SEE YOU SUNDAY */}
-            <Text style={styles.twoColorDisplayTitle}>
-              SEE YOU{'\n'}
-              <Text style={{ color: colors.orange }}>SUNDAY</Text>
-            </Text>
-            <Text style={styles.screenSubtitleMuted}>
-              Ticket saved to your Tickets tab. It works offline too.
-            </Text>
-
-            {/* Holographic Iridescent Pass Card */}
-            <View style={styles.holographicPassCard}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.holoEventHeading}>{eventTitle}</Text>
-                <Text style={styles.holoMetaText}>{dateStr}</Text>
-                <Text style={styles.holoMetaText}>{venueStr}</Text>
-                <Text style={styles.holoPaceTag}>{selectedPace} PACE</Text>
-              </View>
-              <View style={styles.holoQrBox}>
-                <VectorQRCode code={`ALT-${createdTicket?.id || '20413'}`} size={64} />
-              </View>
-            </View>
-
-            {/* Cream Actions Card */}
-            <View style={styles.confirmedActionsCard}>
-              {/* WhatsApp Group */}
-              <TouchableOpacity
-                onPress={() => {
-                  const url = 'https://chat.whatsapp.com/sample-altcrew-link';
-                  Linking.openURL(url).catch(() => Alert.alert('Notice', 'Unable to open WhatsApp.'));
-                }}
-                style={styles.confirmedActionRow}
-                activeOpacity={0.75}
-              >
-                <Ionicons name="logo-whatsapp" size={20} color="#25D366" style={{ marginRight: 12 }} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.confirmedActionTitle}>Join the WhatsApp group</Text>
-                  <Text style={styles.confirmedActionSub}>Reminders, updates and map pin</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#999999" />
-              </TouchableOpacity>
-
-              <View style={styles.cardDivider} />
-
-              {/* Pace Group Roster -> Opens Screen 37: YOUR PACE PALS */}
-              <TouchableOpacity
-                onPress={() => setStep(7)}
-                style={styles.confirmedActionRow}
-                activeOpacity={0.75}
-              >
-                <Ionicons name="people-outline" size={20} color={colors.black} style={{ marginRight: 12 }} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.confirmedActionTitle}>Your pace group: {selectedPace}</Text>
-                  <Text style={styles.confirmedActionSub}>See who else is in your group</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#999999" />
-              </TouchableOpacity>
-
-              <View style={styles.cardDivider} />
-
-              {/* Add to Calendar */}
-              <TouchableOpacity
-                onPress={() => {
-                  const googleUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(
-                    eventTitle
-                  )}&dates=20261018T000000Z/20261018T020000Z&details=${encodeURIComponent(
-                    `Stride Collective ${selectedPace} group`
-                  )}&location=${encodeURIComponent(venueStr)}`;
-                  Linking.openURL(googleUrl);
-                }}
-                style={styles.confirmedActionRow}
-                activeOpacity={0.75}
-              >
-                <Ionicons name="calendar-outline" size={20} color={colors.black} style={{ marginRight: 12 }} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.confirmedActionTitle}>Add to calendar</Text>
-                  <Text style={styles.confirmedActionSub}>Download meeting invite</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#999999" />
-              </TouchableOpacity>
-            </View>
-          </ScrollView>
-
-          <View style={styles.bottomBarConfirmed}>
-            <TouchableOpacity
-              onPress={() => {
-                if (onOpenMyTickets) onOpenMyTickets();
-                else if (onDone) onDone();
-                else onBack();
-              }}
-              style={styles.fullPillCreamBtn}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.fullPillCreamBtnText}>VIEW TICKET  →</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => {
-                if (onBackToDiscover) onBackToDiscover();
-                else onBack();
-              }}
-              style={{ marginTop: 10, alignSelf: 'center' }}
-            >
-              <Text style={styles.backToDiscoverText}>Back to Discover</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      ) : null}
-
-      {/* ============================================================ */}
-      {/* SCREEN 37: YOUR PACE PALS                                    */}
-      {/* ============================================================ */}
-      {step === 7 && (
-        <View style={styles.screenInner}>
-          <View style={styles.topHeaderSimple}>
-            <TouchableOpacity onPress={() => setStep(6)} style={styles.circleBtn} activeOpacity={0.8}>
-              <Ionicons name="chevron-back" size={20} color={colors.cream} />
-            </TouchableOpacity>
-            <Text style={styles.topMiniLabel}>{selectedPace} PACE</Text>
-          </View>
-
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>
-            <Text style={styles.twoColorDisplayTitle}>
-              YOUR <Text style={{ color: colors.orange }}>PACE PALS</Text>
-            </Text>
-            <Text style={styles.screenSubtitleMuted}>
-              You won't be the only one here. Say hi at Gate 3.
-            </Text>
-
-            {/* Privacy Toggle Card */}
-            <View style={styles.privacyToggleCard}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.privacyToggleHeading}>Show my name</Text>
-                <Text style={styles.privacyToggleSubtext}>Others in your pace group can see your name</Text>
-              </View>
-              <Switch
-                value={showNameInPaceGroup}
-                onValueChange={setShowNameInPaceGroup}
-                trackColor={{ false: '#333333', true: colors.orange }}
-                thumbColor="#FFFFFF"
-              />
-            </View>
-
-            {/* Pace Group Roster List */}
-            <View style={styles.creamRosterCard}>
-              {[
-                { name: 'Arjun', color: '#F26B1D' },
-                { name: 'Priya', color: '#38BDF8' },
-                { name: 'Ram', color: '#2DB56A' },
-                { name: 'Sneha', color: '#F7A3B5' },
-                { name: 'Karthik', color: '#A855F7' },
-                { name: 'Ana', color: '#EAB308' },
-                { name: `YOU (${signatureName || 'Priya'})`, color: colors.orange, isYou: true },
-              ].map((member, idx) => (
-                <View key={`pal-${idx}`} style={styles.rosterMemberRow}>
-                  <View style={[styles.palAvatarDot, { backgroundColor: member.color }]}>
-                    <Text style={styles.palAvatarInitial}>{member.name.charAt(0)}</Text>
+              {/* Friend Details (Required for every additional person) */}
+              {friendDetails.length > 0 && (
+                <>
+                  <Text style={styles.sectionHeading}>
+                    Friends coming with you ({friendDetails.length})
+                  </Text>
+                  <View style={styles.darkSectionCard}>
+                    {friendDetails.map((friend, idx) => (
+                      <View
+                        key={`friend-${idx}`}
+                        style={idx > 0 ? { marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.1)' } : undefined}
+                      >
+                        <Text style={styles.questionLabel}>Friend {idx + 1}</Text>
+                        <View style={[styles.inputRow, { marginBottom: 8 }]}>
+                          <TextInput
+                            value={friend.name}
+                            onChangeText={(txt) =>
+                              setFriendDetails((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, name: txt } : item))
+                              )
+                            }
+                            placeholder="Full name"
+                            placeholderTextColor="rgba(255,255,255,0.42)"
+                            style={styles.contactInput}
+                          />
+                        </View>
+                        <View style={styles.inputRow}>
+                          <TextInput
+                            value={friend.phone}
+                            onChangeText={(txt) =>
+                              setFriendDetails((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, phone: txt.replace(/\D/g, '').slice(0, 10) } : item
+                                )
+                              )
+                            }
+                            placeholder="Phone number (10 digits)"
+                            placeholderTextColor="rgba(255,255,255,0.42)"
+                            keyboardType="number-pad"
+                            maxLength={10}
+                            style={styles.contactInput}
+                          />
+                          {friend.name.trim().length > 0 &&
+                            friend.phone.replace(/\D/g, '').length === 10 && (
+                              <Ionicons name="checkmark-circle" size={18} color="#6EE7B7" />
+                            )}
+                        </View>
+                      </View>
+                    ))}
                   </View>
-                  <Text style={[styles.palMemberName, member.isYou && { fontWeight: '800' }]}>
-                    {member.name}
+                </>
+              )}
+
+              {/* Community asks */}
+              <Text style={styles.sectionHeading}>{communityName} asks</Text>
+              <View style={styles.darkSectionCard}>
+                <Text style={styles.questionLabel}>Is this your first session?</Text>
+                <View style={styles.yesNoRow}>
+                  {(['yes', 'no'] as const).map((val) => {
+                    const active = firstSession === val;
+                    return (
+                      <TouchableOpacity
+                        key={val}
+                        onPress={() => setFirstSession(val)}
+                        style={[styles.yesNoPill, active && styles.yesNoPillActive]}
+                        activeOpacity={0.84}
+                      >
+                        <Text style={[styles.yesNoText, active && styles.yesNoTextActive]}>
+                          {val === 'yes' ? 'Yes' : 'No'}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={[styles.questionLabel, { marginTop: 14 }]}>Emergency contact</Text>
+                <View style={styles.inputRow}>
+                  <TextInput
+                    value={emergencyContact}
+                    onChangeText={(txt) => setEmergencyContact(txt.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="10-digit mobile number"
+                    placeholderTextColor="rgba(255,255,255,0.42)"
+                    keyboardType="number-pad"
+                    maxLength={10}
+                    style={styles.contactInput}
+                  />
+                  {emergencyContact.replace(/\D/g, '').length === 10 && (
+                    <Ionicons name="checkmark-circle" size={18} color="#6EE7B7" />
+                  )}
+                </View>
+
+                {hostQuestions.map((q) => {
+                  const val = customAnswers[q.key] || '';
+                  const setVal = (next: string) =>
+                    setCustomAnswers((prev) => ({ ...prev, [q.key]: next }));
+                  return (
+                    <View key={q.key} style={{ marginTop: 14 }}>
+                      <Text style={styles.questionLabel}>
+                        {q.question}
+                        {q.required ? ' *' : ''}
+                      </Text>
+
+                      {q.type === 'boolean' || q.type === 'yes_no' ? (
+                        <View style={styles.yesNoRow}>
+                          {['Yes', 'No'].map((opt) => {
+                            const active = val === opt;
+                            return (
+                              <TouchableOpacity
+                                key={opt}
+                                onPress={() => setVal(opt)}
+                                style={[styles.yesNoPill, active && styles.yesNoPillActive]}
+                                activeOpacity={0.84}
+                              >
+                                <Text style={[styles.yesNoText, active && styles.yesNoTextActive]}>
+                                  {opt}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      ) : (q.type === 'choice' || q.type === 'pick_one') && q.options.length > 0 ? (
+                        <View style={[styles.yesNoRow, { flexWrap: 'wrap' }]}>
+                          {q.options.map((opt: string) => {
+                            const active = val === opt;
+                            return (
+                              <TouchableOpacity
+                                key={opt}
+                                onPress={() => setVal(opt)}
+                                style={[
+                                  styles.yesNoPill,
+                                  { flex: 0, paddingHorizontal: 14 },
+                                  active && styles.yesNoPillActive,
+                                ]}
+                                activeOpacity={0.84}
+                              >
+                                <Text style={[styles.yesNoText, active && styles.yesNoTextActive]}>
+                                  {opt}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      ) : q.type === 'phone' || q.type === 'phone_number' ? (
+                        <View style={styles.inputRow}>
+                          <TextInput
+                            value={val}
+                            onChangeText={(txt) => setVal(txt.replace(/\D/g, '').slice(0, 10))}
+                            placeholder="10-digit mobile number"
+                            placeholderTextColor="rgba(255,255,255,0.42)"
+                            keyboardType="number-pad"
+                            maxLength={10}
+                            style={styles.contactInput}
+                          />
+                          {val.replace(/\D/g, '').length === 10 && (
+                            <Ionicons name="checkmark-circle" size={18} color="#6EE7B7" />
+                          )}
+                        </View>
+                      ) : (
+                        <View style={styles.inputRow}>
+                          <TextInput
+                            value={val}
+                            onChangeText={setVal}
+                            placeholder="Type your answer"
+                            placeholderTextColor="rgba(255,255,255,0.42)"
+                            style={styles.contactInput}
+                          />
+                          {val.trim().length > 0 && (
+                            <Ionicons name="checkmark-circle" size={18} color="#6EE7B7" />
+                          )}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+
+              {/* The waiver */}
+              <Text style={styles.sectionHeading}>The waiver</Text>
+              <View style={styles.waiverCard}>
+                <Text style={styles.waiverCopy}>
+                  I understand running and group sessions carry physical risk. I&apos;ll listen to my body, follow the crew leads, and respect other participants.
+                </Text>
+                <TouchableOpacity onPress={() => setShowWaiverModal(true)}>
+                  <Text style={styles.readAllLink}>Read all of it</Text>
+                </TouchableOpacity>
+
+                <View style={styles.sigPadWrap} {...panResponder.panHandlers}>
+                  <Svg width="100%" height="100%">
+                    {signaturePaths.map((d, i) => (
+                      <Path
+                        key={i}
+                        d={d}
+                        stroke="#0A0A0B"
+                        strokeWidth={2.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                    ))}
+                    {Boolean(currentPath) && (
+                      <Path
+                        d={currentPath}
+                        stroke="#0A0A0B"
+                        strokeWidth={2.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                    )}
+                  </Svg>
+                  {!hasSignature && !currentPath && (
+                    <Text style={styles.sigPlaceholder}>Sign here with your finger</Text>
+                  )}
+                </View>
+
+                <View style={styles.waiverFooterRow}>
+                  {hasSignature ? (
+                    <Text style={styles.signedText}>✓ Signed by {signerName}</Text>
+                  ) : (
+                    <Text style={styles.unsignedText}>Signature required</Text>
+                  )}
+                  <TouchableOpacity
+                    onPress={() => {
+                      setSignaturePaths([]);
+                      setCurrentPath('');
+                      currentPathRef.current = '';
+                    }}
+                  >
+                    <Text style={styles.clearSigLink}>Clear</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Your tickets summary */}
+              <Text style={styles.sectionHeading}>Your tickets</Text>
+              <View style={styles.darkSectionCard}>
+                {selectedItems.map(({ tier, qty }) => (
+                  <View key={tier.id} style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>
+                      {qty} × {tier.name}
+                    </Text>
+                    <Text style={styles.summaryValue}>
+                      {tier.price * qty <= 0 ? 'Free' : `₹${tier.price * qty}`}
+                    </Text>
+                  </View>
+                ))}
+                <View style={styles.summaryDivider} />
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryTotalLabel}>Total, all in</Text>
+                  <Text style={styles.summaryTotalValue}>
+                    {totalPrice <= 0 ? 'Free' : `₹${totalPrice}`}
                   </Text>
                 </View>
-              ))}
+                <Text style={styles.refundPolicy}>
+                  {event?.refundPolicy || 'Full refund up to 24 hours before the start.'}
+                </Text>
+              </View>
+            </ScrollView>
+
+            <View style={styles.stickyFooter}>
+              <View style={styles.paymentSelector}>
+                <Text style={styles.footerTotal}>
+                  {totalPrice <= 0 ? 'Free' : `₹${totalPrice}`}
+                </Text>
+                <Text style={styles.footerMeta}>
+                  {totalPrice > 0 ? 'Secured by Razorpay' : 'No payment required'}
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={handleCompleteBooking}
+                disabled={isSubmitting}
+                style={styles.whiteCtaBtn}
+                activeOpacity={0.88}
+              >
+                <Text style={styles.whiteCtaText}>{ctaLabel}</Text>
+              </TouchableOpacity>
             </View>
+          </>
+        )}
+      </SafeAreaView>
 
-            <Text style={styles.pacePalsDisclaimer}>
-              Your name is shown to everyone in this pace group. Only first names, never contacts.
-            </Text>
-          </ScrollView>
-
-          <View style={styles.bottomBarSingle}>
+      {/* Full Waiver Modal */}
+      <Modal
+        visible={showWaiverModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowWaiverModal(false)}
+      >
+        <View style={styles.sheetOverlay}>
+          <Pressable style={styles.flexOne} onPress={() => setShowWaiverModal(false)} />
+          <View style={styles.paymentSheet}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetHeading}>Event Waiver</Text>
+            <ScrollView style={{ maxHeight: 280 }}>
+              <Text style={styles.fullWaiverBody}>
+                By signing this waiver for {event?.title || 'this event'}, I confirm that I am physically fit to participate, assume all risks associated with outdoor/group activity, agree to follow instructions from {communityName} hosts and pacers, and consent to emergency medical care if required. I also agree to abide by the community code of conduct and flash album privacy rules.
+              </Text>
+            </ScrollView>
             <TouchableOpacity
-              onPress={() => {
-                if (onOpenMyTickets) onOpenMyTickets();
-                else if (onDone) onDone();
-                else onBack();
-              }}
-              style={styles.fullPillCreamBtn}
-              activeOpacity={0.85}
+              onPress={() => setShowWaiverModal(false)}
+              style={[styles.whiteCtaBtn, { width: '100%', marginTop: 16 }]}
             >
-              <Text style={styles.fullPillCreamBtnText}>OPEN MY TICKET  →</Text>
+              <Text style={styles.whiteCtaText}>Done</Text>
             </TouchableOpacity>
           </View>
         </View>
-      )}
-
-      {/* Screen 40 Payment Failed Modal */}
-      <Modal
-        visible={showPaymentFailed}
-        animationType="slide"
-        transparent={false}
-        onRequestClose={() => setShowPaymentFailed(false)}
-      >
-        <Screen40PaymentFailed
-          event={event}
-          onRetry={() => {
-            setShowPaymentFailed(false);
-            setShowRazorpaySheet(true);
-          }}
-          onPayAnotherWay={() => {
-            setShowPaymentFailed(false);
-            setShowRazorpaySheet(true);
-          }}
-          onBackToEvent={() => {
-            setShowPaymentFailed(false);
-            onBack();
-          }}
-          onClose={() => setShowPaymentFailed(false)}
-        />
       </Modal>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  screenInner: {
-    flex: 1,
-  },
-  scrollPad: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
-    paddingBottom: 24,
-  },
-
-  /* Top Navigation Bars */
-  topHeaderSimple: {
+  flexOne: { flex: 1 },
+  root: { flex: 1, backgroundColor: '#0C1719' },
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.gutter,
-    paddingTop: Platform.OS === 'ios' ? 44 : 14,
-    paddingBottom: 8,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 12,
     gap: 12,
   },
-  topHeaderWithProgress: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.gutter,
-    paddingTop: Platform.OS === 'ios' ? 44 : 14,
-    paddingBottom: 8,
-    gap: 10,
-  },
-  circleBtn: {
+  glassCircleBtn: {
     width: 38,
     height: 38,
-    borderRadius: radius.pill,
-    backgroundColor: '#1C1C1E',
+    borderRadius: 19,
+    backgroundColor: 'rgba(13,25,27,0.48)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#2C2C2E',
   },
-  topMiniLabel: {
-    fontFamily: fonts.display,
+  topBarMid: { flex: 1 },
+  topBarTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#FFFFFF',
+  },
+  topBarSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.72)',
+  },
+  topMiniPoster: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+  },
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingBottom: 120,
+  },
+  mainHeading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 30,
+    color: '#FFFFFF',
+    marginTop: 6,
+  },
+  mainSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 13,
-    color: colors.mutedOnBlack,
-    letterSpacing: 0.5,
+    color: 'rgba(255,255,255,0.74)',
+    marginTop: 4,
+    marginBottom: 18,
   },
-  progressBarWrapper: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: 4,
-    alignItems: 'center',
-  },
-  progressSegment: {
-    flex: 1,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: '#2C2C2E',
-  },
-  progressSegmentActive: {
-    backgroundColor: colors.orange,
-  },
-  stepNumLabel: {
-    fontFamily: fonts.text600,
-    fontSize: 12,
-    color: colors.mutedOnBlack,
-  },
-
-  /* Typography */
-  mainDisplayTitle: {
-    fontFamily: fonts.display,
-    fontSize: 38,
-    lineHeight: 38,
-    color: colors.cream,
-    letterSpacing: 0.4,
-    marginBottom: 6,
-  },
-  twoColorDisplayTitle: {
-    fontFamily: fonts.display,
-    fontSize: 38,
-    lineHeight: 38,
-    color: colors.cream,
-    letterSpacing: 0.4,
-    marginBottom: 6,
-  },
-  screenSubtitleMuted: {
-    fontFamily: fonts.text400,
-    fontSize: 13.5,
-    lineHeight: 19,
-    color: colors.mutedOnBlack,
-    marginBottom: 20,
-  },
-
-  /* Screen 30 Ticket Cards */
-  ticketOptionCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    padding: 16,
-    marginBottom: 12,
-  },
-  ticketOptionCardSelected: {
-    borderWidth: 2,
-    borderColor: colors.orange,
-  },
-  ticketOptionNameSelected: {
-    fontFamily: fonts.display,
-    fontSize: 20,
-    color: colors.black,
-    letterSpacing: 0.4,
-  },
-  ticketOptionDateSub: {
-    fontFamily: fonts.text500,
-    fontSize: 12.5,
-    color: '#746D5F',
-    marginTop: 2,
-  },
-  ticketPriceBadgeSelected: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  ticketPriceSelectedText: {
-    fontFamily: fonts.display,
-    fontSize: 22,
-    color: colors.black,
-  },
-  radioDotOuter: {
-    width: 20,
-    height: 20,
-    borderRadius: radius.pill,
-    borderWidth: 2,
-    borderColor: colors.orange,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioDotInner: {
-    width: 10,
-    height: 10,
-    borderRadius: radius.pill,
-    backgroundColor: colors.orange,
-  },
-
-  ticketOptionCardDisabled: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#121316',
-    borderRadius: radius.card,
+  tierList: { gap: 12 },
+  tierCard: {
+    backgroundColor: 'rgba(13,25,27,0.52)',
     borderWidth: 1,
-    borderColor: '#24262E',
+    borderColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 20,
     padding: 16,
-    marginBottom: 12,
-    opacity: 0.6,
   },
-  ticketOptionNameDisabled: {
-    fontFamily: fonts.display,
-    fontSize: 19,
-    color: colors.cream,
-    letterSpacing: 0.4,
+  tierCardSelected: {
+    backgroundColor: '#F5F4F0',
+    borderColor: '#F5F4F0',
   },
-  ticketOptionDisabledSub: {
-    fontFamily: fonts.text400,
-    fontSize: 12,
-    color: colors.mutedOnBlack,
+  tierTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  tierName: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 20,
+    color: '#FFFFFF',
+  },
+  tierNameSelected: { color: '#0A0A0B' },
+  tierDesc: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    color: 'rgba(255,255,255,0.72)',
     marginTop: 2,
   },
-  ticketPriceDisabledText: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    color: colors.mutedOnBlack,
+  tierDescSelected: { color: '#5A5954' },
+  tierPrice: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 22,
+    color: '#FFFFFF',
   },
-
-  /* Stepper */
-  stepperCard: {
+  tierPriceSelected: { color: '#0A0A0B' },
+  tierBottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#121316',
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: '#24262E',
-    padding: 16,
-    marginTop: 8,
+    marginTop: 14,
   },
-  stepperTitle: {
-    fontFamily: fonts.display,
-    fontSize: 16,
-    color: colors.cream,
-    letterSpacing: 0.3,
+  badgesRow: { flexDirection: 'row', gap: 6 },
+  metaPill: {
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
-  stepperSubtitle: {
-    fontFamily: fonts.text400,
-    fontSize: 12,
-    color: colors.mutedOnBlack,
-    marginTop: 2,
+  metaPillSelected: { backgroundColor: '#E5E3DC' },
+  metaPillText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 11.5,
+    color: '#FFFFFF',
   },
-  stepperControls: {
+  metaPillTextSelected: { color: '#2B2B27' },
+  stepper: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    backgroundColor: '#E5E3DC',
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    gap: 10,
   },
   stepperBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.pill,
-    backgroundColor: '#24262E',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepperBtnText: {
-    fontSize: 18,
-    color: colors.cream,
-    fontWeight: '700',
-    lineHeight: 20,
-  },
-  stepperValueText: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    color: colors.cream,
+  stepperQty: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#0A0A0B',
     minWidth: 16,
     textAlign: 'center',
   },
-
-  /* Screen 31 Pace Cards */
-  paceOptionCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    padding: 14,
-    marginBottom: 12,
-    position: 'relative',
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  paceOptionCardActive: {
-    borderColor: colors.orange,
-  },
-  paceVerticalAccent: {
-    width: 6,
-    height: 36,
-    borderRadius: 3,
-    marginRight: 12,
-  },
-  paceOptionHeading: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    color: colors.black,
-    letterSpacing: 0.3,
-  },
-  paceOptionTimeSub: {
-    fontFamily: fonts.text500,
-    fontSize: 12.5,
-    color: '#666666',
-    marginTop: 1,
-  },
-  firstTimersTag: {
-    backgroundColor: colors.black,
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
-    borderRadius: radius.pill,
-    alignSelf: 'flex-start',
-    marginTop: 5,
-  },
-  firstTimersTagText: {
-    fontFamily: fonts.display,
-    fontSize: 9,
-    color: colors.cream,
-    letterSpacing: 0.4,
-  },
-  radioCircleBase: {
-    width: 22,
-    height: 22,
-    borderRadius: radius.pill,
-    borderWidth: 2,
-    borderColor: '#C9C1AE',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioCircleBaseActive: {
-    borderColor: colors.orange,
-  },
-  radioCircleDot: {
-    width: 12,
-    height: 12,
-    borderRadius: radius.pill,
-    backgroundColor: colors.orange,
-  },
-
-  /* Screen 32 Questions */
-  guestTabsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 20,
-  },
-  guestNumCircle: {
+  addCircleBtn: {
     width: 34,
     height: 34,
-    borderRadius: radius.pill,
-    backgroundColor: '#1C1C1E',
-    borderWidth: 1,
-    borderColor: '#2C2C2E',
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  guestNumCircleActive: {
-    backgroundColor: colors.orange,
-    borderColor: colors.orange,
-  },
-  guestNumText: {
-    fontFamily: fonts.display,
-    fontSize: 14,
-    color: colors.mutedOnBlack,
-  },
-  guestNumTextActive: {
-    color: colors.black,
-  },
-  questionBlock: {
-    marginBottom: 18,
-  },
-  questionInputLabel: {
-    fontFamily: fonts.display,
-    fontSize: 12.5,
-    color: colors.mutedOnBlack,
-    letterSpacing: 0.5,
-    marginBottom: 6,
-  },
-  creamTextInput: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    height: 48,
-    paddingHorizontal: 16,
-    fontFamily: fonts.text600,
-    fontSize: 15,
-    color: colors.black,
-  },
-  yesNoToggleRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  yesNoBtn: {
-    flex: 1,
-    height: 46,
-    borderRadius: radius.card,
-    backgroundColor: '#121316',
-    borderWidth: 1,
-    borderColor: '#24262E',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  yesNoBtnActive: {
-    backgroundColor: colors.orange,
-    borderColor: colors.orange,
-  },
-  yesNoBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 15,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  yesNoBtnTextActive: {
-    color: colors.black,
-  },
-
-  /* Screen 33 Waiver */
-  creamWaiverCard: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    padding: 16,
-    marginBottom: 16,
-  },
-  waiverCardTitle: {
-    fontFamily: fonts.display,
-    fontSize: 17,
-    color: colors.black,
-    letterSpacing: 0.4,
+  sectionHeading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 20,
+    color: '#FFFFFF',
+    marginTop: 16,
     marginBottom: 10,
   },
-  waiverBodyText: {
-    fontFamily: fonts.text400,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.black,
-  },
-  checkboxTouchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.black,
-    paddingVertical: 10,
-    marginBottom: 16,
-    gap: 12,
-  },
-  checkboxSquare: {
-    width: 24,
-    height: 24,
-    borderRadius: 5,
-    borderWidth: 2,
-    borderColor: colors.orange,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.cream,
-  },
-  checkboxSquareActive: {
-    backgroundColor: colors.orange,
-  },
-  checkboxLabelText: {
-    fontFamily: fonts.display,
-    fontSize: 14,
-    color: colors.cream,
-    letterSpacing: 0.4,
-  },
-  signatureInputBlock: {
-    marginBottom: 20,
-  },
-  signatureLabel: {
-    fontFamily: fonts.display,
-    fontSize: 12,
-    color: colors.mutedOnBlack,
-    letterSpacing: 0.5,
-    marginBottom: 6,
-  },
-  signatureTextInput: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    height: 48,
-    paddingHorizontal: 16,
-    fontFamily: fonts.text600,
-    fontSize: 15,
-    color: colors.black,
-  },
-
-  /* Screen 34 Order Review */
-  creamOrderReviewCard: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    padding: 16,
-    marginBottom: 20,
-  },
-  reviewEventHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: 12,
-  },
-  reviewEventThumb: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.miniPoster,
-    backgroundColor: '#DCD3BE',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reviewEventTitle: {
-    fontFamily: fonts.display,
-    fontSize: 16,
-    color: colors.black,
-  },
-  reviewEventSub: {
-    fontFamily: fonts.text500,
-    fontSize: 11.5,
-    color: '#746D5F',
-    marginTop: 1,
-  },
-  reviewDivider: {
-    height: 1,
-    backgroundColor: 'rgba(0,0,0,0.1)',
-    marginVertical: 10,
-  },
-  reviewLineItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 4,
-  },
-  reviewLineLabel: {
-    fontFamily: fonts.text500,
-    fontSize: 13.5,
-    color: colors.black,
-  },
-  reviewLineValue: {
-    fontFamily: fonts.text700,
-    fontSize: 13.5,
-    color: colors.black,
-  },
-  reviewTotalRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 4,
-  },
-  reviewTotalLabel: {
-    fontFamily: fonts.display,
-    fontSize: 20,
-    color: colors.black,
-  },
-  reviewTotalAmount: {
-    fontFamily: fonts.display,
-    fontSize: 26,
-    color: colors.black,
-  },
-  policiesBlock: {
-    gap: 10,
-    marginBottom: 24,
-  },
-  policyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  policyText: {
-    fontFamily: fonts.text400,
-    fontSize: 13,
-    color: colors.mutedOnBlack,
+  paceRow: { flexDirection: 'row', gap: 8 },
+  paceCard: {
     flex: 1,
-  },
-
-  /* Screen 35 Modal */
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'flex-end',
-  },
-  sheetContainer: {
-    backgroundColor: colors.cream,
-    borderTopLeftRadius: radius.sheet,
-    borderTopRightRadius: radius.sheet,
-    paddingTop: 8,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
-  },
-  sheetHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(0,0,0,0.2)',
-    alignSelf: 'center',
-    marginBottom: 12,
-  },
-  sheetHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.gutter,
-  },
-  sheetTitleDisplay: {
-    fontFamily: fonts.display,
-    fontSize: 26,
-    color: colors.black,
-    letterSpacing: 0.4,
-  },
-  sheetCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(0,0,0,0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sheetSubtitleSecured: {
-    fontFamily: fonts.text500,
-    fontSize: 12.5,
-    color: '#746D5F',
-    paddingHorizontal: spacing.gutter,
-    marginTop: 4,
-    marginBottom: 16,
-  },
-  paymentOptionsList: {
-    marginHorizontal: spacing.gutter,
-    backgroundColor: '#F3EADB',
-    borderRadius: radius.card,
-    paddingVertical: 4,
-  },
-  paymentOptionItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  payOptionLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  miniAppIconBox: {
-    width: 24,
-    height: 24,
-    borderRadius: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  payOptionTitle: {
-    fontFamily: fonts.text700,
-    fontSize: 14,
-    color: colors.black,
-  },
-  payOptionSub: {
-    fontFamily: fonts.text400,
-    fontSize: 11.5,
-    color: '#666666',
-    marginTop: 1,
-  },
-  payOptionDivider: {
-    height: 1,
-    backgroundColor: 'rgba(0,0,0,0.08)',
-    marginHorizontal: 16,
-  },
-  cancelPaymentTouch: {
-    alignSelf: 'center',
-    paddingVertical: 14,
-  },
-  cancelPaymentText: {
-    fontFamily: fonts.text600,
-    fontSize: 13.5,
-    color: colors.black,
-    textDecorationLine: 'underline',
-  },
-
-  /* Screen 36 You're In */
-  starburstTopWrap: {
-    alignItems: 'flex-end',
-    marginBottom: 4,
-  },
-  holographicPassCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#E879F9',
-    borderRadius: radius.card,
-    padding: 16,
-    marginBottom: 20,
-    borderWidth: 2,
-    borderColor: '#F472B6',
-  },
-  holoEventHeading: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    color: colors.black,
-    marginBottom: 2,
-  },
-  holoMetaText: {
-    fontFamily: fonts.text600,
-    fontSize: 11.5,
-    color: colors.black,
-    opacity: 0.85,
-  },
-  holoPaceTag: {
-    fontFamily: fonts.display,
-    fontSize: 12,
-    color: colors.black,
-    marginTop: 6,
-    letterSpacing: 0.5,
-  },
-  holoQrBox: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: radius.miniPoster,
-    padding: 4,
-  },
-  confirmedActionsCard: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    paddingVertical: 4,
-    marginBottom: 24,
-  },
-  confirmedActionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  confirmedActionTitle: {
-    fontFamily: fonts.text700,
-    fontSize: 14,
-    color: colors.black,
-  },
-  confirmedActionSub: {
-    fontFamily: fonts.text400,
-    fontSize: 12,
-    color: '#746D5F',
-    marginTop: 1,
-  },
-  cardDivider: {
-    height: 1,
-    backgroundColor: 'rgba(0,0,0,0.08)',
-    marginHorizontal: 16,
-  },
-  bottomBarConfirmed: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: Platform.OS === 'ios' ? 32 : 16,
-  },
-  backToDiscoverText: {
-    fontFamily: fonts.text600,
-    fontSize: 13.5,
-    color: colors.mutedOnBlack,
-    textDecorationLine: 'underline',
-  },
-
-  /* Screen 37 Pace Pals */
-  privacyToggleCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#121316',
-    borderRadius: radius.card,
+    backgroundColor: 'rgba(13,25,27,0.52)',
     borderWidth: 1,
-    borderColor: '#24262E',
-    padding: 16,
-    marginBottom: 16,
-  },
-  privacyToggleHeading: {
-    fontFamily: fonts.text700,
-    fontSize: 14,
-    color: colors.cream,
-  },
-  privacyToggleSubtext: {
-    fontFamily: fonts.text400,
-    fontSize: 12,
-    color: colors.mutedOnBlack,
-    marginTop: 1,
-  },
-  creamRosterCard: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    paddingVertical: 8,
-    marginBottom: 14,
-  },
-  rosterMemberRow: {
-    flexDirection: 'row',
+    borderColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 16,
+    paddingVertical: 14,
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    gap: 12,
   },
-  palAvatarDot: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
+  paceCardActive: {
+    backgroundColor: '#F5F4F0',
+    borderColor: '#F5F4F0',
   },
-  palAvatarInitial: {
-    fontFamily: fonts.display,
-    fontSize: 12,
+  paceTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
     color: '#FFFFFF',
   },
-  palMemberName: {
-    fontFamily: fonts.text600,
-    fontSize: 14,
-    color: colors.black,
+  paceTitleActive: { color: '#0A0A0B' },
+  paceCount: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 11.5,
+    color: 'rgba(255,255,255,0.68)',
+    marginTop: 2,
   },
-  pacePalsDisclaimer: {
-    fontFamily: fonts.text400,
+  paceCountActive: { color: '#5A5954' },
+  paceLeaderCaption: {
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 12,
-    lineHeight: 17,
-    color: colors.mutedOnBlack,
-    textAlign: 'center',
-    marginBottom: 20,
+    color: 'rgba(255,255,255,0.72)',
+    marginTop: 8,
   },
-
-  /* Bottom Bars */
-  bottomBarSplit: {
+  darkSectionCard: {
+    backgroundColor: 'rgba(13,25,27,0.52)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 18,
+    padding: 14,
+  },
+  questionLabel: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 13,
+    color: '#FFFFFF',
+    marginBottom: 8,
+  },
+  yesNoRow: { flexDirection: 'row', gap: 10 },
+  yesNoPill: {
+    flex: 1,
+    height: 40,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  yesNoPillActive: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
+  yesNoText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 13.5,
+    color: '#FFFFFF',
+  },
+  yesNoTextActive: { color: '#0A0A0B' },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 44,
+  },
+  contactInput: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14,
+  },
+  waiverCard: {
+    backgroundColor: '#F5F4F0',
+    borderRadius: 20,
+    padding: 16,
+  },
+  waiverCopy: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: '#3A3A36',
+  },
+  readAllLink: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 12.5,
+    color: '#0A0A0B',
+    textDecorationLine: 'underline',
+    marginTop: 6,
+    marginBottom: 12,
+  },
+  sigPadWrap: {
+    height: 112,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D8D6CE',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  sigPlaceholder: {
     position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: colors.black,
-    borderTopWidth: borders.ink,
-    borderTopColor: '#24262E',
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 12,
+    alignSelf: 'center',
+    top: 44,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13,
+    color: '#9C9A92',
+  },
+  waiverFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginTop: 10,
   },
-  bottomBarTotalText: {
-    fontFamily: fonts.display,
-    fontSize: 28,
-    color: colors.cream,
+  signedText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 12.5,
+    color: '#0F7A4D',
   },
-  bottomPillBtn: {
-    height: 46,
-    paddingHorizontal: 24,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
+  unsignedText: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 12.5,
+    color: '#7A7973',
   },
-  bottomPillBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 14,
-    color: colors.black,
-    letterSpacing: 0.6,
+  clearSigLink: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 12.5,
+    color: '#0A0A0B',
+    textDecorationLine: 'underline',
   },
-
-  bottomBarSingle: {
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  summaryLabel: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    color: 'rgba(255,255,255,0.82)',
+  },
+  summaryValue: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 13.5,
+    color: '#FFFFFF',
+  },
+  summaryDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    marginVertical: 8,
+  },
+  summaryTotalLabel: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#FFFFFF',
+  },
+  summaryTotalValue: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 20,
+    color: '#FFFFFF',
+  },
+  refundPolicy: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 11.5,
+    color: 'rgba(255,255,255,0.62)',
+    marginTop: 8,
+  },
+  stickyFooter: {
     position: 'absolute',
-    bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: colors.black,
-    borderTopWidth: borders.ink,
-    borderTopColor: '#24262E',
-    paddingHorizontal: spacing.gutter,
+    bottom: 0,
+    backgroundColor: 'rgba(12,23,25,0.96)',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.12)',
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 22,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  footerTotal: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 22,
+    color: '#FFFFFF',
+  },
+  footerMeta: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.72)',
+  },
+  paymentSelector: { justifyContent: 'center' },
+  methodRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  whiteCtaBtn: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    paddingHorizontal: 22,
+    height: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  whiteCtaText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
+    color: '#0A0A0B',
+  },
+  centerStage: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 28,
+  },
+  miniHoldCard: {
+    width: 196,
+    borderRadius: 22,
+    backgroundColor: '#F5F4F0',
+    overflow: 'hidden',
+    marginBottom: 22,
+    position: 'relative',
+  },
+  miniHoldPoster: { width: '100%', height: 150 },
+  miniHoldBody: { padding: 12 },
+  miniHoldTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 18,
+    color: '#0A0A0B',
+  },
+  miniHoldMeta: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#6A6963',
+    marginTop: 2,
+  },
+  heldCheckOverlay: {
+    position: 'absolute',
+    top: 56,
+    alignSelf: 'center',
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  payingPosterFrame: {
+    width: 196,
+    height: 230,
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    overflow: 'hidden',
+    marginBottom: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  payingPosterImg: { width: '100%', height: '100%' },
+  paidCheckCircle: {
+    position: 'absolute',
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stageBigHeading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 28,
+    color: '#FFFFFF',
+    textAlign: 'center',
+  },
+  stageSubCopy: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    color: 'rgba(255,255,255,0.78)',
+    textAlign: 'center',
+    marginTop: 6,
+  },
+  sheetOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.58)',
+    justifyContent: 'flex-end',
+  },
+  paymentSheet: {
+    backgroundColor: '#14181C',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 18,
     paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 12,
+    paddingBottom: 28,
   },
-  fullPillCreamBtn: {
-    height: 48,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
+  sheetHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#3A404A',
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  sheetHeading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 22,
+    color: '#FFFFFF',
+    marginBottom: 12,
+  },
+  methodOption: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: '#1D2228',
+    marginBottom: 8,
   },
-  fullPillCreamBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 14,
-    color: colors.black,
-    letterSpacing: 0.6,
+  methodOptionActive: {
+    backgroundColor: '#FFFFFF',
   },
-  fullPillDisabledBtn: {
-    backgroundColor: '#333333',
+  methodOptionText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 14.5,
+    color: '#FFFFFF',
   },
-  fullPillDisabledBtnText: {
-    color: '#888888',
-  },
-
-  fullPillOrangeBtn: {
-    height: 48,
-    borderRadius: radius.pill,
-    backgroundColor: colors.orange,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fullPillOrangeBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 15,
-    color: colors.black,
-    letterSpacing: 0.6,
+  fullWaiverBody: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 21,
+    color: '#CFD4DC',
   },
 });

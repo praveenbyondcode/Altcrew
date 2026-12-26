@@ -9,13 +9,9 @@ import {
   SafeAreaView,
   StatusBar,
 } from 'react-native';
-import {
-  colors,
-  typography,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import { Stamp } from '../../components/headliner';
+import { Ionicons } from '@expo/vector-icons';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG } from '../../features/tickets/BookingConfirmationViews';
 
 export interface HostDraftSheetProps {
   visible?: boolean;
@@ -29,7 +25,6 @@ export interface HostDraftSheetProps {
 
 export const HostDraftSheet: React.FC<HostDraftSheetProps> = ({
   visible = true,
-  tone = 'SIMPLE',
   eventName,
   initialDraft,
   onClose,
@@ -38,97 +33,68 @@ export const HostDraftSheet: React.FC<HostDraftSheetProps> = ({
 }) => {
   const [draftIndex, setDraftIndex] = useState(0);
 
-  const targetName = eventName && eventName.trim() ? eventName.trim() : 'this event';
+  const targetName =
+    eventName && eventName.trim() ? eventName.replace(/\n/g, ' ').trim() : 'your event';
 
   const dynamicDrafts = [
-    `Join us for ${targetName}! We welcome all paces and experience levels. Bring water, comfortable shoes, and your best energy. We start and finish together!`,
-    `Ready for ${targetName}? High vibes, great community, and top-tier energy. Nobody gets left behind. Post-session catch-up is mandatory!`,
-    `${targetName}: All speeds and fitness levels welcome. Dedicated group leaders, hydration stops, and good times throughout.`,
+    `Join us for ${targetName}. Open to everyone joining in — arrive 15 minutes before start time and bring water and comfortable gear.`,
+    `${targetName}: community-led session open to all levels. Guided route, warm-up included, and post-session hangout.`,
+    `Meet up with the crew for ${targetName}. Check the start pin and event details before heading out.`,
   ];
 
   const currentDraft = initialDraft || dynamicDrafts[draftIndex % dynamicDrafts.length];
 
-  const handleTryAgain = () => {
-    setDraftIndex((prev) => prev + 1);
-  };
-
-  const handleUseThis = () => {
-    onUseDraft(currentDraft);
-  };
-
-  const content = (
+  const sheetBody = (
     <View style={styles.sheetContainer}>
-      {/* Drag Handle Bar */}
       <View style={styles.handleBar} />
 
-      {/* Header Row */}
       <View style={styles.headerRow}>
-        <Text style={styles.headerTitle}>HERE'S A DRAFT</Text>
-        <Stamp
-          text={tone.toUpperCase()}
-          color={colors.pink}
-          textColor={colors.black}
-          width={78}
-          height={26}
-        />
+        <Text style={styles.headerTitle}>Here&apos;s a draft</Text>
+        <TouchableOpacity
+          onPress={onClose}
+          style={styles.closeBtn}
+          activeOpacity={0.82}
+          accessibilityRole="button"
+          accessibilityLabel="Close draft"
+        >
+          <Ionicons name="close" size={19} color="#111214" />
+        </TouchableOpacity>
       </View>
 
-      {/* Subtitle */}
       <Text style={styles.subtitle}>
         Made from your event name, date and place. Change anything you like.
       </Text>
 
-      {/* Draft Box */}
-      <View style={styles.draftBox}>
+      <View style={styles.draftCard}>
         <Text style={styles.draftText}>{currentDraft}</Text>
       </View>
 
-      {/* Primary Action Button */}
-      <TouchableOpacity
-        onPress={handleUseThis}
-        style={styles.useThisBtn}
-        activeOpacity={0.8}
-      >
-        <Text style={styles.useThisText}>USE THIS</Text>
-      </TouchableOpacity>
-
-      {/* Secondary Actions Row */}
       <View style={styles.actionsRow}>
         <TouchableOpacity
-          onPress={handleTryAgain}
-          style={styles.secondaryBtn}
-          activeOpacity={0.8}
+          onPress={() => setDraftIndex((prev) => prev + 1)}
+          activeOpacity={0.85}
+          style={styles.tryAgainPill}
         >
-          <Text style={styles.secondaryBtnText}>Try again</Text>
+          <Ionicons name="refresh" size={16} color="#111214" />
+          <Text style={styles.tryAgainText}>Try again</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          onPress={onClose}
-          style={styles.secondaryBtn}
-          activeOpacity={0.8}
+          onPress={() => onUseDraft(currentDraft)}
+          activeOpacity={0.88}
+          style={styles.useThisPill}
         >
-          <Text style={styles.secondaryBtnText}>Keep mine</Text>
+          <Text style={styles.useThisText}>Use this</Text>
         </TouchableOpacity>
       </View>
-
-      {/* Footnote */}
-      <Text style={styles.footnote}>
-        No internet? We'll keep what you wrote and you can try later.
-      </Text>
     </View>
   );
 
   if (isStandaloneScreen) {
     return (
       <SafeAreaView style={styles.standaloneSafeArea}>
-        <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-        <View style={styles.standaloneBackdrop}>
-          {/* Faded Background Title */}
-          <View style={styles.fadedHeader}>
-            <Text style={styles.fadedTitle}>WHAT WILL{'\n'}HAPPEN?</Text>
-          </View>
-          {content}
-        </View>
+        <StatusBar barStyle="dark-content" />
+        <View style={styles.standaloneBackdrop}>{sheetBody}</View>
       </SafeAreaView>
     );
   }
@@ -140,144 +106,112 @@ export const HostDraftSheet: React.FC<HostDraftSheetProps> = ({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={styles.modalOverlay} onPress={onClose}>
-        <Pressable style={styles.modalInner} onPress={(e) => e.stopPropagation()}>
-          {content}
-        </Pressable>
+      <Pressable style={styles.overlay} onPress={onClose}>
+        <Pressable onPress={(e) => e.stopPropagation()}>{sheetBody}</Pressable>
       </Pressable>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  modalOverlay: {
+  overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    backgroundColor: 'rgba(0,0,0,0.48)',
     justifyContent: 'flex-end',
-  },
-  modalInner: {
-    width: '100%',
   },
   standaloneSafeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: 'rgba(0,0,0,0.48)',
   },
   standaloneBackdrop: {
     flex: 1,
-    backgroundColor: colors.black,
     justifyContent: 'flex-end',
   },
-  fadedHeader: {
-    paddingHorizontal: 24,
-    paddingTop: 30,
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-  },
-  fadedTitle: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 54,
-    lineHeight: 56,
-    color: '#262626',
-    letterSpacing: 0.5,
-  },
   sheetContainer: {
-    backgroundColor: colors.cream,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
-    paddingHorizontal: 20,
+    backgroundColor: STONE_BG,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 18,
     paddingTop: 12,
     paddingBottom: 28,
-    width: '100%',
   },
   handleBar: {
-    width: 44,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: '#C4BCAC',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#C4C2BA',
     alignSelf: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 6,
+    marginBottom: 8,
   },
   headerTitle: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 34,
-    lineHeight: 36,
-    color: colors.black,
-    letterSpacing: 0.5,
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 24,
+    color: '#111214',
+  },
+  closeBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   subtitle: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.labelOnCream,
-    marginBottom: 18,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#6D6C67',
+    marginBottom: 14,
   },
-  draftBox: {
-    backgroundColor: colors.cream,
-    borderWidth: 1.5,
-    borderColor: colors.black,
-    borderRadius: radius.card,
-    padding: 18,
+  draftCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 16,
     marginBottom: 18,
   },
   draftText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.black,
-  },
-  useThisBtn: {
-    height: 54,
-    borderRadius: 27,
-    backgroundColor: colors.black,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-  },
-  useThisText: {
-    fontFamily: typography.button.fontFamily,
-    fontSize: 18,
-    color: colors.cream,
-    letterSpacing: 0.8,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#111214',
   },
   actionsRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 12,
-    marginBottom: 20,
   },
-  secondaryBtn: {
+  tryAgainPill: {
     flex: 1,
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 1.5,
-    borderColor: colors.black,
-    backgroundColor: 'transparent',
+    height: 52,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  tryAgainText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
+    color: '#111214',
+  },
+  useThisPill: {
+    flex: 1,
+    height: 52,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryBtnText: {
-    fontFamily: typography.bodyStrong.fontFamily,
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.black,
-  },
-  footnote: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 12,
-    lineHeight: 18,
-    color: colors.labelOnCream,
-    textAlign: 'center',
-    paddingHorizontal: 8,
+  useThisText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
+    color: '#FFFFFF',
   },
 });
-
-export default HostDraftSheet;

@@ -44,6 +44,7 @@ export const STORAGE_KEYS = {
   COMMUNITIES: '@altcrew_communities',
   CUSTOM_EVENTS: '@altcrew_custom_events',
   ALBUM_PHOTOS: '@altcrew_album_photos',
+  SAVED_EVENTS: '@altcrew_saved_events',
   ROLE: '@altcrew_active_role',
   LOCATION: '@altcrew_user_location',
   ACTIVE_HOST_COMMUNITY: '@altcrew_active_host_community',

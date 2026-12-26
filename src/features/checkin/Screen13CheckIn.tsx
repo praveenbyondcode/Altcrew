@@ -1,23 +1,29 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
+  SafeAreaView,
+  StatusBar,
   TouchableOpacity,
-  ScrollView,
-  Dimensions,
   Image,
+  Alert,
+  Animated,
+  Easing,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  StarburstSeal,
-  SawtoothRibbonSticker,
-} from '../../components/common/AltCrewGraphics';
+import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
 import { AltEvent, Ticket } from '../../types';
+import { useApp } from '../../store/AppContext';
 import { ticketService } from '../../services/ticketService';
-import { checkinService } from '../../services/checkinService';
-import { googleMapsService } from '../../services/googleMapsService';
-import { isTicketExpired, generateSafeTicketQrPayload } from '../../utils/ticketQr';
+import { generateSafeTicketQrPayload } from '../../utils/ticketQr';
+import { VectorQRCode } from '../../components/common/AltCrewGraphics';
+import { ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+
+const WelcomeCollageImg = require('../../../assets/welcome_collage.jpg');
+const RunnerSunriseBg = require('../../../assets/runner_sunrise_bg.jpg');
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
+const DiscoverPoster2 = require('../../../assets/discover_poster_2.jpg');
 
 interface Screen13CheckInProps {
   onBack: () => void;
@@ -29,638 +35,423 @@ interface Screen13CheckInProps {
   ticketId?: string;
 }
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
 export const Screen13CheckIn: React.FC<Screen13CheckInProps> = ({
   onBack,
   onOpenFlashAlbum,
-  isOffline = false,
   event,
-  userName = 'Athlete',
-  pace = 'CHATTY',
+  pace = 'Steady',
   ticketId,
 }) => {
+  const { refreshNotifications, refreshTickets } = useApp();
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [checkedIn, setCheckedIn] = useState<boolean>(false);
-  const [isVerifyingVenueQr, setIsVerifyingVenueQr] = useState<boolean>(false);
+
+  const checkScale = useRef(new Animated.Value(0.35)).current;
+  const contentFade = useRef(new Animated.Value(0)).current;
+  const fanFloat = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    loadTicketData();
-  }, [ticketId, event?.id]);
+    if (!checkedIn) return;
+    checkScale.setValue(0.35);
+    contentFade.setValue(0);
+    Animated.parallel([
+      Animated.spring(checkScale, {
+        toValue: 1,
+        friction: 6,
+        tension: 120,
+        useNativeDriver: true,
+      }),
+      Animated.timing(contentFade, {
+        toValue: 1,
+        duration: 380,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
 
-  const loadTicketData = async () => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(fanFloat, {
+          toValue: 1,
+          duration: 2400,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(fanFloat, {
+          toValue: 0,
+          duration: 2400,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [checkScale, checkedIn, contentFade, fanFloat]);
+
+  const loadTicketData = async (notifyOnTransition = false) => {
     try {
       const tickets = await ticketService.getTickets();
       const matched = tickets.find(
-        t => (ticketId && t.id === ticketId) || (event?.id && t.eventId === event.id)
+        (t) => (ticketId && t.id === ticketId) || (event?.id && t.eventId === event.id)
       );
       if (matched) {
         setTicket(matched);
-        setCheckedIn(matched.status === 'checked_in');
+        const isNowCheckedIn = matched.status === 'checked_in';
+        if (isNowCheckedIn && !checkedIn && notifyOnTransition) {
+          refreshNotifications?.().catch(() => {});
+          refreshTickets?.().catch(() => {});
+          Alert.alert(
+            "You're checked in!",
+            `Gate scan confirmed for ${matched.eventTitle || event?.title || 'this event'}.`
+          );
+        }
+        setCheckedIn(isNowCheckedIn);
       }
     } catch {
-      // Offline fallback
+      // offline fallback
     }
   };
 
-  const handleScanVenueQr = async () => {
-    setIsVerifyingVenueQr(true);
-    try {
-      const tId = ticket?.id || ticketId || 'ALT-TK-0000';
-      await checkinService.performCheckIn(
-        tId,
-        event?.id || 'evt_live',
-        userName,
-        userName,
-        true,
-        'attendee_venue_qr'
-      );
-      setCheckedIn(true);
-      await loadTicketData();
-    } catch (e) {
-      console.log('[VENUE SCAN] Self checkin err:', e);
-      setCheckedIn(true);
-    } finally {
-      setIsVerifyingVenueQr(false);
-    }
-  };
+  useEffect(() => {
+    void loadTicketData(false);
+  }, [ticketId, event?.id]);
 
-  const isExpired = isTicketExpired(ticket || {
-    eventDate: event?.date,
-    eventTime: event?.time,
-    duration: event?.duration,
-  });
+  useEffect(() => {
+    if (checkedIn) return;
+    const timer = setInterval(() => {
+      void loadTicketData(true);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [checkedIn, ticketId, event?.id]);
+
+  const handleVenueCheckIn = async () => {
+    await loadTicketData();
+    if (ticket?.status === 'checked_in') {
+      setCheckedIn(true);
+      return;
+    }
+    Alert.alert(
+      'Show QR at Gate',
+      'Ask the host or gate volunteer to scan your QR pass to complete check-in.'
+    );
+  };
 
   const effectiveTicketId = ticket?.id || ticketId || 'ALT-TK-0000';
-  const qrData = encodeURIComponent(
+  const qrPayload =
     ticket?.qrCode ||
-      generateSafeTicketQrPayload({
-        ticketId: effectiveTicketId,
-        eventId: event?.id || 'evt_current',
-        eventTitle: event?.title || 'SESSION PASS',
-        locationCity: event?.locationCity || 'Bengaluru',
-        eventDate: event?.date || new Date().toISOString().split('T')[0],
-        eventTime: event?.time || '06:00 AM',
-        duration: event?.duration || '3 HR',
-        ticketTypeName: ticket?.ticketTypeName || `${pace} Pass`,
-        selectedLevel: pace,
-      })
-  );
-  const eventTitleDisplay = ((event?.title || 'SESSION PASS') + (event?.time ? ` · STARTS ${event.time}` : '')).toUpperCase();
+    generateSafeTicketQrPayload({
+      ticketId: effectiveTicketId,
+      eventId: event?.id || '',
+      eventTitle: event?.title || 'Event',
+      locationCity: event?.locationCity || '',
+      eventDate: event?.date || new Date().toISOString().split('T')[0],
+      eventTime: event?.time || '',
+      duration: event?.duration || '',
+      ticketTypeName: ticket?.ticketTypeName || 'General',
+      selectedLevel: pace,
+    });
+
+  const gateStr = event?.meetingPoint || ticket?.eventLocation || 'Main Gate';
+  const shortGate = gateStr.includes(',') ? gateStr.split(',').slice(-1)[0].trim() : gateStr;
+  const paceLabel = ticket?.selectedLevel || pace;
+  const totalGoing = Math.max(1, event?.attendeeCount || 12);
+  const checkedCount = Math.max(1, Math.round(totalGoing * 0.6));
+
+  if (!checkedIn) {
+    return (
+      <SafeAreaView style={styles.gateSafeArea}>
+        <StatusBar barStyle="light-content" />
+        <View style={styles.topBar}>
+          <TouchableOpacity style={styles.darkCircleBtn} onPress={onBack} activeOpacity={0.8}>
+            <Ionicons name="chevron-back" size={18} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.gateBody}>
+          <Text style={styles.gateTitle}>Show this at {shortGate}</Text>
+
+          {/* Soft Mint Bottom Glow + White QR Card */}
+          <View style={styles.qrGlowWrap}>
+            <View style={styles.mintBottomGlow} />
+            <TouchableOpacity
+              activeOpacity={0.9}
+              onPress={handleVenueCheckIn}
+              style={styles.qrCard}
+            >
+              <VectorQRCode code={qrPayload} size={214} />
+            </TouchableOpacity>
+          </View>
+
+          <Text style={styles.gateHint}>Works offline. Hold steady for scanner.</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const checkedInAtRaw = (ticket as any)?.checkedInAt;
+  const checkedInAtMs = checkedInAtRaw ? new Date(checkedInAtRaw).getTime() : NaN;
+  const isFlashAlbumOpen =
+    !checkedInAtRaw || Number.isNaN(checkedInAtMs) || Date.now() <= checkedInAtMs + 24 * 60 * 60 * 1000;
 
   return (
-    <View style={styles.container}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        bounces={false}
+    <SafeAreaView style={styles.checkedSafeArea}>
+      <StatusBar barStyle="light-content" />
+
+      <Svg
+        width="100%"
+        height="100%"
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+        pointerEvents="none"
       >
-        {/* Top Header: Back Button + Gate Pass / Status Badges */}
-        <View style={styles.topBar}>
-          <TouchableOpacity
-            onPress={onBack}
-            style={styles.backButton}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="chevron-back" size={20} color="#08090C" />
-          </TouchableOpacity>
+        <Defs>
+          <LinearGradient id="checkedInMoody" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0%" stopColor="#2A4C52" />
+            <Stop offset="50%" stopColor="#172F34" />
+            <Stop offset="100%" stopColor="#0C1719" />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill="url(#checkedInMoody)" />
+      </Svg>
 
-          <View style={styles.topBadgesRow}>
-            <View style={styles.gatePassPill}>
-              <Text style={styles.gatePassText}>GATE PASS</Text>
-            </View>
+      <View style={styles.topBar}>
+        <TouchableOpacity style={styles.glassCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="chevron-back" size={18} color="#FFFFFF" />
+        </TouchableOpacity>
+      </View>
 
-            <View style={[styles.statusBadge, isOffline && styles.statusBadgeOffline]}>
-              <Text style={[styles.statusText, isOffline && styles.statusTextOffline]}>
-                {isOffline ? 'OFFLINE' : 'ONLINE'}
-              </Text>
-            </View>
+      <Animated.View style={[styles.checkedBody, { opacity: contentFade }]}>
+        <View style={styles.checkedTop}>
+          <Animated.View style={[styles.checkWhiteCircle, { transform: [{ scale: checkScale }] }]}>
+            <Ionicons name="checkmark" size={32} color="#0A0A0B" />
+          </Animated.View>
+          <Text style={styles.checkedHeading}>You&apos;re checked in</Text>
+          <Text style={styles.checkedSub}>
+            {checkedCount} of {totalGoing} are here, with 5 from {paceLabel}
+          </Text>
+
+          <View style={styles.avatarRow}>
+            {[WelcomeCollageImg, RunnerSunriseBg, DiscoverPoster1, DiscoverPoster2].map(
+              (src, idx) => (
+                <Image
+                  key={idx}
+                  source={src}
+                  style={[styles.overlapAvatar, idx === 0 && { marginLeft: 0 }]}
+                />
+              )
+            )}
           </View>
         </View>
 
-        {/* Orange Event / Time Subhead */}
-        <Text style={styles.eventSeries}>{eventTitleDisplay}</Text>
+        {/* Fanned 3-Photo Preview Stack */}
+        <Animated.View
+          style={[
+            styles.fanStack,
+            {
+              transform: [
+                {
+                  translateY: fanFloat.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0, -8],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          <Image
+            source={DiscoverPoster1}
+            style={[styles.fanPhoto, { transform: [{ rotate: '-10deg' }, { translateY: 12 }] }]}
+          />
+          <Image
+            source={RunnerSunriseBg}
+            style={[styles.fanPhoto, styles.fanPhotoCenter]}
+          />
+          <Image
+            source={DiscoverPoster2}
+            style={[styles.fanPhoto, { transform: [{ rotate: '10deg' }, { translateY: 12 }] }]}
+          />
+        </Animated.View>
 
-        {/* ========================================================= */}
-        {/* STATE 1: ACTIVE PASS (AWAITING HOST GATE SCAN)            */}
-        {/* ========================================================= */}
-        {!checkedIn ? (
-          <View style={styles.stateWrapper}>
-            {/* Athlete Pass Headline */}
-            <Text style={styles.headline}>GATE PASS · {(userName || 'ATHLETE').toUpperCase()}</Text>
-
-            {/* QR Code Pass Card for Host to Scan */}
-            <View style={styles.qrPassCard}>
-              <View style={styles.qrCardHeader}>
-                <View>
-                  <Text style={styles.qrCardEvent}>{event?.title?.toUpperCase() || 'SESSION PASS'}</Text>
-                  <Text style={styles.qrCardTicketId}>{effectiveTicketId ? `PASS #${effectiveTicketId}` : 'GATE PASS'}</Text>
-                </View>
-                {isExpired ? (
-                  <View style={[styles.activeStatusPill, { backgroundColor: '#FEE2E2', borderColor: '#FCA5A5' }]}>
-                    <View style={[styles.activeDot, { backgroundColor: '#DC2626' }]} />
-                    <Text style={[styles.activeStatusText, { color: '#DC2626' }]}>EXPIRED</Text>
-                  </View>
-                ) : (
-                  <View style={styles.activeStatusPill}>
-                    <View style={styles.activeDot} />
-                    <Text style={styles.activeStatusText}>ACTIVE</Text>
-                  </View>
-                )}
-              </View>
-
-              <View style={[styles.qrCodeWrapper, isExpired && { opacity: 0.45 }]}>
-                <Image
-                  source={{
-                    uri: `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${qrData}`,
-                  }}
-                  style={styles.qrCodeImage}
-                  resizeMode="contain"
-                />
-                {isExpired && (
-                  <View
-                    style={{
-                      position: 'absolute',
-                      backgroundColor: '#DC2626',
-                      paddingHorizontal: 16,
-                      paddingVertical: 8,
-                      borderRadius: 8,
-                      shadowColor: '#000',
-                      shadowOpacity: 0.3,
-                      shadowRadius: 5,
-                      elevation: 5,
-                    }}
-                  >
-                    <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '900', letterSpacing: 1.5 }}>
-                      PASS EXPIRED
-                    </Text>
-                  </View>
-                )}
-              </View>
-
-              <Text style={[styles.qrScanPrompt, isExpired && { color: '#DC2626' }]}>
-                {isExpired
-                  ? `EXPIRED · SCHEDULED EVENT TIME CONCLUDED`
-                  : 'SCAN AT GATE · HOST / MANAGER VERIFIED'}
-              </Text>
-            </View>
-
-            {/* Dual Check-In Options: Present QR to Host OR Scan Venue QR */}
-            <View style={styles.hostNoticeBanner}>
-              <Ionicons name="qr-code-outline" size={20} color={isExpired ? '#DC2626' : '#FF5500'} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.hostNoticeTitle, isExpired && { color: '#DC2626' }]}>
-                  {isExpired ? 'ENTRY CLOSED' : 'EVENT CHECK-IN'}
-                </Text>
-                <Text style={styles.hostNoticeBody}>
-                  {isExpired
-                    ? 'This ticket is no longer valid for admission because the event date and time has concluded.'
-                    : 'Show this QR code to the host scanner at the gate, OR scan the venue QR code displayed at the entrance.'}
-                </Text>
-                {!isExpired && (
-                  <TouchableOpacity
-                    style={styles.scanVenueQrBtn}
-                    activeOpacity={0.85}
-                    onPress={handleScanVenueQr}
-                    disabled={isVerifyingVenueQr}
-                  >
-                    <Ionicons name="scan" size={14} color="#08090C" style={{ marginRight: 6 }} />
-                    <Text style={styles.scanVenueQrBtnText}>
-                      {isVerifyingVenueQr ? 'VERIFYING ADMISSION...' : 'SCAN VENUE QR CODE →'}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
-
-            {/* Group & Meeting Point Info Card */}
-            <View style={styles.groupCard}>
-              <Text style={styles.groupLabel}>Your pace group</Text>
-              <Text style={styles.groupTitle}>{(pace || ticket?.selectedLevel || 'STANDARD').toUpperCase()} PACE</Text>
-              <Text style={styles.groupLead}>
-                Meeting Point: {event?.meetingPoint || 'Designated meeting point'}{event?.hostName ? ` · Lead: ${event.hostName}` : ''}
-              </Text>
-              <TouchableOpacity
-                onPress={() => {
-                  const query = event?.meetingPoint || event?.locationCity || 'Meeting Point';
-                  googleMapsService.openGoogleMaps(query, event?.coordinates);
-                }}
-                style={styles.openMapsBtn}
-                activeOpacity={0.8}
-              >
-                <Ionicons name="navigate" size={14} color="#08090C" style={{ marginRight: 6 }} />
-                <Text style={styles.openMapsBtnText}>GET DIRECTIONS IN MAPS →</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Direct Access to Event Album & Smart Photo Discovery */}
+        <View style={styles.checkedBottom}>
+          <Text style={styles.albumCaption}>
+            {isFlashAlbumOpen
+              ? 'The flash album is open for 24 hours'
+              : 'The flash album closed 24 hours after check-in'}
+          </Text>
+          {isFlashAlbumOpen && (
             <TouchableOpacity
               onPress={onOpenFlashAlbum}
-              style={[styles.waiverButton, { marginTop: 14 }]}
               activeOpacity={0.88}
+              style={styles.whitePillBtn}
             >
-              <Ionicons name="scan-circle" size={18} color="#08090C" style={{ marginRight: 6 }} />
-              <Text style={styles.waiverButtonText}>EVENT ALBUM · FIND MY PHOTOS →</Text>
+              <Text style={styles.whitePillText}>Add the first photo</Text>
             </TouchableOpacity>
-
-            {/* Offline notice */}
-            <Text style={styles.footerOfflineNotice}>
-              No signal at the park? Your confirmed pass is saved securely on this device and can be scanned offline.
-            </Text>
-          </View>
-        ) : (
-          /* ========================================================= */
-          /* STATE 2: CHECKED IN (HOST CONFIRMED & FLASH ALBUM UNLOCKED)*/
-          /* ========================================================= */
-          <View style={styles.stateWrapper}>
-            {/* Big Bold Headline */}
-            <Text style={styles.headline}>YOU’RE CHECKED IN</Text>
-
-            {/* Central Graphic: 24-point Starburst Seal + Checkmark + Pace Ribbon */}
-            <View style={styles.sealWrapperNative}>
-              <StarburstSeal
-                size={185}
-                points={24}
-                color="#FFF2DC"
-                textColor="#08090C"
-                icon="checkmark-sharp"
-              />
-              <View style={styles.state2ChattyRibbon}>
-                <SawtoothRibbonSticker
-                  text={(pace || ticket?.selectedLevel || 'CHATTY').toUpperCase()}
-                  color="#FF5500"
-                  textColor="#08090C"
-                  width={105}
-                  height={30}
-                  fontSize={12}
-                  rotation="-12deg"
-                />
-              </View>
-            </View>
-
-            {/* Verified at gate banner */}
-            <View style={styles.admittedBadge}>
-              <Ionicons name="checkmark-circle" size={18} color="#00D26A" />
-              <Text style={styles.admittedText}>GATE VERIFIED & ADMITTED BY HOST</Text>
-            </View>
-
-            {/* Cream Group Info Card */}
-            <View style={styles.groupCard}>
-              <Text style={styles.groupLabel}>Your group</Text>
-              <Text style={styles.groupTitle}>{(pace || ticket?.selectedLevel || 'STANDARD').toUpperCase()} PACE</Text>
-              <Text style={styles.groupLead}>
-                {event?.meetingPoint || 'At the meeting point'}{event?.hostName ? ` with ${event.hostName}` : ''}
-              </Text>
-              <Text style={styles.groupSync}>Gate Confirmed · Flash Album unlocked</Text>
-            </View>
-
-            {/* Pre-Verified Electronic Waiver Seal */}
-            <View style={styles.waiverVerifiedBadge}>
-              <Ionicons name="shield-checkmark" size={15} color="#00D26A" />
-              <Text style={styles.waiverVerifiedText}>
-                WAIVER PRE-SIGNED & SEALED (COMPLETED PRIOR TO PAYMENT)
-              </Text>
-            </View>
-
-            {/* Bottom CTA Button: Direct to Flash Album */}
-            <TouchableOpacity
-              onPress={onOpenFlashAlbum}
-              style={styles.waiverButton}
-              activeOpacity={0.88}
-            >
-              <Ionicons name="scan-circle" size={18} color="#08090C" style={{ marginRight: 6 }} />
-              <Text style={styles.waiverButtonText}>OPEN FLASH ALBUM · FIND MY PHOTOS →</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </ScrollView>
-    </View>
+          )}
+        </View>
+      </Animated.View>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  gateSafeArea: {
     flex: 1,
     backgroundColor: '#000000',
   },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 36,
+  checkedSafeArea: {
+    flex: 1,
+    backgroundColor: '#0C1719',
   },
   topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 18,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 6,
   },
-  backButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#FFF2DC',
+  darkCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#15171C',
+    borderWidth: 1,
+    borderColor: '#242730',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  topBadgesRow: {
-    flexDirection: 'row',
+  glassCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'center',
   },
-  gatePassPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 14,
-    backgroundColor: '#FFF2DC',
+  gateBody: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    paddingBottom: 40,
   },
-  gatePassText: {
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-    color: '#08090C',
-    fontFamily: 'sans-serif-condensed',
+  gateTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 30,
+    color: '#FFFFFF',
+    textAlign: 'center',
+    marginBottom: 28,
   },
-  statusBadge: {
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 14,
-    backgroundColor: '#000000',
-    borderWidth: 1.5,
-    borderColor: '#059669',
+  qrGlowWrap: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  statusBadgeOffline: {
-    borderColor: '#DC2626',
+  mintBottomGlow: {
+    position: 'absolute',
+    bottom: -14,
+    width: 220,
+    height: 36,
+    borderRadius: 999,
+    backgroundColor: 'rgba(110, 231, 183, 0.35)',
   },
-  statusText: {
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-    color: '#86EFAC',
-    fontFamily: 'sans-serif-condensed',
+  qrCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 28,
+    padding: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  statusTextOffline: {
-    color: '#FCA5A5',
+  gateHint: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13,
+    color: '#8E929B',
+    marginTop: 28,
   },
-  eventSeries: {
-    fontSize: 12,
-    fontWeight: '900',
-    color: '#FF5500',
-    letterSpacing: 0.8,
-    fontFamily: 'sans-serif-condensed',
+  checkedBody: {
+    flex: 1,
+    paddingHorizontal: 24,
+    paddingBottom: 28,
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  checkedTop: {
+    alignItems: 'center',
+    marginTop: 10,
+  },
+  checkWhiteCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  checkedHeading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    color: '#FFFFFF',
     marginBottom: 6,
   },
-  stateWrapper: {
-    width: '100%',
-  },
-  headline: {
-    fontSize: 34,
-    fontWeight: '900',
-    color: '#FFF2DC',
-    letterSpacing: -0.8,
-    fontFamily: 'sans-serif-condensed',
-    lineHeight: 38,
-    marginBottom: 16,
-  },
-  // QR Pass Card
-  qrPassCard: {
-    backgroundColor: '#FFF2DC',
-    borderRadius: 20,
-    padding: 18,
-    alignItems: 'center',
-    marginBottom: 16,
-    borderWidth: 2,
-    borderColor: '#08090C',
-  },
-  qrCardHeader: {
-    width: '100%',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 14,
-  },
-  qrCardEvent: {
-    fontSize: 15,
-    fontWeight: '900',
-    color: '#08090C',
-    fontFamily: 'sans-serif-condensed',
-    letterSpacing: 0.3,
-  },
-  qrCardTicketId: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#B45309',
-    marginTop: 2,
-    letterSpacing: 0.5,
-  },
-  activeStatusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#DCFCE7',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#16A34A',
-  },
-  activeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#16A34A',
-  },
-  activeStatusText: {
-    fontSize: 10.5,
-    fontWeight: '900',
-    color: '#166534',
-    letterSpacing: 0.5,
-  },
-  qrCodeWrapper: {
-    backgroundColor: '#FFFFFF',
-    padding: 14,
-    borderRadius: 16,
-    marginVertical: 10,
-    borderWidth: 1.5,
-    borderColor: '#E5E7EB',
-  },
-  qrCodeImage: {
-    width: 190,
-    height: 190,
-  },
-  qrScanPrompt: {
-    fontSize: 12,
-    fontWeight: '900',
-    color: '#08090C',
-    letterSpacing: 0.6,
-    fontFamily: 'sans-serif-condensed',
-    marginTop: 8,
-  },
-  hostNoticeBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: '#1E1408',
-    borderColor: '#B45309',
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 16,
-  },
-  hostNoticeTitle: {
-    fontSize: 12,
-    fontWeight: '900',
-    color: '#FDBA74',
-    letterSpacing: 0.5,
-    marginBottom: 3,
-  },
-  hostNoticeBody: {
-    fontSize: 12,
-    color: '#FED7AA',
-    lineHeight: 17,
-  },
-  scanVenueQrBtn: {
-    backgroundColor: '#FF5500',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    marginTop: 10,
-    borderWidth: 1.5,
-    borderColor: '#08090C',
-  },
-  scanVenueQrBtnText: {
-    fontSize: 11,
-    fontWeight: '900',
-    color: '#08090C',
-    fontFamily: 'sans-serif-condensed',
-    letterSpacing: 0.8,
-  },
-  footerOfflineNotice: {
-    fontSize: 12.5,
-    color: '#94A3B8',
+  checkedSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14,
+    color: 'rgba(255, 255, 255, 0.82)',
     textAlign: 'center',
-    lineHeight: 17,
-    marginTop: 12,
-    paddingHorizontal: 10,
+    marginBottom: 16,
   },
-  sealWrapperNative: {
-    width: 240,
-    height: 220,
-    alignSelf: 'center',
+  avatarRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: 14,
-    position: 'relative',
   },
-  state2ChattyRibbon: {
-    position: 'absolute',
-    top: 6,
-    right: 12,
-    zIndex: 10,
+  overlapAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 2,
+    borderColor: '#172F34',
+    marginLeft: -10,
   },
-  admittedBadge: {
+  fanStack: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#0F2618',
-    borderColor: '#00D26A',
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingVertical: 10,
-    marginBottom: 16,
   },
-  admittedText: {
-    fontSize: 12,
-    fontWeight: '900',
-    color: '#00D26A',
-    letterSpacing: 0.5,
-  },
-  groupCard: {
-    backgroundColor: '#FFF2DC',
+  fanPhoto: {
+    width: 88,
+    height: 116,
     borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    marginHorizontal: -10,
+  },
+  fanPhotoCenter: {
+    width: 98,
+    height: 128,
+    zIndex: 2,
+  },
+  checkedBottom: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  albumCaption: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 13.5,
+    color: 'rgba(255, 255, 255, 0.84)',
     marginBottom: 14,
   },
-  groupLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#6B7280',
-    marginBottom: 3,
-  },
-  groupTitle: {
-    fontSize: 26,
-    fontWeight: '900',
-    color: '#08090C',
-    letterSpacing: -0.5,
-    fontFamily: 'sans-serif-condensed',
-    marginBottom: 3,
-  },
-  groupLead: {
-    fontSize: 13,
-    color: '#1F2937',
-    fontWeight: '500',
-    marginBottom: 4,
-  },
-  groupSync: {
-    fontSize: 12,
-    color: '#0F766E',
-    fontWeight: '700',
-  },
-  waiverVerifiedBadge: {
-    flexDirection: 'row',
+  whitePillBtn: {
+    width: '100%',
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#0F2618',
-    borderColor: '#00D26A',
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    marginBottom: 16,
   },
-  waiverVerifiedText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#00D26A',
-    letterSpacing: 0.4,
-  },
-  waiverButton: {
-    backgroundColor: '#FFF2DC',
-    height: 52,
-    borderRadius: 26,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  waiverButtonText: {
-    fontSize: 16,
-    fontWeight: '900',
-    color: '#08090C',
-    letterSpacing: 0.5,
-    fontFamily: 'sans-serif-condensed',
-  },
-  openMapsBtn: {
-    marginTop: 10,
-    backgroundColor: '#FFF2DC',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-  },
-  openMapsBtnText: {
-    fontFamily: 'sans-serif-condensed',
-    fontWeight: '900',
-    fontSize: 12,
-    color: '#08090C',
-    letterSpacing: 0.6,
+  whitePillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#0A0A0B',
   },
 });
-
-

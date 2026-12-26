@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,25 +8,38 @@ import {
   ScrollView,
   TouchableOpacity,
   Share,
+  Image,
+  Modal,
+  TextInput,
   Alert,
+  Pressable,
+  Animated,
+  Easing,
 } from 'react-native';
-import Svg, { Rect, Circle, Defs, Pattern, Polygon } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  fonts,
-  spacing,
-} from '../../theme/headliner';
+import { resolveEventCoverSource } from '../../services/apiClient';
+import { PaceBarsIcon } from '../../features/discovery/EventDetailsModals';
+import { getLateRegistrationStatus } from '../../utils/ticketQr';
+import { HOST_COLORS, HOST_FONTS, HOST_METRICS } from './hostDesign';
+import { HostFadeScreen, HostPillButton } from './HostUI';
+
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
 
 export interface HostEventManageScreenProps {
   eventName?: string;
   dateTimeStr?: string;
+  eventDate?: string;
+  eventTime?: string;
   daysToGo?: number;
   bookedCount?: number;
   capacity?: number;
   earnedAmount?: number;
+  eventPrice?: number;
   waiversCount?: number;
+  paceCounts?: { easy: number; medium: number; fast: number };
   coHostPhone?: string;
+  coverImage?: string;
+  status?: string;
   onBack: () => void;
   onCheckIn?: () => void;
   onGuestList?: () => void;
@@ -36,39 +49,76 @@ export interface HostEventManageScreenProps {
   onCoHost?: () => void;
   onWhatsAppGroup?: () => void;
   onFlashAlbum?: () => void;
+  onViewRecap?: () => void;
   flashAlbumPendingRequests?: number;
-  onCancelEvent?: () => void;
+  onCancelEvent?: (reason?: string) => Promise<void> | void;
+  onDeleteEvent?: () => Promise<void> | void;
   onViewAsAttendee?: () => void;
 }
 
-/** Mountain halftone retro artwork matching the user's graphic */
-const MountainThumbnail: React.FC = () => (
-  <View style={styles.thumbnailWrapper}>
-    <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
-      <Defs>
-        <Pattern id="manage-dots" width="6" height="6" patternUnits="userSpaceOnUse">
-          <Circle cx="3" cy="3" r="1.5" fill="#08090C" />
-        </Pattern>
-      </Defs>
-      {/* Orange Background */}
-      <Rect width="100" height="100" fill={colors.orange} />
-      {/* Halftone dot pattern across sky */}
-      <Rect width="100" height="100" fill="url(#manage-dots)" />
-      {/* Black mountain peak silhouettes */}
-      <Polygon points="0,100 0,68 28,34 56,66 84,28 100,58 100,100" fill="#08090C" />
-      <Rect x="0" y="90" width="100" height="10" fill="#08090C" />
-    </Svg>
-  </View>
-);
+const formatEventDisplay = (raw: string): string => {
+  const cleaned = (raw || 'Your event').replace(/\n/g, ' ').trim();
+  if (!cleaned) return 'Your event';
+  if (cleaned === cleaned.toUpperCase()) {
+    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase();
+  }
+  return cleaned;
+};
+
+/** Crowd Seat Grid showing filled vs open spots up to maxIcons. */
+const HostCrowdGrid: React.FC<{
+  booked: number;
+  capacity: number;
+  maxIcons?: number;
+}> = ({ booked, capacity, maxIcons = 56 }) => {
+  const totalSlots = Math.max(1, Math.min(maxIcons, capacity > 0 ? capacity : Math.max(booked, 12)));
+  const filledCount =
+    capacity > maxIcons
+      ? Math.round((Math.min(booked, capacity) / capacity) * totalSlots)
+      : Math.min(booked, totalSlots);
+  const overflow = capacity > maxIcons ? capacity - maxIcons : 0;
+
+  return (
+    <View style={styles.crowdCard}>
+      <View style={styles.crowdGrid}>
+        {Array.from({ length: totalSlots }).map((_, idx) => {
+          const isFilled = idx < filledCount;
+          return (
+            <View
+              key={`seat-${idx}`}
+              style={[styles.seatDot, isFilled && styles.seatDotFilled]}
+            >
+              <Ionicons
+                name="person"
+                size={11}
+                color={isFilled ? HOST_COLORS.black : 'rgba(255,255,255,0.22)'}
+              />
+            </View>
+          );
+        })}
+      </View>
+      {overflow > 0 && (
+        <Text style={styles.crowdOverflowText}>
+          Showing {totalSlots} of {capacity} total spots
+        </Text>
+      )}
+    </View>
+  );
+};
 
 export const HostEventManageScreen: React.FC<HostEventManageScreenProps> = ({
-  eventName = 'EVENT HUB',
+  eventName = '',
   dateTimeStr = '',
+  eventDate,
+  eventTime,
   bookedCount = 0,
-  capacity = 50,
+  capacity = 0,
   earnedAmount = 0,
+  eventPrice = 0,
   waiversCount = 0,
-  coHostPhone = '',
+  paceCounts,
+  coverImage,
+  status,
   onBack,
   onCheckIn,
   onGuestList,
@@ -78,11 +128,61 @@ export const HostEventManageScreen: React.FC<HostEventManageScreenProps> = ({
   onCoHost,
   onWhatsAppGroup,
   onFlashAlbum,
+  onViewRecap,
   flashAlbumPendingRequests = 0,
   onCancelEvent,
+  onDeleteEvent,
   onViewAsAttendee,
 }) => {
-  const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [menuVisible, setMenuVisible] = useState(false);
+  const [cancelModalVisible, setCancelModalVisible] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const menuOpacity = useRef(new Animated.Value(0)).current;
+  const menuTranslateY = useRef(new Animated.Value(40)).current;
+
+  const isCancelled = status === 'cancelled';
+
+  const lateReg = useMemo(
+    () => getLateRegistrationStatus({ date: eventDate, time: eventTime, status }, nowMs),
+    [eventDate, eventTime, status, nowMs]
+  );
+
+  useEffect(() => {
+    if (!eventDate || isCancelled || lateReg.isRegistrationClosed) return;
+    const intervalMs =
+      lateReg.isLateRegistrationOpen && lateReg.secondsLeft > 0 && lateReg.secondsLeft <= 60
+        ? 1000
+        : 15000;
+    const timer = setInterval(() => setNowMs(Date.now()), intervalMs);
+    return () => clearInterval(timer);
+  }, [eventDate, isCancelled, lateReg.isLateRegistrationOpen, lateReg.isRegistrationClosed, lateReg.secondsLeft]);
+
+  useEffect(() => {
+    if (!menuVisible) return;
+    menuOpacity.setValue(0);
+    menuTranslateY.setValue(40);
+    Animated.parallel([
+      Animated.timing(menuOpacity, {
+        toValue: 1,
+        duration: 180,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(menuTranslateY, {
+        toValue: 0,
+        duration: 240,
+        easing: Easing.bezier(0.16, 1, 0.3, 1),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [menuOpacity, menuTranslateY, menuVisible]);
+
+  const displayName = formatEventDisplay(eventName);
+  const spotsLeft = Math.max(0, capacity - bookedCount);
+  const refundTotal = bookedCount * (eventPrice || 0);
 
   const handleShare = async () => {
     if (onShare) {
@@ -91,51 +191,74 @@ export const HostEventManageScreen: React.FC<HostEventManageScreenProps> = ({
     }
     try {
       await Share.share({
-        message: `Join our upcoming event: ${eventName} on ${dateTimeStr}!`,
+        message: `Join our event "${displayName}" on AltCrew!`,
       });
     } catch {
-      // dismissed
+      // cancelled
     }
   };
 
-  const handleCancel = () => {
+  const confirmDelete = () => {
+    setMenuVisible(false);
     Alert.alert(
-      'Cancel this event?',
-      'If you cancel the event, all registered guests will automatically receive a full refund.',
+      'Delete event?',
+      `Permanently remove "${displayName}"? This cannot be undone.`,
       [
-        { text: 'Keep Event', style: 'cancel' },
+        { text: 'Keep it', style: 'cancel' },
         {
-          text: 'Yes, Cancel Event',
+          text: 'Delete',
           style: 'destructive',
-          onPress: () => {
-            if (onCancelEvent) onCancelEvent();
-            else onBack();
+          onPress: async () => {
+            try {
+              await onDeleteEvent?.();
+            } catch (err: any) {
+              Alert.alert('Delete failed', err?.message || 'Could not delete event.');
+            }
           },
         },
       ]
     );
   };
 
+  const levelCards = [
+    { id: 'easy', label: 'New to it', count: paceCounts?.easy ?? 0, idx: 0 },
+    { id: 'medium', label: 'Few steps', count: paceCounts?.medium ?? 0, idx: 1 },
+    { id: 'fast', label: 'Regular', count: paceCounts?.fast ?? 0, idx: 2 },
+  ];
+
+  const primaryCtaLabel = isCancelled
+    ? 'Event cancelled'
+    : onCheckIn
+      ? 'Open the door'
+      : spotsLeft > 0
+        ? `Sell the last ${spotsLeft} ${spotsLeft === 1 ? 'spot' : 'spots'}`
+        : 'Share event';
+
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <View style={styles.container}>
-        {/* Top Header Row with Back Button and LIVE Badge */}
-        <View style={styles.headerRow}>
+      <StatusBar barStyle="light-content" />
+      <HostFadeScreen style={styles.container}>
+        {/* 1. Top Header Row */}
+        <View style={styles.topHeader}>
           <TouchableOpacity
             onPress={onBack}
-            activeOpacity={0.8}
+            activeOpacity={0.82}
+            style={styles.circleBtn}
             accessibilityRole="button"
-            accessibilityLabel="Go back"
-            style={styles.backBtnCircle}
+            accessibilityLabel="Back"
           >
-            <Ionicons name="chevron-back" size={24} color={colors.black} />
+            <Ionicons name="chevron-back" size={20} color={HOST_COLORS.paper} />
           </TouchableOpacity>
 
-          {/* Green LIVE Pill Badge */}
-          <View style={styles.liveBadge}>
-            <Text style={styles.liveBadgeText}>LIVE</Text>
-          </View>
+          <TouchableOpacity
+            onPress={() => setMenuVisible(true)}
+            activeOpacity={0.82}
+            style={styles.circleBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Event options"
+          >
+            <Ionicons name="ellipsis-horizontal" size={18} color={HOST_COLORS.paper} />
+          </TouchableOpacity>
         </View>
 
         <ScrollView
@@ -143,267 +266,373 @@ export const HostEventManageScreen: React.FC<HostEventManageScreenProps> = ({
           bounces={false}
           showsVerticalScrollIndicator={false}
         >
-          {/* Event Header Banner (Artwork + Title) */}
-          <View style={styles.eventHeaderRow}>
-            <MountainThumbnail />
-            <View style={styles.eventInfoCol}>
-              <Text style={styles.dateTimeText}>{dateTimeStr}</Text>
-              <Text style={styles.eventTitleText}>{eventName}</Text>
-            </View>
-          </View>
-
-          {/* 3 Metric Cards Row */}
-          <View style={styles.metricsRow}>
-            {/* Card 1: Booked */}
-            <View style={styles.metricCard}>
-              <Text style={styles.metricNumber}>
-                {bookedCount}
-                <Text style={styles.metricDenom}>/{capacity}</Text>
-              </Text>
-              <Text style={styles.metricLabel}>Booked</Text>
-            </View>
-
-            {/* Card 2: Earned */}
-            <View style={styles.metricCard}>
-              <Text style={styles.metricNumber}>₹{earnedAmount}</Text>
-              <Text style={styles.metricLabel}>Earned</Text>
-            </View>
-
-            {/* Card 3: Waivers */}
-            <View style={styles.metricCard}>
-              <Text style={styles.metricNumber}>
-                {waiversCount}
-                <Text style={styles.metricDenom}>/{bookedCount}</Text>
-              </Text>
-              <Text style={styles.metricLabel}>Waivers</Text>
-            </View>
-          </View>
-
-          {/* 2x2 Action Tiles Grid */}
-          <View style={styles.actionGrid}>
-            {/* Row 1: CHECK IN & GUEST LIST */}
-            <View style={styles.gridRow}>
-              {/* Tile 1: CHECK IN (Orange) */}
-              <TouchableOpacity
-                onPress={onCheckIn}
-                activeOpacity={0.85}
-                style={[styles.gridTile, styles.tileOrange]}
-                accessibilityRole="button"
-                accessibilityLabel="Check in attendees"
-              >
-                <Ionicons name="ticket-outline" size={26} color={colors.black} />
-                <Text style={styles.tileText}>CHECK IN</Text>
-              </TouchableOpacity>
-
-              {/* Tile 2: GUEST LIST (Cream) */}
-              <TouchableOpacity
-                onPress={onGuestList}
-                activeOpacity={0.85}
-                style={[styles.gridTile, styles.tileCream]}
-                accessibilityRole="button"
-                accessibilityLabel="View guest list"
-              >
-                <Ionicons name="person-outline" size={26} color={colors.black} />
-                <Text style={styles.tileText}>GUEST LIST</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Row 2: SHARE & EDIT EVENT */}
-            <View style={styles.gridRow}>
-              {/* Tile 3: SHARE (Cream) */}
-              <TouchableOpacity
-                onPress={handleShare}
-                activeOpacity={0.85}
-                style={[styles.gridTile, styles.tileCream]}
-                accessibilityRole="button"
-                accessibilityLabel="Share event"
-              >
-                <Ionicons name="share-outline" size={26} color={colors.black} />
-                <Text style={styles.tileText}>SHARE</Text>
-              </TouchableOpacity>
-
-              {/* Tile 4: EDIT EVENT (Cream) */}
-              <TouchableOpacity
-                onPress={onEditEvent}
-                activeOpacity={0.85}
-                style={[styles.gridTile, styles.tileCream]}
-                accessibilityRole="button"
-                accessibilityLabel="Edit event"
-              >
-                <Ionicons name="menu-outline" size={26} color={colors.black} />
-                <Text style={styles.tileText}>EDIT EVENT</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {/* Direct CTA: View Event as Attendee in User Dashboard */}
-          {onViewAsAttendee && (
-            <TouchableOpacity
-              onPress={onViewAsAttendee}
-              activeOpacity={0.85}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                backgroundColor: colors.orange,
-                paddingVertical: 14,
-                paddingHorizontal: 16,
-                borderRadius: 12,
-                marginTop: 14,
-                borderWidth: 2,
-                borderColor: colors.black,
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="View event in user dashboard"
-            >
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 18,
-                  backgroundColor: colors.black,
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  marginRight: 12,
-                }}
-              >
-                <Ionicons name="eye" size={20} color={colors.cream} />
+          {/* 2. Event Header Card */}
+          <View style={styles.eventHeaderCard}>
+            <Image
+              source={resolveEventCoverSource(coverImage, DiscoverPoster1)}
+              style={styles.posterThumb}
+              resizeMode="cover"
+            />
+            <View style={styles.eventHeaderCopy}>
+              <View style={styles.badgeRow}>
+                <View style={[styles.statusBadge, isCancelled && styles.statusBadgeCancelled]}>
+                  <Text style={[styles.statusBadgeText, isCancelled && styles.statusBadgeTextCancelled]}>
+                    {isCancelled ? 'Cancelled' : 'Live'}
+                  </Text>
+                </View>
+                {!isCancelled && lateReg.isLateRegistrationOpen && (
+                  <View style={styles.lateRegPill}>
+                    <Text style={styles.lateRegPillText}>
+                      {lateReg.secondsLeft <= 60
+                        ? `Late entry · ${lateReg.secondsLeft}s`
+                        : `Late entry · ${lateReg.lateRegistrationMinutesLeft}m`}
+                    </Text>
+                  </View>
+                )}
+                {!isCancelled && lateReg.isRegistrationClosed && Boolean(eventDate) && (
+                  <View style={styles.closedRegPill}>
+                    <Text style={styles.closedRegPillText}>Closed</Text>
+                  </View>
+                )}
               </View>
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={{
-                    fontFamily: fonts.display,
-                    fontSize: 16,
-                    color: colors.black,
-                    letterSpacing: 0.5,
-                  }}
-                >
-                  VIEW ON USER DASHBOARD 👁️
-                </Text>
-                <Text
-                  style={{
-                    fontFamily: fonts.text400,
-                    fontSize: 12,
-                    color: '#2A1805',
-                    marginTop: 2,
-                  }}
-                >
-                  See how athletes discover and book this event
+              <Text style={styles.eventTitle} numberOfLines={2}>
+                {displayName}
+              </Text>
+              <Text style={styles.eventDateMeta} numberOfLines={1}>
+                {dateTimeStr || 'Date TBA'}
+              </Text>
+            </View>
+          </View>
+
+          {/* 3. Attendance & Earnings Header */}
+          <View style={styles.attendanceRow}>
+            <View style={styles.attendanceLeft}>
+              <Text style={styles.comingBig}>{bookedCount} coming</Text>
+              <Text style={styles.waiversSub}>
+                {waiversCount}/{bookedCount} waivers signed
+              </Text>
+            </View>
+            <View style={styles.attendanceRight}>
+              <Text style={styles.spotsLeftText}>
+                {capacity > 0 ? `${spotsLeft} spots left` : 'Open spots'}
+              </Text>
+              <Text style={styles.earnedText}>
+                ₹{earnedAmount.toLocaleString('en-IN')} yours
+              </Text>
+            </View>
+          </View>
+
+          {/* 4. Crowd Seat Grid */}
+          <HostCrowdGrid booked={bookedCount} capacity={capacity} maxIcons={56} />
+
+          {/* 5. 3 Level Stat Cards */}
+          <View style={styles.levelRow}>
+            {levelCards.map((lvl) => (
+              <View key={lvl.id} style={styles.levelCard}>
+                <PaceBarsIcon levelIndex={lvl.idx} inverted size={26} />
+                <Text style={styles.levelCount}>{lvl.count}</Text>
+                <Text style={styles.levelLabel} numberOfLines={1}>
+                  {lvl.label}
                 </Text>
               </View>
-              <Ionicons name="arrow-forward" size={20} color={colors.black} />
-            </TouchableOpacity>
-          )}
+            ))}
+          </View>
 
-          {/* Secondary Management Rows Card */}
-          <View style={styles.managementCard}>
-            {/* 1. Broadcast to guests */}
+          {/* 6. 3 Quick Action Tiles */}
+          <View style={styles.quickRow}>
             <TouchableOpacity
               onPress={onBroadcast}
-              activeOpacity={0.7}
-              style={styles.mgmtRow}
-              accessibilityRole="button"
-              accessibilityLabel="Broadcast to guests"
+              activeOpacity={0.85}
+              style={styles.quickTile}
             >
-              <View style={styles.mgmtIconCircle}>
-                <Ionicons name="notifications" size={17} color={colors.cream} />
-              </View>
-              <View style={styles.mgmtTextCol}>
-                <Text style={styles.mgmtTitle}>Broadcast to guests</Text>
-                <Text style={styles.mgmtSubtitle}>
-                  Only people going to this event
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.black} />
+              <Ionicons name="chatbubble-outline" size={20} color={HOST_COLORS.paper} />
+              <Text style={styles.quickTileLabel}>Message</Text>
             </TouchableOpacity>
 
-            <View style={styles.mgmtDivider} />
-
-            {/* 2. Flash album */}
             <TouchableOpacity
-              onPress={onFlashAlbum}
-              activeOpacity={0.7}
-              style={styles.mgmtRow}
-              accessibilityRole="button"
-              accessibilityLabel="Flash album"
+              onPress={onGuestList}
+              activeOpacity={0.85}
+              style={styles.quickTile}
             >
-              <View style={styles.mgmtIconCircle}>
-                <Ionicons name="images" size={17} color={colors.cream} />
-              </View>
-              <View style={styles.mgmtTextCol}>
-                <Text style={styles.mgmtTitle}>Flash album</Text>
-                <Text style={styles.mgmtSubtitle}>
-                  {flashAlbumPendingRequests > 0
-                    ? `${flashAlbumPendingRequests} removal request${flashAlbumPendingRequests === 1 ? '' : 's'} to review`
-                    : 'Remove photos and answer guest requests'}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.black} />
+              <Ionicons name="list-outline" size={20} color={HOST_COLORS.paper} />
+              <Text style={styles.quickTileLabel}>Guest list</Text>
             </TouchableOpacity>
 
-            <View style={styles.mgmtDivider} />
-
-            {/* 3. Co-host */}
             <TouchableOpacity
-              onPress={onCoHost}
-              activeOpacity={0.7}
-              style={styles.mgmtRow}
-              accessibilityRole="button"
-              accessibilityLabel="Co-host"
+              onPress={handleShare}
+              activeOpacity={0.85}
+              style={styles.quickTile}
             >
-              <View style={styles.mgmtIconCircle}>
-                <Ionicons name="person" size={17} color={colors.cream} />
-              </View>
-              <View style={styles.mgmtTextCol}>
-                <Text style={styles.mgmtTitle}>Co-host</Text>
-                <Text style={styles.mgmtSubtitle}>
-                  {coHostPhone
-                    ? `1 invite sent: +91 ${coHostPhone}`
-                    : 'None yet. Add someone to help'}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.black} />
-            </TouchableOpacity>
-
-            <View style={styles.mgmtDivider} />
-
-            {/* 4. WhatsApp group */}
-            <TouchableOpacity
-              onPress={onWhatsAppGroup}
-              activeOpacity={0.7}
-              style={styles.mgmtRow}
-              accessibilityRole="button"
-              accessibilityLabel="WhatsApp group"
-            >
-              <View style={styles.mgmtIconCircle}>
-                <Ionicons name="share-outline" size={17} color={colors.cream} />
-              </View>
-              <View style={styles.mgmtTextCol}>
-                <Text style={styles.mgmtTitle}>WhatsApp group</Text>
-                <Text style={styles.mgmtSubtitle}>
-                  Add a link so guests can join
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.black} />
+              <Ionicons name="link-outline" size={20} color={HOST_COLORS.paper} />
+              <Text style={styles.quickTileLabel}>Link</Text>
             </TouchableOpacity>
           </View>
 
-          {/* Bottom Actions: Cancel this event & Disclaimer */}
-          <View style={styles.cancelSection}>
-            <TouchableOpacity
-              onPress={handleCancel}
-              activeOpacity={0.75}
-              accessibilityRole="button"
-              accessibilityLabel="Cancel this event"
-            >
-              <Text style={styles.cancelLinkText}>Cancel this event</Text>
-            </TouchableOpacity>
+          {/* 7. Extra Links Section */}
+          <View style={styles.linksCard}>
+            {onFlashAlbum && (
+              <>
+                <TouchableOpacity
+                  onPress={onFlashAlbum}
+                  activeOpacity={0.82}
+                  style={styles.linkRow}
+                >
+                  <Ionicons name="images-outline" size={19} color={HOST_COLORS.paper} />
+                  <View style={styles.linkCopy}>
+                    <Text style={styles.linkTitle}>Flash album</Text>
+                    <Text style={styles.linkSub}>
+                      {flashAlbumPendingRequests > 0
+                        ? `${flashAlbumPendingRequests} removal ${flashAlbumPendingRequests === 1 ? 'request' : 'requests'}`
+                        : 'Live for 24 hours after check-in'}
+                    </Text>
+                  </View>
+                  {flashAlbumPendingRequests > 0 && (
+                    <View style={styles.pendingPill}>
+                      <Text style={styles.pendingPillText}>{flashAlbumPendingRequests}</Text>
+                    </View>
+                  )}
+                  <Ionicons name="chevron-forward" size={16} color={HOST_COLORS.greyDim} />
+                </TouchableOpacity>
+                <View style={styles.linkDivider} />
+              </>
+            )}
 
-            <Text style={styles.cancelNoticeText}>
-              Edits after people book send them a notification.
-            </Text>
+            {onViewRecap && (
+              <>
+                <TouchableOpacity
+                  onPress={onViewRecap}
+                  activeOpacity={0.82}
+                  style={styles.linkRow}
+                >
+                  <Ionicons name="bar-chart-outline" size={19} color={HOST_COLORS.paper} />
+                  <View style={styles.linkCopy}>
+                    <Text style={styles.linkTitle}>Recap</Text>
+                    <Text style={styles.linkSub}>Attendance & earnings summary</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={HOST_COLORS.greyDim} />
+                </TouchableOpacity>
+                <View style={styles.linkDivider} />
+              </>
+            )}
+
+            {onCoHost && (
+              <>
+                <TouchableOpacity
+                  onPress={onCoHost}
+                  activeOpacity={0.82}
+                  style={styles.linkRow}
+                >
+                  <Ionicons name="person-add-outline" size={19} color={HOST_COLORS.paper} />
+                  <View style={styles.linkCopy}>
+                    <Text style={styles.linkTitle}>Co-hosts</Text>
+                    <Text style={styles.linkSub}>Invite help for gate check-in</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={HOST_COLORS.greyDim} />
+                </TouchableOpacity>
+                <View style={styles.linkDivider} />
+              </>
+            )}
+
+            {onWhatsAppGroup && (
+              <TouchableOpacity
+                onPress={onWhatsAppGroup}
+                activeOpacity={0.82}
+                style={styles.linkRow}
+              >
+                <Ionicons name="logo-whatsapp" size={19} color={HOST_COLORS.paper} />
+                <View style={styles.linkCopy}>
+                  <Text style={styles.linkTitle}>WhatsApp group</Text>
+                  <Text style={styles.linkSub}>Coordinate with guests</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={HOST_COLORS.greyDim} />
+              </TouchableOpacity>
+            )}
           </View>
         </ScrollView>
-      </View>
+
+        {/* 8. Sticky Primary Bottom CTA */}
+        <View style={styles.stickyFooter}>
+          <HostPillButton
+            label={primaryCtaLabel}
+            variant="paper"
+            disabled={isCancelled}
+            onPress={() => {
+              if (onCheckIn) onCheckIn();
+              else handleShare();
+            }}
+          />
+        </View>
+
+        {/* Overflow Action Sheet Modal */}
+        <Modal
+          visible={menuVisible}
+          transparent
+          animationType="none"
+          onRequestClose={() => setMenuVisible(false)}
+        >
+          <View style={styles.sheetOverlay}>
+            <Animated.View style={[StyleSheet.absoluteFill, styles.sheetBackdrop, { opacity: menuOpacity }]}>
+              <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenuVisible(false)} />
+            </Animated.View>
+            <Animated.View
+              style={[
+                styles.sheetCard,
+                { transform: [{ translateY: menuTranslateY }], opacity: menuOpacity },
+              ]}
+            >
+              <View style={styles.sheetHandle} />
+              <Text style={styles.sheetTitle}>Event options</Text>
+
+              {onEditEvent && (
+                <TouchableOpacity
+                  style={styles.sheetRow}
+                  onPress={() => {
+                    setMenuVisible(false);
+                    onEditEvent();
+                  }}
+                >
+                  <Ionicons name="pencil-outline" size={19} color={HOST_COLORS.paper} />
+                  <Text style={styles.sheetRowText}>Edit event</Text>
+                </TouchableOpacity>
+              )}
+
+              {onViewAsAttendee && (
+                <TouchableOpacity
+                  style={styles.sheetRow}
+                  onPress={() => {
+                    setMenuVisible(false);
+                    onViewAsAttendee();
+                  }}
+                >
+                  <Ionicons name="eye-outline" size={19} color={HOST_COLORS.paper} />
+                  <Text style={styles.sheetRowText}>View as attendee</Text>
+                </TouchableOpacity>
+              )}
+
+              {onCoHost && (
+                <TouchableOpacity
+                  style={styles.sheetRow}
+                  onPress={() => {
+                    setMenuVisible(false);
+                    onCoHost();
+                  }}
+                >
+                  <Ionicons name="person-add-outline" size={19} color={HOST_COLORS.paper} />
+                  <Text style={styles.sheetRowText}>Co-hosts</Text>
+                </TouchableOpacity>
+              )}
+
+              {onViewRecap && (
+                <TouchableOpacity
+                  style={styles.sheetRow}
+                  onPress={() => {
+                    setMenuVisible(false);
+                    onViewRecap();
+                  }}
+                >
+                  <Ionicons name="bar-chart-outline" size={19} color={HOST_COLORS.paper} />
+                  <Text style={styles.sheetRowText}>Recap</Text>
+                </TouchableOpacity>
+              )}
+
+              {!isCancelled && onCancelEvent && (
+                <TouchableOpacity
+                  style={styles.sheetRow}
+                  onPress={() => {
+                    setMenuVisible(false);
+                    setCancelModalVisible(true);
+                  }}
+                >
+                  <Ionicons name="close-circle-outline" size={19} color={HOST_COLORS.errorOnBlack} />
+                  <Text style={[styles.sheetRowText, { color: HOST_COLORS.errorOnBlack }]}>
+                    Cancel event
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {onDeleteEvent && (
+                <TouchableOpacity style={styles.sheetRow} onPress={confirmDelete}>
+                  <Ionicons name="trash-outline" size={19} color={HOST_COLORS.errorOnBlack} />
+                  <Text style={[styles.sheetRowText, { color: HOST_COLORS.errorOnBlack }]}>
+                    Delete event
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </Animated.View>
+          </View>
+        </Modal>
+
+        {/* Cancel Event & Refund Confirmation Modal */}
+        <Modal
+          visible={cancelModalVisible}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setCancelModalVisible(false)}
+        >
+          <SafeAreaView style={styles.cancelSafe}>
+            <View style={styles.cancelContainer}>
+              <View style={styles.cancelHeader}>
+                <TouchableOpacity
+                  onPress={() => setCancelModalVisible(false)}
+                  style={styles.circleBtn}
+                >
+                  <Ionicons name="close" size={19} color={HOST_COLORS.paper} />
+                </TouchableOpacity>
+                <Text style={styles.cancelHeading}>Cancel event?</Text>
+                <View style={{ width: 40 }} />
+              </View>
+
+              <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12 }}>
+                <Text style={styles.cancelSub}>
+                  {bookedCount > 0
+                    ? `${bookedCount} guests will be notified and refunded ₹${refundTotal.toLocaleString('en-IN')}.`
+                    : 'No tickets have been sold yet. This event will be marked cancelled.'}
+                </Text>
+
+                <Text style={styles.reasonLabel}>Message to guests (optional)</Text>
+                <TextInput
+                  style={styles.reasonInput}
+                  value={cancelReason}
+                  onChangeText={setCancelReason}
+                  placeholder="Let guests know why you had to cancel..."
+                  placeholderTextColor={HOST_COLORS.greyDim}
+                  multiline
+                  textAlignVertical="top"
+                />
+              </ScrollView>
+
+              <View style={styles.cancelFooter}>
+                <HostPillButton
+                  label={isCancelling ? 'Cancelling...' : 'Cancel and refund everyone'}
+                  variant="danger"
+                  loading={isCancelling}
+                  onPress={async () => {
+                    if (isCancelling) return;
+                    setIsCancelling(true);
+                    try {
+                      await onCancelEvent?.(cancelReason.trim() || undefined);
+                      setCancelModalVisible(false);
+                    } catch (err: any) {
+                      Alert.alert(
+                        'Cancel failed',
+                        err?.message || 'Could not cancel this event.'
+                      );
+                    } finally {
+                      setIsCancelling(false);
+                    }
+                  }}
+                />
+                <TouchableOpacity
+                  onPress={() => setCancelModalVisible(false)}
+                  style={styles.keepBtn}
+                >
+                  <Text style={styles.keepBtnText}>Keep the event</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </SafeAreaView>
+        </Modal>
+      </HostFadeScreen>
     </SafeAreaView>
   );
 };
@@ -411,216 +640,384 @@ export const HostEventManageScreen: React.FC<HostEventManageScreenProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: HOST_COLORS.eventTintRed,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: HOST_COLORS.eventTintRed,
   },
-  headerRow: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 12,
+  topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: HOST_METRICS.screenPaddingX,
+    paddingTop: 10,
+    paddingBottom: 8,
   },
-  backBtnCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.cream,
+  circleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  liveBadge: {
-    backgroundColor: '#2DB56A',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  liveBadgeText: {
-    fontFamily: fonts.display,
-    fontSize: 14,
-    color: '#08090C',
-    letterSpacing: 0.6,
   },
   scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 4,
-    paddingBottom: 36,
+    paddingHorizontal: HOST_METRICS.screenPaddingX,
+    paddingTop: 8,
+    paddingBottom: 112,
   },
-  eventHeaderRow: {
+  eventHeaderCard: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 14,
     marginBottom: 20,
   },
-  thumbnailWrapper: {
+  posterThumb: {
     width: 72,
-    height: 72,
+    height: 84,
     borderRadius: 14,
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: '#08090C',
-    marginRight: 14,
+    backgroundColor: HOST_COLORS.card,
   },
-  eventInfoCol: {
+  eventHeaderCopy: {
     flex: 1,
-    justifyContent: 'center',
+    minWidth: 0,
   },
-  dateTimeText: {
-    fontFamily: fonts.text400,
-    fontSize: 13.5,
-    color: '#C9C1AE',
-    marginBottom: 4,
+  badgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 6,
   },
-  eventTitleText: {
-    fontFamily: fonts.display,
+  statusBadge: {
+    backgroundColor: HOST_COLORS.paper,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  statusBadgeCancelled: {
+    backgroundColor: HOST_COLORS.errorOnBlack,
+  },
+  statusBadgeText: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 11,
+    color: HOST_COLORS.black,
+  },
+  statusBadgeTextCancelled: {
+    color: HOST_COLORS.black,
+  },
+  lateRegPill: {
+    backgroundColor: 'rgba(253,230,138,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(253,230,138,0.4)',
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  lateRegPillText: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 11,
+    color: '#FDE68A',
+  },
+  closedRegPill: {
+    backgroundColor: 'rgba(255,154,143,0.18)',
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  closedRegPillText: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 11,
+    color: HOST_COLORS.errorOnBlack,
+  },
+  eventTitle: {
+    fontFamily: HOST_FONTS.heading,
     fontSize: 28,
-    lineHeight: 30,
-    color: colors.cream,
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
+    lineHeight: 32,
+    color: HOST_COLORS.paper,
   },
-  metricsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 16,
-  },
-  metricCard: {
-    flex: 1,
-    backgroundColor: colors.cream,
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderWidth: 2,
-    borderColor: '#08090C',
-  },
-  metricNumber: {
-    fontFamily: fonts.display,
-    fontSize: 26,
-    lineHeight: 28,
-    color: '#08090C',
-    letterSpacing: 0.2,
-  },
-  metricDenom: {
-    fontFamily: fonts.text700,
-    fontSize: 15,
-    color: '#71717A',
-  },
-  metricLabel: {
-    fontFamily: fonts.text400,
+  eventDateMeta: {
+    fontFamily: HOST_FONTS.regular,
     fontSize: 13,
-    color: '#08090C',
+    color: HOST_COLORS.grey,
+    marginTop: 4,
+  },
+  attendanceRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  attendanceLeft: {
+    flex: 1,
+  },
+  comingBig: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 34,
+    lineHeight: 38,
+    color: HOST_COLORS.paper,
+  },
+  waiversSub: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 12.5,
+    color: HOST_COLORS.grey,
     marginTop: 2,
   },
-  actionGrid: {
-    gap: 10,
-    marginBottom: 16,
+  attendanceRight: {
+    alignItems: 'flex-end',
   },
-  gridRow: {
-    flexDirection: 'row',
-    gap: 10,
+  spotsLeftText: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 13,
+    color: HOST_COLORS.grey,
   },
-  gridTile: {
-    flex: 1,
-    borderRadius: 18,
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-    borderWidth: 2,
-    borderColor: '#08090C',
-    justifyContent: 'space-between',
-    minHeight: 90,
+  earnedText: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 15,
+    color: HOST_COLORS.paper,
+    marginTop: 2,
   },
-  tileOrange: {
-    backgroundColor: colors.orange,
-  },
-  tileCream: {
-    backgroundColor: colors.cream,
-  },
-  tileText: {
-    fontFamily: fonts.display,
-    fontSize: 22,
-    lineHeight: 24,
-    color: '#08090C',
-    letterSpacing: 0.6,
-    marginTop: 10,
-    textTransform: 'uppercase',
-  },
-  managementCard: {
-    backgroundColor: colors.cream,
+  crowdCard: {
+    backgroundColor: HOST_COLORS.card,
     borderRadius: 20,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderWidth: 2,
-    borderColor: '#08090C',
-    marginBottom: 26,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    padding: 14,
+    marginBottom: 14,
   },
-  mgmtRow: {
+  crowdGrid: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 8,
+    flexWrap: 'wrap',
+    gap: 6,
   },
-  mgmtIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#08090C',
+  seatDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
   },
-  mgmtTextCol: {
+  seatDotFilled: {
+    backgroundColor: HOST_COLORS.paper,
+  },
+  crowdOverflowText: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 11.5,
+    color: HOST_COLORS.grey,
+    marginTop: 10,
+  },
+  levelRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 14,
+  },
+  levelCard: {
     flex: 1,
-    paddingRight: 8,
+    backgroundColor: HOST_COLORS.card,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    paddingVertical: 14,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    gap: 4,
   },
-  mgmtTitle: {
-    fontFamily: fonts.text700,
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: colors.black,
-    lineHeight: 20,
-  },
-  mgmtSubtitle: {
-    fontFamily: fonts.text400,
-    fontSize: 12.5,
-    lineHeight: 16,
-    color: '#746D5F',
+  levelCount: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 24,
+    color: HOST_COLORS.paper,
     marginTop: 2,
   },
-  mgmtDivider: {
-    height: 1,
-    backgroundColor: 'rgba(0,0,0,0.08)',
-    marginVertical: 4,
-  },
-  cancelSection: {
-    alignItems: 'center',
-    paddingBottom: 20,
-  },
-  cancelLinkText: {
-    fontFamily: fonts.text700,
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#FF443A',
-    textDecorationLine: 'underline',
-    textAlign: 'center',
-  },
-  cancelNoticeText: {
-    fontFamily: fonts.text400,
+  levelLabel: {
+    fontFamily: HOST_FONTS.medium,
     fontSize: 12,
-    lineHeight: 16,
-    color: '#8A8A8E',
-    textAlign: 'center',
-    marginTop: 8,
+    color: HOST_COLORS.grey,
+  },
+  quickRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 16,
+  },
+  quickTile: {
+    flex: 1,
+    backgroundColor: HOST_COLORS.card,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    paddingVertical: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  quickTileLabel: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 12.5,
+    color: HOST_COLORS.paper,
+  },
+  linksCard: {
+    backgroundColor: HOST_COLORS.card,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    paddingHorizontal: 16,
+  },
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 15,
+    gap: 12,
+  },
+  linkCopy: {
+    flex: 1,
+  },
+  linkTitle: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 14.5,
+    color: HOST_COLORS.paper,
+  },
+  linkSub: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 12,
+    color: HOST_COLORS.grey,
+    marginTop: 2,
+  },
+  pendingPill: {
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: HOST_COLORS.errorOnBlack,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  pendingPillText: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 11.5,
+    color: HOST_COLORS.black,
+  },
+  linkDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+  },
+  stickyFooter: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: HOST_METRICS.screenPaddingX,
+    paddingTop: 12,
+    paddingBottom: 22,
+    backgroundColor: 'rgba(42,11,14,0.96)',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.10)',
+  },
+  sheetOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  sheetBackdrop: {
+    backgroundColor: 'rgba(0,0,0,0.68)',
+  },
+  sheetCard: {
+    backgroundColor: HOST_COLORS.card,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderTopWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 28,
+  },
+  sheetHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  sheetTitle: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 22,
+    color: HOST_COLORS.paper,
+    marginBottom: 10,
+  },
+  sheetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.08)',
+  },
+  sheetRowText: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 15,
+    color: HOST_COLORS.paper,
+  },
+  cancelSafe: {
+    flex: 1,
+    backgroundColor: HOST_COLORS.black,
+  },
+  cancelContainer: {
+    flex: 1,
+    backgroundColor: HOST_COLORS.black,
+    justifyContent: 'space-between',
+  },
+  cancelHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 8,
+  },
+  cancelHeading: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 22,
+    color: HOST_COLORS.paper,
+  },
+  cancelSub: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: HOST_COLORS.grey,
+    marginBottom: 18,
+  },
+  reasonLabel: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 13.5,
+    color: HOST_COLORS.paper,
+    marginBottom: 8,
+  },
+  reasonInput: {
+    minHeight: 110,
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 16,
+    padding: 14,
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 14,
+    color: HOST_COLORS.paper,
+  },
+  cancelFooter: {
+    paddingHorizontal: 20,
+    paddingBottom: 24,
+    paddingTop: 10,
+    alignItems: 'center',
+    gap: 10,
+  },
+  keepBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+  },
+  keepBtnText: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 14,
+    color: HOST_COLORS.grey,
   },
 });

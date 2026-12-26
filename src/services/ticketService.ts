@@ -16,6 +16,14 @@ export interface PurchaseTicketParams {
   waiverFingerprint?: string;
   waiverVersion?: string;
   userPhone?: string;
+  seats?: number;
+  guestSeats?: Array<{
+    seatNumber: number;
+    guestName: string;
+    guestPhone?: string;
+    status: 'open' | 'invited' | 'claimed';
+  }>;
+  questionnaireAnswers?: Array<{ id?: string; question: string; answer: string }>;
 }
 
 export const ticketService = {
@@ -24,28 +32,38 @@ export const ticketService = {
    * Automatically synchronizes expiration status based on event date & time.
    */
   async getTickets(): Promise<Ticket[]> {
+    const currentUser = await storage.getItem<any>(STORAGE_KEYS.USER, null);
     const cachedTickets = await storage.getItem<Ticket[]>(STORAGE_KEYS.TICKETS, []);
+    const userScopedCached = currentUser?.id
+      ? cachedTickets.filter((t) => !t.userId || t.userId === currentUser.id)
+      : [];
+
     let rawTickets: Ticket[] = [];
+    let fetchedFromBackend = false;
     const token = await ApiClient.getAccessToken();
     if (token) {
       try {
         const res = await ApiClient.request<{ tickets: Ticket[] }>('/api/v1/tickets/my-tickets');
-        if (res?.tickets) {
-          const ticketsById = new Map(cachedTickets.map((ticket) => [ticket.id, ticket]));
-          res.tickets.forEach((ticket) => ticketsById.set(ticket.id, ticket));
-          rawTickets = Array.from(ticketsById.values());
+        if (Array.isArray(res?.tickets)) {
+          fetchedFromBackend = true;
+          rawTickets = res.tickets.filter((t) => (t.status as string) !== 'cancelled');
         }
       } catch {
         // Offline fallback
       }
     }
 
-    if (rawTickets.length === 0) {
-      rawTickets = cachedTickets;
+    if (!fetchedFromBackend) {
+      rawTickets = userScopedCached;
     }
 
+    // Purge any stale static demo ticket IDs that may have lingered in cache
+    const cleanTickets = rawTickets.filter(
+      (t) => t.id !== 'tkt_sunrise_default' && t.id !== 'tkt_ridge_default'
+    );
+
     // Evaluate date & time expiration for every ticket
-    const updated = rawTickets.map((t) => {
+    const updated = cleanTickets.map((t) => {
       const expired = isTicketExpired(t);
       if (expired && t.status !== 'past') {
         return { ...t, status: 'past' as const };
@@ -93,24 +111,17 @@ export const ticketService = {
   },
 
   async getEventTickets(eventId: string): Promise<Ticket[]> {
-    let backendTickets: Ticket[] = [];
     try {
       const res = await ApiClient.request<{ tickets: Ticket[] }>(`/api/v1/tickets/event/${eventId}`);
-      if (res?.tickets) {
-        backendTickets = res.tickets;
+      if (Array.isArray(res?.tickets)) {
+        return res.tickets.filter((t) => (t.status as string) !== 'cancelled');
       }
     } catch (err) {
       console.warn('[TICKETS] Failed to fetch event tickets from backend:', err);
     }
 
     const local = await storage.getItem<Ticket[]>(STORAGE_KEYS.TICKETS, []);
-    const localEventTickets = local.filter(t => t.eventId === eventId);
-
-    const ticketMap = new Map<string, Ticket>();
-    localEventTickets.forEach(t => ticketMap.set(t.id, t));
-    backendTickets.forEach(t => ticketMap.set(t.id, t));
-
-    return Array.from(ticketMap.values());
+    return local.filter((t) => t.eventId === eventId && (t.status as string) !== 'cancelled');
   },
 
 
@@ -148,6 +159,9 @@ export const ticketService = {
         waiverFingerprint: params.waiverFingerprint || '',
         waiverVersion: params.waiverVersion || '3.0',
         userPhone: params.userPhone,
+        seats: params.seats,
+        guestSeats: params.guestSeats,
+        questionnaireAnswers: params.questionnaireAnswers,
       }),
     });
 
@@ -208,5 +222,123 @@ export const ticketService = {
     };
     await storage.setItem(STORAGE_KEYS.TICKETS, tickets);
     return tickets[index];
+  },
+
+  async cancelTicket(ticketId: string, reason?: string): Promise<Ticket | undefined> {
+    let serverTicket: Ticket | undefined;
+    try {
+      const res = await ApiClient.request<{ ticket: Ticket }>(`/api/v1/tickets/${ticketId}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify(reason ? { reason } : {}),
+      });
+      serverTicket = res?.ticket;
+    } catch (e) {
+      console.log('[TICKETS] Cancel ticket notice:', e);
+    }
+
+    const tickets = await storage.getItem<Ticket[]>(STORAGE_KEYS.TICKETS, []);
+    const updated = tickets.map((t) =>
+      t.id === ticketId
+        ? serverTicket || { ...t, status: 'past' as const }
+        : t
+    );
+    await storage.setItem(STORAGE_KEYS.TICKETS, updated);
+    return serverTicket || updated.find((t) => t.id === ticketId);
+  },
+
+  async transferTicket(ticketId: string, name: string, phone: string): Promise<Ticket | undefined> {
+    let serverTicket: Ticket | undefined;
+    try {
+      const res = await ApiClient.request<{ ticket: Ticket }>(`/api/v1/tickets/${ticketId}/transfer`, {
+        method: 'POST',
+        body: JSON.stringify({ name, phone }),
+      });
+      serverTicket = res?.ticket;
+    } catch (e) {
+      console.log('[TICKETS] Transfer ticket notice:', e);
+    }
+
+    const tickets = await storage.getItem<Ticket[]>(STORAGE_KEYS.TICKETS, []);
+    const updated = tickets.map((t) =>
+      t.id === ticketId
+        ? serverTicket || { ...t, userName: name, userPhone: phone }
+        : t
+    );
+    await storage.setItem(STORAGE_KEYS.TICKETS, updated);
+    return serverTicket || updated.find((t) => t.id === ticketId);
+  },
+
+  async updateTicketPace(ticketId: string, selectedLevel: string): Promise<Ticket | undefined> {
+    let serverTicket: Ticket | undefined;
+    try {
+      const res = await ApiClient.request<{ ticket: Ticket }>(`/api/v1/tickets/${ticketId}/pace`, {
+        method: 'PATCH',
+        body: JSON.stringify({ selectedLevel }),
+      });
+      serverTicket = res?.ticket;
+    } catch (e) {
+      console.log('[TICKETS] Update pace notice:', e);
+    }
+
+    const tickets = await storage.getItem<Ticket[]>(STORAGE_KEYS.TICKETS, []);
+    const updated = tickets.map((t) =>
+      t.id === ticketId
+        ? serverTicket || { ...t, selectedLevel }
+        : t
+    );
+    await storage.setItem(STORAGE_KEYS.TICKETS, updated);
+    return serverTicket || updated.find((t) => t.id === ticketId);
+  },
+
+  async getGroupSeats(ticketId: string): Promise<{
+    ticketId: string;
+    totalSeats: number;
+    ticketTypeName: string;
+    seats: Array<{
+      seatNumber: number;
+      guestName: string;
+      guestPhone?: string;
+      status: 'open' | 'invited' | 'claimed';
+      inviteLink?: string;
+    }>;
+  } | null> {
+    try {
+      return await ApiClient.request(`/api/v1/tickets/${ticketId}/seats`);
+    } catch {
+      return null;
+    }
+  },
+
+  async inviteGroupSeat(
+    ticketId: string,
+    seatNumber: number,
+    name: string,
+    phone: string
+  ): Promise<{ seats: any[]; inviteLink: string } | null> {
+    try {
+      return await ApiClient.request(`/api/v1/tickets/${ticketId}/seats/invite`, {
+        method: 'POST',
+        body: JSON.stringify({ seatNumber, name, phone }),
+      });
+    } catch {
+      return null;
+    }
+  },
+
+  async updateGroupSeatStatus(
+    ticketId: string,
+    seatNumber: number,
+    status: 'open' | 'invited' | 'claimed',
+    guestName?: string
+  ): Promise<any[] | null> {
+    try {
+      const res = await ApiClient.request<{ seats: any[] }>(`/api/v1/tickets/${ticketId}/seats/${seatNumber}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, guestName }),
+      });
+      return res?.seats || null;
+    } catch {
+      return null;
+    }
   },
 };

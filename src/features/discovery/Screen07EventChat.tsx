@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity, Linking, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity, Linking, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import { colors, borderRadius } from '../../theme';
 import { Ionicons } from '@expo/vector-icons';
 import { eventService, EventChatMessage } from '../../services/eventService';
@@ -30,11 +30,18 @@ export const Screen07EventChat: React.FC<Screen07EventChatProps> = ({
 
   useEffect(() => {
     let isMounted = true;
-    eventService.getEventChat(eventId).then(list => {
-      if (isMounted && list.length > 0) {
-        setMessages(list);
-      }
-    });
+    setMessages([]);
+    if (!eventId) return () => { isMounted = false; };
+    eventService
+      .getEventChat(eventId)
+      .then((list) => {
+        if (isMounted) {
+          setMessages(Array.isArray(list) ? list : []);
+        }
+      })
+      .catch(() => {
+        if (isMounted) setMessages([]);
+      });
     return () => {
       isMounted = false;
     };
@@ -43,6 +50,10 @@ export const Screen07EventChat: React.FC<Screen07EventChatProps> = ({
   const handleSend = async () => {
     const trimmed = input.trim();
     if (!trimmed) return;
+    if (!eventId) {
+      Alert.alert('Chat Unavailable', 'No active event was found for this chat.');
+      return;
+    }
 
     const optimisticMsg: ChatMessage = {
       id: `msg_${Date.now()}`,
@@ -55,16 +66,31 @@ export const Screen07EventChat: React.FC<Screen07EventChatProps> = ({
     setMessages(prev => [...prev, optimisticMsg]);
     setInput('');
 
-    const backendMsg = await eventService.postChatMessage(eventId, trimmed);
-    if (backendMsg) {
-      setMessages(prev =>
-        prev.map(m => (m.id === optimisticMsg.id ? backendMsg : m))
-      );
+    try {
+      const backendMsg = await eventService.postChatMessage(eventId, trimmed);
+      if (backendMsg) {
+        setMessages(prev =>
+          prev.map(m => (m.id === optimisticMsg.id ? backendMsg : m))
+        );
+      } else {
+        setMessages(prev => prev.filter(m => m.id !== optimisticMsg.id));
+        setInput(trimmed);
+        Alert.alert('Message Not Sent', 'Unable to post your message. Make sure you are signed in and booked for this event.');
+      }
+    } catch (err: any) {
+      setMessages(prev => prev.filter(m => m.id !== optimisticMsg.id));
+      setInput(trimmed);
+      Alert.alert('Message Not Sent', err?.message || 'Unable to send message right now.');
     }
   };
 
   const openWhatsApp = () => {
-    Linking.openURL('https://chat.whatsapp.com/demo-altcrew');
+    const inviteUrl = process.env.EXPO_PUBLIC_WHATSAPP_COMMUNITY_URL;
+    if (inviteUrl) {
+      Linking.openURL(inviteUrl).catch(() => Alert.alert('WhatsApp', 'Could not open WhatsApp group link.'));
+    } else {
+      Alert.alert('WhatsApp Community', 'Ask your host for the event WhatsApp invite link.');
+    }
   };
 
   return (

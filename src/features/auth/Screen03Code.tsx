@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,21 +7,23 @@ import {
   StatusBar,
   ScrollView,
   TextInput,
+  TextInputInstance,
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
+  Image,
+  ActivityIndicator,
   Alert,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
 import {
-  colors,
-  fonts,
-  typography,
-  spacing,
-  radius,
-  borders,
-  rotations,
-} from '../../theme/headliner';
-import { StepHeader, Button, Stamp } from '../../components/headliner';
+  AuthOnboardingHeader,
+  ONBOARDING_FONTS,
+} from './AuthOnboardingHeader';
+import { OnboardingReveal } from './OnboardingMotion';
+
+const RunnerHeroBg = require('../../../assets/runner_sunrise_bg.jpg');
 
 export interface Screen03CodeProps {
   phone: string;
@@ -29,55 +31,102 @@ export interface Screen03CodeProps {
   isReturning?: boolean;
   onBack: () => void;
   onChangeNumber: () => void;
-  onVerifySuccess: (code: string) => void;
+  onVerifySuccess: (code: string) => void | Promise<void>;
   onResend?: () => void;
   onWhatsAppHelp?: () => void;
 }
 
 export const Screen03Code: React.FC<Screen03CodeProps> = ({
   phone,
-  initialCode = '123456',
+  initialCode = '',
   isReturning = false,
   onBack,
   onChangeNumber,
   onVerifySuccess,
   onResend,
-  onWhatsAppHelp,
 }) => {
-  // Auto-generate and prefill 6-digit verification code exactly like Host Dashboard
-  const [digits, setDigits] = useState<string[]>(() => {
-    const raw = (initialCode || '123456').replace(/\D/g, '').slice(0, 6);
-    const arr = raw.split('');
-    while (arr.length < 6) arr.push('');
-    return arr.length === 6 ? arr : ['1', '2', '3', '4', '5', '6'];
-  });
+  const expectedCode = (initialCode || '').replace(/\D/g, '').slice(0, 6);
+  const [digits, setDigits] = useState<string[]>(() =>
+    expectedCode.length === 6 ? expectedCode.split('') : ['', '', '', '', '', '']
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [triesLeft, setTriesLeft] = useState(3);
   const [resendTimer, setResendTimer] = useState(24);
   const [focusedIndex, setFocusedIndex] = useState(0);
+  const [isChecking, setIsChecking] = useState(false);
 
-  const inputsRef = useRef<Array<TextInput | null>>([]);
+  const inputsRef = useRef<Array<TextInputInstance | null>>([]);
+  const submittedCodeRef = useRef<string | null>(null);
 
   useEffect(() => {
-    let interval: ReturnType<typeof setInterval>;
-    if (resendTimer > 0) {
-      interval = setInterval(() => {
-        setResendTimer((prev) => (prev > 0 ? prev - 1 : 0));
-      }, 1000);
-    }
+    if (resendTimer <= 0) return;
+    const interval = setInterval(() => {
+      setResendTimer((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
     return () => clearInterval(interval);
   }, [resendTimer]);
 
+  const formatDisplayPhone = (rawPhone: string) => {
+    const digitsOnly = (rawPhone || '').replace(/\D/g, '').slice(-10);
+    if (digitsOnly.length === 10) {
+      return `+91 ${digitsOnly.slice(0, 5)} ${digitsOnly.slice(5)}`;
+    }
+    return rawPhone ? `+91 ${rawPhone}` : '';
+  };
+
+  const submitCode = useCallback(
+    async (fullCode: string) => {
+      if (isChecking || submittedCodeRef.current === fullCode) return;
+      if (triesLeft <= 0) {
+        setErrorMessage('Too many incorrect tries. Tap Send again to get a fresh code.');
+        return;
+      }
+      if (expectedCode.length === 6 && fullCode !== expectedCode) {
+        const nextTries = Math.max(0, triesLeft - 1);
+        setTriesLeft(nextTries);
+        setErrorMessage(
+          nextTries > 0
+            ? `That code doesn't match. ${nextTries} ${nextTries === 1 ? 'try' : 'tries'} left.`
+            : 'Too many incorrect tries. Tap Send again to get a fresh code.'
+        );
+        return;
+      }
+
+      submittedCodeRef.current = fullCode;
+      setIsChecking(true);
+      try {
+        await onVerifySuccess(fullCode);
+      } catch (err: any) {
+        submittedCodeRef.current = null;
+        const nextTries = Math.max(0, triesLeft - 1);
+        setTriesLeft(nextTries);
+        setErrorMessage(
+          nextTries > 0
+            ? `${err?.message || "That code doesn't match."} ${nextTries} ${nextTries === 1 ? 'try' : 'tries'} left.`
+            : 'Too many incorrect tries. Tap Send again to get a fresh code.'
+        );
+      } finally {
+        setIsChecking(false);
+      }
+    },
+    [isChecking, triesLeft, expectedCode, onVerifySuccess]
+  );
+
+  useEffect(() => {
+    const joined = digits.join('');
+    if (joined.length === 6 && !errorMessage) {
+      void submitCode(joined);
+    }
+  }, [digits, errorMessage, submitCode]);
+
   const handleDigitChange = (val: string, index: number) => {
-    // If user pasted a full 6-digit code
     const clean = val.replace(/[^0-9]/g, '');
+    submittedCodeRef.current = null;
     if (clean.length > 1) {
       const newDigits = clean.slice(0, 6).split('');
       while (newDigits.length < 6) newDigits.push('');
       setDigits(newDigits);
-      if (clean.length === 6) {
-        setErrorMessage(null);
-        onVerifySuccess(clean.slice(0, 6));
-      }
+      if (errorMessage) setErrorMessage(null);
       return;
     }
 
@@ -85,19 +134,10 @@ export const Screen03Code: React.FC<Screen03CodeProps> = ({
     const updated = [...digits];
     updated[index] = singleDigit;
     setDigits(updated);
-    if (errorMessage) setErrorMessage(null);
+    if (errorMessage && triesLeft > 0) setErrorMessage(null);
 
-    // Auto-advance
     if (singleDigit && index < 5) {
       inputsRef.current[index + 1]?.focus();
-    }
-
-    // Auto-verify when 6th digit entered
-    if (index === 5 && singleDigit) {
-      const fullCode = updated.join('');
-      if (fullCode.length === 6) {
-        onVerifySuccess(fullCode);
-      }
     }
   };
 
@@ -109,53 +149,76 @@ export const Screen03Code: React.FC<Screen03CodeProps> = ({
 
   const handleResend = () => {
     if (resendTimer > 0) return;
-    setResendTimer(30);
+    submittedCodeRef.current = null;
+    setResendTimer(24);
+    setTriesLeft(3);
     setErrorMessage(null);
-    setDigits(['1', '2', '3', '4', '5', '6']);
+    setDigits(expectedCode.length === 6 ? expectedCode.split('') : ['', '', '', '', '', '']);
     if (onResend) {
       onResend();
     } else {
-      Alert.alert('Code Sent', 'A new 6-digit verification code (123456) has been generated and auto-filled.');
+      Alert.alert('Code Sent', 'A new 6-digit verification code has been sent.');
     }
   };
 
-  const codeFilled = digits.every((d) => d.length === 1);
-
-  const handleContinue = () => {
-    const fullCode = digits.join('');
-    if (fullCode.length < 6) {
-      setErrorMessage("That code doesn't match. Check the SMS and try again. 2 tries left.");
-      return;
-    }
-    onVerifySuccess(fullCode);
+  const renderSlot = (idx: number) => {
+    const isBoxFocused = focusedIndex === idx;
+    return (
+      <View
+        key={idx}
+        style={[
+          styles.underlineSlot,
+          isBoxFocused && !errorMessage && styles.underlineSlotFocused,
+          errorMessage ? styles.underlineSlotError : null,
+        ]}
+      >
+        <TextInput
+          ref={(ref) => {
+            inputsRef.current[idx] = ref;
+          }}
+          style={styles.digitInput}
+          keyboardType="number-pad"
+          maxLength={1}
+          value={digits[idx]}
+          onChangeText={(val) => handleDigitChange(val, idx)}
+          onKeyPress={(e) => handleKeyPress(e, idx)}
+          onFocus={() => setFocusedIndex(idx)}
+          selectTextOnFocus
+        />
+      </View>
+    );
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="light-content" />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardView}
+        style={styles.flexOne}
       >
-        {isReturning ? (
-          <View style={styles.topBackRow}>
-            <TouchableOpacity
-              onPress={onBack}
-              style={styles.backBtnCircle}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-            >
-              <Text style={styles.backBtnArrow}>‹</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <StepHeader
-            currentStep={2}
-            totalSteps={6}
+        <View style={styles.heroWrap}>
+          <Image source={RunnerHeroBg} style={styles.heroImage} resizeMode="cover" />
+          <Svg
+            width="100%"
+            height="100%"
+            style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+            pointerEvents="none"
+          >
+            <Defs>
+              <LinearGradient id="codeHeroFade" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0%" stopColor="#0A0A0B" stopOpacity="0.45" />
+                <Stop offset="60%" stopColor="#0A0A0B" stopOpacity="0.65" />
+                <Stop offset="100%" stopColor="#0A0A0B" stopOpacity="1" />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#codeHeroFade)" />
+          </Svg>
+          <AuthOnboardingHeader
+            currentStep={isReturning ? undefined : 2}
+            totalSteps={isReturning ? undefined : 6}
             onBack={onBack}
           />
-        )}
+        </View>
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -163,101 +226,59 @@ export const Screen03Code: React.FC<Screen03CodeProps> = ({
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Headline: ENTER THE (cream) / CODE (orange) */}
-          <View style={styles.titleContainer}>
-            <Text style={styles.titleCream}>ENTER THE</Text>
-            <Text style={styles.titleOrange}>CODE</Text>
-          </View>
+          <OnboardingReveal index={0}>
+            <Text style={styles.title}>Enter the code</Text>
+            <TouchableOpacity
+              onPress={onChangeNumber}
+              activeOpacity={0.75}
+              style={styles.sentRow}
+              accessibilityRole="button"
+              accessibilityLabel="Change phone number"
+            >
+              <Text style={styles.subtitle}>Sent to {formatDisplayPhone(phone)}</Text>
+              <Ionicons name="pencil" size={14} color="#8E929B" style={{ marginLeft: 6 }} />
+            </TouchableOpacity>
+          </OnboardingReveal>
 
-          {/* Subtitle with Change Number Link */}
-          <Text style={styles.subtitle}>
-            We sent it to {phone || '+91 98765 43210'}.{' '}
-            <Text onPress={onChangeNumber} style={styles.changeLink}>
-              Change number
-            </Text>
-          </Text>
-
-          {/* Sticker Banner */}
-          <View style={styles.stickerRow}>
-            <Stamp text="FILLED IN" rotation={rotations.stamp} />
-          </View>
-
-          {/* 6 Digit Input Boxes */}
-          <View style={styles.boxesRow}>
-            {digits.map((digit, idx) => {
-              const isBoxFocused = focusedIndex === idx;
-              return (
-                <View
-                  key={idx}
-                  style={[
-                    styles.digitBox,
-                    isBoxFocused && styles.digitBoxFocused,
-                    errorMessage ? styles.digitBoxError : null,
-                  ]}
-                >
-                  <TextInput
-                    ref={(ref) => {
-                      inputsRef.current[idx] = ref;
-                    }}
-                    style={styles.digitInput}
-                    keyboardType="number-pad"
-                    maxLength={1}
-                    value={digit}
-                    onChangeText={(val) => handleDigitChange(val, idx)}
-                    onKeyPress={(e) => handleKeyPress(e, idx)}
-                    onFocus={() => setFocusedIndex(idx)}
-                    autoFocus={idx === 0}
-                    selectTextOnFocus
-                  />
-                </View>
-              );
-            })}
-          </View>
-
-          {/* Error Message or Countdown Links */}
-          {errorMessage ? (
-            <View style={styles.errorContainer}>
-              <Text style={styles.errorText}>{errorMessage}</Text>
-              <TouchableOpacity onPress={handleResend} activeOpacity={0.8}>
-                <Text style={styles.resendErrorLink}>Resend a new code</Text>
-              </TouchableOpacity>
+          <OnboardingReveal index={1}>
+            {/* 6 Underline OTP Slots grouped 3 + gap + 3 */}
+            <View style={styles.otpRow}>
+              <View style={styles.otpGroup}>{[0, 1, 2].map(renderSlot)}</View>
+              <View style={styles.otpGroupGap} />
+              <View style={styles.otpGroup}>{[3, 4, 5].map(renderSlot)}</View>
             </View>
-          ) : (
-            <View style={styles.linksRow}>
-              <TouchableOpacity
-                onPress={handleResend}
-                disabled={resendTimer > 0}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.timerText, resendTimer === 0 && styles.timerActive]}>
-                  {resendTimer > 0
-                    ? `No code? Resend in 0:${resendTimer < 10 ? `0${resendTimer}` : resendTimer}`
-                    : 'Resend code now'}
-                </Text>
-              </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={onWhatsAppHelp}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.whatsAppLink}>Get it on WhatsApp</Text>
-              </TouchableOpacity>
-            </View>
-          )}
+            {isChecking ? (
+              <View style={styles.checkingRow}>
+                <ActivityIndicator size="small" color="#FFFFFF" />
+                <Text style={styles.checkingText}>Checking</Text>
+              </View>
+            ) : errorMessage ? (
+              <View style={styles.errorRow}>
+                <Ionicons name="warning-outline" size={14} color="#E06C65" style={styles.errorIcon} />
+                <Text style={styles.errorText}>{errorMessage}</Text>
+              </View>
+            ) : (
+              <Text style={styles.helperText}>It usually takes a few seconds.</Text>
+            )}
+          </OnboardingReveal>
 
-          {/* Bottom Spacer */}
           <View style={styles.bottomSpacer} />
 
-          {/* Bottom Button */}
-          <View style={styles.buttonWrapper}>
-            <Button
-              title="CONTINUE →"
-              variant="cream"
-              onPress={handleContinue}
-              disabled={!codeFilled}
-              size="lg"
-            />
-          </View>
+          <OnboardingReveal index={2}>
+            <TouchableOpacity
+              onPress={handleResend}
+              disabled={resendTimer > 0}
+              activeOpacity={0.8}
+              style={styles.resendWrap}
+            >
+              <Text style={[styles.resendText, resendTimer === 0 && styles.resendTextActive]}>
+                {resendTimer > 0
+                  ? `Send again in 0:${resendTimer < 10 ? `0${resendTimer}` : resendTimer}`
+                  : 'Send again'}
+              </Text>
+            </TouchableOpacity>
+          </OnboardingReveal>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -267,145 +288,129 @@ export const Screen03Code: React.FC<Screen03CodeProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: '#0A0A0B',
   },
-  keyboardView: {
+  flexOne: {
     flex: 1,
   },
-  topBackRow: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 12,
-    paddingBottom: 20,
+  heroWrap: {
+    height: 158,
+    position: 'relative',
+    justifyContent: 'flex-start',
   },
-  backBtnCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: borders.ink,
-    borderColor: colors.black,
-  },
-  backBtnArrow: {
-    fontFamily: fonts.text700,
-    fontSize: 28,
-    color: colors.black,
-    marginTop: -2,
+  heroImage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: '100%',
+    height: '100%',
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 28,
+    paddingHorizontal: 22,
+    paddingTop: 10,
+    paddingBottom: 26,
   },
-  titleContainer: {
+  title: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 34,
+    lineHeight: 38,
+    color: '#FFFFFF',
     marginBottom: 8,
   },
-  titleCream: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 44,
-    color: colors.cream,
-    textTransform: 'uppercase',
-  },
-  titleOrange: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 44,
-    color: colors.orange,
-    textTransform: 'uppercase',
+  sentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 28,
   },
   subtitle: {
-    ...typography.body,
-    color: colors.mutedOnBlack,
-    marginBottom: 16,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14,
+    color: '#8E929B',
   },
-  changeLink: {
-    color: colors.orange,
-    fontFamily: fonts.text700,
-    textDecorationLine: 'underline',
-  },
-  stickerRow: {
-    alignItems: 'flex-end',
-    marginBottom: 8,
-    marginRight: 6,
-  },
-  boxesRow: {
+  otpRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginBottom: 16,
-  },
-  digitBox: {
-    flex: 1,
-    height: 60,
-    backgroundColor: colors.cream,
-    borderRadius: 14,
-    borderWidth: borders.ink,
-    borderColor: colors.black,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  digitBoxFocused: {
-    borderColor: colors.orange,
-    borderWidth: 2.5,
+  otpGroup: {
+    flexDirection: 'row',
+    gap: 10,
   },
-  digitBoxError: {
-    borderColor: colors.red,
-    borderWidth: 2.5,
+  otpGroupGap: {
+    width: 18,
+  },
+  underlineSlot: {
+    width: 40,
+    height: 54,
+    borderBottomWidth: 2,
+    borderBottomColor: '#2E313A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  underlineSlotFocused: {
+    borderBottomColor: '#FFFFFF',
+  },
+  underlineSlotError: {
+    borderBottomColor: '#E06C65',
   },
   digitInput: {
     width: '100%',
     height: '100%',
     textAlign: 'center',
-    fontFamily: fonts.display,
-    fontSize: 28,
-    color: colors.black,
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 26,
+    color: '#FFFFFF',
     padding: 0,
   },
-  linksRow: {
+  checkingRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 6,
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 22,
   },
-  timerText: {
-    ...typography.meta,
-    color: colors.dimOnBlack,
+  checkingText: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 14,
+    color: '#FFFFFF',
+  },
+  helperText: {
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 13,
+    color: '#8E929B',
+    textAlign: 'center',
+    marginTop: 20,
   },
-  timerActive: {
-    color: colors.cream,
-    textDecorationLine: 'underline',
+  errorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 18,
   },
-  whatsAppLink: {
-    ...typography.meta,
-    color: colors.orange,
-    fontSize: 13,
-    fontFamily: fonts.text700,
-  },
-  errorContainer: {
-    marginTop: 6,
+  errorIcon: {
+    marginRight: 6,
   },
   errorText: {
-    ...typography.meta,
-    color: colors.red,
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 6,
-  },
-  resendErrorLink: {
-    ...typography.meta,
-    color: colors.orange,
-    fontSize: 13,
-    fontFamily: fonts.text700,
-    textDecorationLine: 'underline',
+    color: '#E06C65',
   },
   bottomSpacer: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 36,
   },
-  buttonWrapper: {
-    paddingTop: 16,
+  resendWrap: {
+    alignItems: 'center',
+    paddingVertical: 12,
+  },
+  resendText: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 14,
+    color: '#5F6470',
+  },
+  resendTextActive: {
+    color: '#FFFFFF',
+    textDecorationLine: 'underline',
   },
 });

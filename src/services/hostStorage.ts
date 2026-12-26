@@ -56,9 +56,9 @@ export const hostStorage = {
       name: updates.name !== undefined ? updates.name : (existing?.name || ''),
       photoUri: updates.photoUri !== undefined ? updates.photoUri : (existing?.photoUri || null),
       instagram: updates.instagram !== undefined ? updates.instagram : (existing?.instagram || ''),
-      crewName: updates.crewName !== undefined ? updates.crewName : (existing?.crewName || 'Stride Collective'),
-      crewSlug: updates.crewSlug !== undefined ? updates.crewSlug : (existing?.crewSlug || 'stride-collective'),
-      activities: updates.activities !== undefined ? updates.activities : (existing?.activities || ['Running']),
+      crewName: updates.crewName !== undefined ? updates.crewName : (existing?.crewName || ''),
+      crewSlug: updates.crewSlug !== undefined ? updates.crewSlug : (existing?.crewSlug || ''),
+      activities: updates.activities !== undefined ? updates.activities : (existing?.activities || []),
       hasCreatedHostEvent: updates.hasCreatedHostEvent !== undefined ? updates.hasCreatedHostEvent : (existing?.hasCreatedHostEvent || false),
       activeEventId: updates.activeEventId !== undefined ? updates.activeEventId : (existing?.activeEventId || null),
       hasSetupPayments: updates.hasSetupPayments !== undefined ? updates.hasSetupPayments : (existing?.hasSetupPayments || false),
@@ -70,7 +70,6 @@ export const hostStorage = {
         : Boolean(
             existing?.isHostOnboarded ||
             updates.hasCreatedHostEvent ||
-            updates.name ||
             updates.crewName
           ),
       updatedAt: new Date().toISOString(),
@@ -85,14 +84,13 @@ export const hostStorage = {
 
   /**
    * Retrieves saved host profile for a specific phone number or current host session.
+   * When a phone number is provided, NEVER falls back to another user's cached session.
    */
   async getHostProfile(phone?: string): Promise<HostProfileData | null> {
     if (phone) {
       const cleanPhone = phone.replace(/\D/g, '').slice(-10);
-      if (cleanPhone) {
-        const byPhone = await storage.getItem<HostProfileData | null>(getPhoneKey(cleanPhone), null);
-        if (byPhone) return byPhone;
-      }
+      if (!cleanPhone) return null;
+      return await storage.getItem<HostProfileData | null>(getPhoneKey(cleanPhone), null);
     }
     return await storage.getItem<HostProfileData | null>(CURRENT_HOST_KEY, null);
   },
@@ -124,6 +122,10 @@ export const hostStorage = {
     await storage.removeItem(CURRENT_HOST_KEY);
   },
 
+  async clearCurrentHostSession(): Promise<void> {
+    await storage.removeItem(CURRENT_HOST_KEY);
+  },
+
   /**
    * Fetches authoritative host data from backend across devices and caches into persistent host profile.
    */
@@ -141,23 +143,17 @@ export const hostStorage = {
       if (portal && (portal.isHost || portal.crew || (portal.events && portal.events.length > 0))) {
         const profile: HostProfileData = {
           phone: cleanPhone,
-          name: portal.user?.name || portal.crew?.name || 'Host',
+          name: portal.user?.name || portal.crew?.name || '',
           photoUri: portal.user?.avatar || null,
           instagram: '',
-          crewName: portal.crew?.name || 'STRIDE COLLECTIVE',
-          crewSlug: portal.crew?.handle || 'stridecollective',
-          activities: portal.crew?.activities || ['Running'],
+          crewName: portal.crew?.name || '',
+          crewSlug: portal.crew?.handle || '',
+          activities: portal.crew?.activities || [],
           hasCreatedHostEvent: Boolean(portal.activeEvent || (portal.events && portal.events.length > 0)),
           activeEventId: portal.activeEvent?.id || (portal.events?.[0]?.id || null),
           hasSetupPayments: Boolean(portal.hasSetupPayments),
           paymentStatus: portal.paymentStatus || (portal.hasSetupPayments ? 'verified' : 'not_setup'),
-          bankDetails: portal.bankDetails || {
-            pan: 'ABCDE1234F',
-            accountNumber: '••••••••1098',
-            ifsc: 'HDFC0001234',
-            accountHolderName: portal.user?.name || 'Host Captain',
-            bankName: 'HDFC Bank',
-          },
+          bankDetails: portal.bankDetails || undefined,
           membership: portal.membership || undefined,
           isHostOnboarded: true,
           updatedAt: new Date().toISOString(),
@@ -166,6 +162,9 @@ export const hostStorage = {
         const saved = await this.saveHostProfile(cleanPhone, profile);
         return { profile: saved, hostPortal: portal };
       }
+
+      await storage.removeItem(CURRENT_HOST_KEY);
+      return { profile: await this.getHostProfile(cleanPhone), hostPortal: portal };
     } catch (e) {
       console.log('[HOST_STORAGE] fetchAndCacheHostPortal notice:', e);
     }

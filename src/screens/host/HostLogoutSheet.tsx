@@ -7,11 +7,9 @@ import {
   TouchableOpacity,
   Pressable,
 } from 'react-native';
-import {
-  colors,
-  typography,
-  radius,
-} from '../../theme/headliner';
+import { Ionicons } from '@expo/vector-icons';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG } from '../../features/tickets/BookingConfirmationViews';
 
 export interface HostLogoutSheetProps {
   visible: boolean;
@@ -25,43 +23,41 @@ export const HostLogoutSheet: React.FC<HostLogoutSheetProps> = ({
   onLogout,
 }) => {
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.modalOverlay} onPress={onClose}>
-        <Pressable
-          style={styles.sheetContainer}
-          onPress={(e) => e.stopPropagation()}
-        >
-          {/* Top Drag Handle Bar */}
+        <Pressable style={styles.sheetContainer} onPress={(e) => e.stopPropagation()}>
           <View style={styles.handleBar} />
 
-          {/* Header Title */}
-          <Text style={styles.headerTitle}>LOG OUT?</Text>
+          <View style={styles.headerRow}>
+            <Text style={styles.headerTitle}>Log out?</Text>
+            <TouchableOpacity
+              onPress={onClose}
+              style={styles.closeCircle}
+              activeOpacity={0.82}
+              accessibilityRole="button"
+              accessibilityLabel="Close log out sheet"
+            >
+              <Ionicons name="close" size={18} color="#111214" />
+            </TouchableOpacity>
+          </View>
 
-          {/* Subtitle Explaining Events Continue Running */}
           <Text style={styles.subtitle}>
             Your events keep running. Log back in anytime with your phone number.
           </Text>
 
-          {/* Primary Action Button: LOG OUT */}
           <TouchableOpacity
             onPress={onLogout}
-            activeOpacity={0.85}
+            activeOpacity={0.88}
             style={styles.logoutBtn}
             accessibilityRole="button"
             accessibilityLabel="Log out"
           >
-            <Text style={styles.logoutBtnText}>LOG OUT</Text>
+            <Text style={styles.logoutBtnText}>Log out</Text>
           </TouchableOpacity>
 
-          {/* Secondary Action Button: Stay logged in */}
           <TouchableOpacity
             onPress={onClose}
-            activeOpacity={0.8}
+            activeOpacity={0.75}
             style={styles.stayLoggedInBtn}
             accessibilityRole="button"
             accessibilityLabel="Stay logged in"
@@ -77,72 +73,73 @@ export const HostLogoutSheet: React.FC<HostLogoutSheetProps> = ({
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+    backgroundColor: 'rgba(0,0,0,0.48)',
     justifyContent: 'flex-end',
   },
   sheetContainer: {
-    backgroundColor: colors.cream,
+    backgroundColor: STONE_BG,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 20,
     paddingTop: 12,
-    paddingBottom: 32,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    paddingBottom: 28,
   },
   handleBar: {
-    width: 44,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: '#C5BBA7',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#C4C2BA',
     alignSelf: 'center',
-    marginBottom: 20,
+    marginBottom: 14,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
   },
   headerTitle: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 34,
-    lineHeight: 36,
-    color: colors.black,
-    letterSpacing: 0.5,
-    marginBottom: 8,
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 24,
+    color: '#111214',
+  },
+  closeCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   subtitle: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 14.5,
-    lineHeight: 20,
-    color: '#1A1A1A',
-    marginBottom: 24,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#6D6C67',
+    marginBottom: 20,
   },
   logoutBtn: {
-    backgroundColor: colors.black,
-    borderRadius: radius.pill,
-    paddingVertical: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-  },
-  logoutBtnText: {
-    fontFamily: typography.button.fontFamily,
-    fontSize: 19,
-    letterSpacing: 0.8,
-    color: colors.cream,
-    textTransform: 'uppercase',
-  },
-  stayLoggedInBtn: {
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: colors.black,
-    borderRadius: radius.pill,
-    paddingVertical: 14,
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: '#B4281E',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
   },
+  logoutBtnText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#FFFFFF',
+  },
+  stayLoggedInBtn: {
+    alignSelf: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
   stayLoggedInBtnText: {
-    fontFamily: typography.bodyStrong.fontFamily,
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: colors.black,
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#111214',
+    textDecorationLine: 'underline',
   },
 });

@@ -10,7 +10,11 @@ import {
   Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, typography, spacing, radius } from '../../theme/headliner';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG } from '../../features/tickets/BookingConfirmationViews';
+
+const DiscoverPoster2 = require('../../../assets/discover_poster_2.jpg');
+const DiscoverPoster3 = require('../../../assets/discover_poster_3.jpg');
 
 export interface FlashAlbumRemovalRequest {
   id: string;
@@ -28,82 +32,89 @@ export interface HostFlashAlbumRemovalRequestsScreenProps {
   onKeepPhoto: (request: FlashAlbumRemovalRequest) => void;
 }
 
+const FALLBACK_THUMBS = [DiscoverPoster2, DiscoverPoster3];
+
 export const HostFlashAlbumRemovalRequestsScreen: React.FC<
   HostFlashAlbumRemovalRequestsScreenProps
 > = ({ requests, onBack, onRemovePhoto, onKeepPhoto }) => {
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="dark-content" />
       <View style={styles.container}>
-
-        {/* ── Back button row ── */}
-        <View style={styles.headerRow}>
+        {/* Back Button */}
+        <View style={styles.topHeader}>
           <TouchableOpacity
             onPress={onBack}
-            style={styles.backBtn}
+            activeOpacity={0.82}
+            style={styles.backCircleBtn}
             accessibilityRole="button"
-            accessibilityLabel="Go back"
+            accessibilityLabel="Back"
           >
-            <Ionicons name="chevron-back" size={22} color={colors.black} />
+            <Ionicons name="chevron-back" size={20} color="#111214" />
           </TouchableOpacity>
         </View>
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
+          bounces={false}
           showsVerticalScrollIndicator={false}
         >
-          {/* ── Headline: REMOVAL (orange) / REQUESTS (cream) ── */}
-          <Text style={styles.titleOrange}>REMOVAL</Text>
-          <Text style={styles.titleCream}>REQUESTS</Text>
-
-          {/* ── Description ── */}
-          <Text style={styles.description}>
+          <Text style={styles.heading}>Removal requests</Text>
+          <Text style={styles.subtitle}>
             Guests can&apos;t remove other people&apos;s photos. You can.{'\n'}The person who asked stays anonymous.
           </Text>
 
-          {/* ── Request cards ── */}
-          {requests.map(request => (
-            <View key={request.id} style={styles.requestCard}>
-              {/* Photo thumbnail + reason */}
-              <View style={styles.cardTopRow}>
-                <Image source={{ uri: request.photoUri }} style={styles.thumb} />
-                <View style={styles.reasonCol}>
-                  <Text style={styles.reasonText}>&ldquo;{request.reason}&rdquo;</Text>
-                  <Text style={styles.metaText}>
-                    Added by {request.addedBy} · {request.addedAtLabel}
-                  </Text>
+          {requests.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>No open requests</Text>
+              <Text style={styles.emptySub}>
+                Any photo removal requests from guests appear here.
+              </Text>
+            </View>
+          ) : (
+            requests.map((request, idx) => {
+              const imgSource =
+                request.photoUri && request.photoUri.startsWith('http')
+                  ? { uri: request.photoUri }
+                  : FALLBACK_THUMBS[idx % FALLBACK_THUMBS.length];
+
+              return (
+                <View key={request.id} style={styles.requestCard}>
+                  <View style={styles.cardTopRow}>
+                    <Image source={imgSource} style={styles.thumbImg} resizeMode="cover" />
+                    <View style={styles.reasonCol}>
+                      <Text style={styles.reasonQuote}>&ldquo;{request.reason}&rdquo;</Text>
+                      <Text style={styles.metaText}>
+                        Added by {request.addedBy}. {request.addedAtLabel}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.actionsRow}>
+                    <TouchableOpacity
+                      onPress={() => onKeepPhoto(request)}
+                      activeOpacity={0.85}
+                      style={styles.keepPill}
+                    >
+                      <Text style={styles.keepPillText}>Keep it</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={() => onRemovePhoto(request)}
+                      activeOpacity={0.88}
+                      style={styles.removePill}
+                    >
+                      <Text style={styles.removePillText}>Remove photo</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-              </View>
-
-              {/* Action buttons: REMOVE PHOTO | KEEP IT */}
-              <View style={styles.actionsRow}>
-                <TouchableOpacity
-                  style={styles.removeBtn}
-                  onPress={() => onRemovePhoto(request)}
-                  activeOpacity={0.85}
-                  accessibilityRole="button"
-                  accessibilityLabel="Remove photo"
-                >
-                  <Text style={styles.removeBtnText}>REMOVE PHOTO</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.keepBtn}
-                  onPress={() => onKeepPhoto(request)}
-                  activeOpacity={0.85}
-                  accessibilityRole="button"
-                  accessibilityLabel="Keep photo"
-                >
-                  <Text style={styles.keepBtnText}>KEEP IT</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          ))}
-
-          {requests.length === 0 && (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyText}>No open removal requests right now.</Text>
-            </View>
+              );
+            })
           )}
+
+          <Text style={styles.footerCaption}>
+            Removed photos leave the album for everyone. The uploader is told. If you keep it, the guest who asked is told.
+          </Text>
         </ScrollView>
       </View>
     </SafeAreaView>
@@ -113,150 +124,132 @@ export const HostFlashAlbumRemovalRequestsScreen: React.FC<
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   container: {
     flex: 1,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: STONE_BG,
   },
-
-  /* ── Back button ── */
-  headerRow: {
-    paddingHorizontal: spacing.gutter,
+  topHeader: {
+    paddingHorizontal: 18,
     paddingTop: 12,
-    paddingBottom: 8,
+    paddingBottom: 6,
   },
-  backBtn: {
+  backCircleBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: colors.cream,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-
-  /* ── Scroll ── */
   scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 40,
+    paddingHorizontal: 18,
+    paddingTop: 14,
+    paddingBottom: 28,
   },
-
-  /* ── Headline ── */
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.orange,
-    letterSpacing: 0.3,
-    textTransform: 'uppercase' as const,
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: '#111214',
   },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.cream,
-    letterSpacing: 0.3,
-    textTransform: 'uppercase' as const,
-    marginBottom: 14,
+  subtitle: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#6D6C67',
+    marginTop: 6,
+    marginBottom: 18,
   },
-
-  /* ── Description ── */
-  description: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 14,
-    lineHeight: 21,
-    color: '#A8A29E',
-    marginBottom: 28,
-  },
-
-  /* ── Request card (cream bg, 2px black border) ── */
   requestCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 22,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
     padding: 16,
-    borderWidth: 2,
-    borderColor: colors.black,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   cardTopRow: {
     flexDirection: 'row',
+    alignItems: 'flex-start',
     marginBottom: 14,
-    gap: 12,
   },
-  thumb: {
-    width: 72,
-    height: 72,
-    borderRadius: radius.card,
-    backgroundColor: '#E5E5E5',
+  thumbImg: {
+    width: 68,
+    height: 68,
+    borderRadius: 14,
+    backgroundColor: '#111214',
+    marginRight: 12,
   },
   reasonCol: {
     flex: 1,
-    justifyContent: 'center',
+    paddingTop: 2,
   },
-  reasonText: {
-    fontFamily: typography.body.fontFamily,
+  reasonQuote: {
+    fontFamily: ONBOARDING_FONTS.bold,
     fontSize: 14,
-    lineHeight: 20,
-    color: colors.black,
-    fontWeight: '700',
-    marginBottom: 6,
+    lineHeight: 19,
+    color: '#111214',
   },
   metaText: {
-    fontFamily: typography.meta.fontFamily,
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 12,
-    lineHeight: 17,
-    color: '#746D5F',
+    color: '#7A7974',
+    marginTop: 4,
   },
-
-  /* ── Action buttons ── */
   actionsRow: {
     flexDirection: 'row',
     gap: 10,
   },
-  removeBtn: {
+  keepPill: {
     flex: 1,
-    backgroundColor: colors.red,
-    borderRadius: 14,
-    paddingVertical: 14,
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5E3DB',
     alignItems: 'center',
-    borderWidth: 2,
-    borderColor: colors.black,
+    justifyContent: 'center',
   },
-  removeBtnText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 15,
-    color: colors.cream,
-    letterSpacing: 0.3,
+  keepPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13.5,
+    color: '#111214',
   },
-  keepBtn: {
+  removePill: {
     flex: 1,
-    backgroundColor: colors.cream,
-    borderRadius: 14,
-    paddingVertical: 14,
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: '#B4281E',
     alignItems: 'center',
-    borderWidth: 2,
-    borderColor: colors.black,
+    justifyContent: 'center',
   },
-  keepBtnText: {
-    fontFamily: typography.posterMd.fontFamily,
+  removePillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13.5,
+    color: '#FFFFFF',
+  },
+  emptyCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 20,
+    marginBottom: 12,
+  },
+  emptyTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
     fontSize: 15,
-    color: colors.black,
-    letterSpacing: 0.3,
+    color: '#111214',
   },
-
-  /* ── Empty state ── */
-  emptyState: {
-    paddingTop: 40,
-    alignItems: 'center',
+  emptySub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13,
+    color: '#7A7974',
+    marginTop: 4,
   },
-  emptyText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 14,
-    color: '#8A8A8E',
-    textAlign: 'center',
+  footerCaption: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#7A7974',
+    marginTop: 6,
   },
 });
-
-export default HostFlashAlbumRemovalRequestsScreen;

@@ -1,6 +1,8 @@
 // AltCrew Core Domain Types
 
-export type ActivityType = 
+export type GenderOption = 'woman' | 'man' | 'non_binary' | 'prefer_not_to_say';
+
+export type ActivityType =
   | 'Running'
   | 'Walking'
   | 'Cycling'
@@ -8,14 +10,31 @@ export type ActivityType =
   | 'Trekking'
   | 'Yoga'
   | 'Strength'
+  | 'Lifting'
+  | 'Pilates'
   | 'Swimming'
   | 'HIIT'
   | 'Pickleball'
+  | 'Badminton'
   | 'Dance'
+  | 'Breathwork'
+  | 'Meditation'
+  | 'Ice bath'
+  | 'Food'
+  | 'Social'
+  | 'Women only'
+  | 'Young professionals'
+  | 'Cricket'
+  | 'Tennis'
+  | 'Volleyball'
+  | 'Boxing'
+  | 'Sober'
   | 'Climbing'
   | 'Football'
   | 'Hiking'
-  | 'Triathlon';
+  | 'Triathlon'
+  | 'Combat'
+  | (string & {});
 
 export type UserRole = 'attendee' | 'organiser';
 
@@ -35,8 +54,13 @@ export interface User {
   name: string;
   phone?: string;
   email?: string;
+  gender?: GenderOption;
+  dateOfBirth?: string;
+  preferredRadiusKm?: number;
   avatarUrl?: string;
   activityInterests: ActivityType[];
+  joinedCommunityIds?: string[];
+  savedEventIds?: string[];
   defaultNameVisibility: boolean;
   role: UserRole;
   createdAt: string;
@@ -64,6 +88,15 @@ export interface EventWaiver {
   content: string;
   version: string;
   required: boolean;
+  isCustom?: boolean;
+  requiresEmergencyContact?: boolean;
+  under18Parent?: boolean;
+}
+
+export interface BulkDiscountRule {
+  minQuantity: number;
+  discountType: 'percentage' | 'flat';
+  discountValue: number;
 }
 
 export interface AltEvent {
@@ -103,6 +136,11 @@ export interface AltEvent {
   clubName?: string;
   isPaidEvent?: boolean;
   eventPrice?: number;
+  originalPrice?: number;
+  discountEnabled?: boolean;
+  discountType?: 'percentage' | 'flat';
+  discountValue?: number;
+  bulkDiscounts?: BulkDiscountRule[];
   googleMapsUrl?: string;
   placeId?: string;
   location?: string;
@@ -179,6 +217,15 @@ export interface Ticket {
   waiverVersion?: string;
   waiverFingerprint?: string; // Cryptographic SHA-256 fingerprint of the exact terms signed
   signatureRecordId?: string;
+  seats?: number;
+  questionnaireAnswers?: Array<{ id?: string; question: string; answer: string }>;
+  guestSeats?: Array<{
+    seatNumber: number;
+    guestName: string;
+    guestPhone?: string;
+    status: 'open' | 'invited' | 'claimed';
+    inviteLink?: string;
+  }>;
 }
 
 export interface OfflineCheckInQueueItem {
@@ -220,6 +267,7 @@ export interface AlbumPhoto {
   uploaderName: string;
   uri: string;
   timestamp: string;
+  expiresAt?: string;
   uploadStatus: 'uploading' | 'completed' | 'failed';
   error?: string;
 }
@@ -239,7 +287,11 @@ export interface Shoe {
   nickname: string;
   distanceKm: number;
   wearThresholdKm: number;
+  remindAtKm?: number;
+  photoUrl?: string;
+  todayPhotoUrl?: string;
   isCurrent: boolean;
+  isRetired?: boolean;
   runs: ShoeRunLog[];
 }
 
@@ -303,6 +355,7 @@ export interface Community {
   hostOwnerId?: string;
   locationCity?: string;
   primaryActivity?: ActivityType;
+  whatsappGroupUrl?: string;
   clubs?: CommunityClub[];
   membershipTiers?: CommunityMembershipTier[];
   announcements?: CommunityAnnouncement[];
@@ -332,8 +385,11 @@ export interface CoHost {
   role: string;
   avatarUrl?: string;
   email?: string;
+  phone?: string;
   canManageAttendees?: boolean;
   canCheckIn?: boolean;
+  canSendBroadcasts?: boolean;
+  canEditEvent?: boolean;
 }
 
 export interface EventSponsor {
@@ -348,7 +404,7 @@ export interface EventSponsor {
 export interface QuestionnaireItem {
   id: string;
   question: string;
-  type: 'text' | 'choice' | 'boolean';
+  type: 'text' | 'choice' | 'boolean' | 'phone';
   required: boolean;
   options?: string[];
 }
@@ -373,6 +429,8 @@ export interface EventCoverPageSettings {
   rules?: string[];
   schedule?: { time: string; item: string }[];
   coverMediaUrl?: string;
+  coverTheme?: string;
+  meetingTips?: string;
 }
 
 export interface DiscoveryFilterState {
@@ -405,6 +463,7 @@ export interface AppNotification {
   metadata?: {
     ticketId?: string;
     eventId?: string;
+    communityId?: string;
     phone?: string;
     recipientPhone?: string;
     url?: string;

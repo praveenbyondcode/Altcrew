@@ -5,24 +5,11 @@ import {
   StyleSheet,
   SafeAreaView,
   StatusBar,
-  ScrollView,
   TouchableOpacity,
 } from 'react-native';
-import Svg, {
-  Path,
-  Line,
-  Circle,
-  G,
-} from 'react-native-svg';
-import {
-  colors,
-  fonts,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import { Button } from '../../components/headliner';
+import Svg, { Path, Line } from 'react-native-svg';
+import { Ionicons } from '@expo/vector-icons';
+import { ONBOARDING_COLORS, ONBOARDING_FONTS } from './AuthOnboardingHeader';
 
 export interface Screen08OfflineProps {
   onOpenTickets: () => void;
@@ -35,87 +22,107 @@ export const Screen08Offline: React.FC<Screen08OfflineProps> = ({
 }) => {
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="light-content" />
       <View style={styles.container}>
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          bounces={false}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Top Spacing */}
-          <View style={styles.topSpacer} />
+        <View style={styles.topSpacer} />
 
-          {/* Large Cream Circle with Wifi-Slash Icon */}
+        <View style={styles.centerBlock}>
           <View style={styles.iconCircle}>
-            <Svg width="72" height="72" viewBox="0 0 24 24" fill="none">
-              {/* Wifi Arcs in Black */}
+            <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
               <Path
-                d="M1 9C5.4 4.8 11.8 3.5 17 5.5"
-                stroke={colors.black}
-                strokeWidth="2.2"
+                d="M8.53 16.11a6 6 0 0 1 6.95 0"
+                stroke="#E5E7EB"
+                strokeWidth="1.8"
                 strokeLinecap="round"
+                strokeLinejoin="round"
               />
               <Path
-                d="M5 13C8.2 10.2 12.8 9.5 16.5 11"
-                stroke={colors.black}
-                strokeWidth="2.2"
+                d="M1.42 9a16 16 0 0 1 4.7-2.88"
+                stroke="#E5E7EB"
+                strokeWidth="1.8"
                 strokeLinecap="round"
+                strokeLinejoin="round"
               />
               <Path
-                d="M8.5 16.5C10.5 14.8 13.5 14.5 15.5 15.5"
-                stroke={colors.black}
+                d="M10.71 5.05A16 16 0 0 1 22.58 9"
+                stroke="#E5E7EB"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <Path
+                d="M5 12.55a11 11 0 0 1 5.17-2.39"
+                stroke="#E5E7EB"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <Path
+                d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"
+                stroke="#E5E7EB"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <Path
+                d="M12 20h.01"
+                stroke="#E5E7EB"
                 strokeWidth="2.2"
                 strokeLinecap="round"
+                strokeLinejoin="round"
               />
-              <Circle cx="12" cy="19.5" r="1.5" fill={colors.black} />
-
-              {/* Red Diagonal Slash */}
               <Line
                 x1="2"
-                y1="3"
+                y1="2"
                 x2="22"
-                y2="21"
-                stroke={colors.red}
-                strokeWidth="2.6"
+                y2="22"
+                stroke="#E5E7EB"
+                strokeWidth="1.8"
                 strokeLinecap="round"
               />
             </Svg>
           </View>
 
-          {/* Headline: YOU'RE (cream) / OFFLINE (orange) */}
-          <View style={styles.titleContainer}>
-            <Text style={styles.titleCream}>YOU'RE</Text>
-            <Text style={styles.titleOrange}>OFFLINE</Text>
-          </View>
-
-          {/* Subtitle */}
+          <Text style={styles.title}>You&apos;re offline</Text>
           <Text style={styles.subtitle}>
-            No internet right now. Your tickets still work. We keep them on your phone, QR code and all.
+            No internet right now. Your tickets still work.{'\n'}
+            We keep them on your phone, QR code and all.
           </Text>
+        </View>
 
-          {/* Bottom Spacer */}
-          <View style={styles.bottomSpacer} />
-
-          {/* Buttons Stack */}
-          <View style={styles.buttonsStack}>
-            <Button
-              title="OPEN MY TICKETS →"
-              variant="cream"
-              onPress={onOpenTickets}
-              size="lg"
+        <View style={styles.buttonsStack}>
+          <TouchableOpacity
+            onPress={onOpenTickets}
+            activeOpacity={0.88}
+            style={styles.primaryPill}
+            accessibilityRole="button"
+            accessibilityLabel="View my tickets"
+          >
+            <Ionicons
+              name="ticket-outline"
+              size={18}
+              color={ONBOARDING_COLORS.pillWhiteText}
+              style={{ marginRight: 8 }}
             />
+            <Text style={styles.primaryPillText}>View my tickets</Text>
+          </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={onTryAgain}
-              activeOpacity={0.85}
-              style={styles.tryAgainBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Try again"
-            >
-              <Text style={styles.tryAgainText}>Try again</Text>
-            </TouchableOpacity>
-          </View>
-        </ScrollView>
+          <TouchableOpacity
+            onPress={onTryAgain}
+            activeOpacity={0.85}
+            style={styles.secondaryPill}
+            accessibilityRole="button"
+            accessibilityLabel="Try again"
+          >
+            <Ionicons
+              name="refresh"
+              size={17}
+              color={ONBOARDING_COLORS.textPrimary}
+              style={{ marginRight: 8 }}
+            />
+            <Text style={styles.secondaryPillText}>Try again</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </SafeAreaView>
   );
@@ -124,83 +131,79 @@ export const Screen08Offline: React.FC<Screen08OfflineProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: ONBOARDING_COLORS.bg,
+    paddingHorizontal: 20,
+    paddingBottom: 24,
   },
   topSpacer: {
     flex: 1,
-    minHeight: 40,
   },
-  iconCircle: {
-    width: 136,
-    height: 136,
-    borderRadius: 68,
-    backgroundColor: colors.cream,
+  centerBlock: {
     alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: borders.ink,
-    borderColor: colors.black,
     marginBottom: 28,
   },
-  titleContainer: {
+  iconCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: ONBOARDING_COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
     alignItems: 'center',
-    marginBottom: 10,
+    justifyContent: 'center',
+    marginBottom: 16,
   },
-  titleCream: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 44,
-    color: colors.cream,
-    textTransform: 'uppercase',
+  title: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 26,
+    lineHeight: 30,
+    color: ONBOARDING_COLORS.textPrimary,
     textAlign: 'center',
-  },
-  titleOrange: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 44,
-    color: colors.orange,
-    textTransform: 'uppercase',
-    textAlign: 'center',
+    marginBottom: 8,
   },
   subtitle: {
-    ...typography.body,
-    color: colors.mutedOnBlack,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13,
+    lineHeight: 19,
+    color: ONBOARDING_COLORS.textSecondary,
     textAlign: 'center',
-    maxWidth: 320,
-    marginBottom: 30,
-  },
-  bottomSpacer: {
-    flex: 1,
-    minHeight: 40,
   },
   buttonsStack: {
     width: '100%',
-    gap: 12,
+    gap: 10,
   },
-  tryAgainBtn: {
+  primaryPill: {
     width: '100%',
-    height: 52,
-    borderRadius: radius.pill,
-    backgroundColor: 'transparent',
-    borderWidth: borders.ink,
-    borderColor: colors.cream,
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: ONBOARDING_COLORS.pillWhite,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tryAgainText: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    letterSpacing: 0.5,
-    color: colors.cream,
+  primaryPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: ONBOARDING_COLORS.pillWhiteText,
+  },
+  secondaryPill: {
+    width: '100%',
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: ONBOARDING_COLORS.surface,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryPillText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 15,
+    color: ONBOARDING_COLORS.textPrimary,
   },
 });

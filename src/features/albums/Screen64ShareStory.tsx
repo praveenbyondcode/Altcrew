@@ -4,326 +4,311 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
   Share,
   Linking,
   Alert,
-  Dimensions,
+  Image,
+  ImageSourcePropType,
+  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Rect, Circle, Path, G, Line } from 'react-native-svg';
-import { AltCrewIcon } from '../../components/common/AltCrewGraphics';
+import { ONBOARDING_COLORS, ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
 
 export interface Screen64ShareStoryProps {
   eventTitle?: string;
   photoUri?: string;
+  photoSource?: ImageSourcePropType;
   onBack: () => void;
   onShareComplete?: () => void;
 }
 
-/**
- * Screen 64: Share to Instagram Story
- * Previews the Instagram Story template with crew tag and Altcrew mark watermark.
- */
 export const Screen64ShareStory: React.FC<Screen64ShareStoryProps> = ({
-  eventTitle = 'SUNDAY SUNRISE 10K',
+  eventTitle = 'Event',
+  photoUri,
+  photoSource,
   onBack,
   onShareComplete,
 }) => {
-  const [format, setFormat] = useState<'STORY' | 'LETS_POSE'>('STORY');
+  const [format, setFormat] = useState<'story' | 'post' | 'original'>('story');
 
-  const handleShareToInstagram = async () => {
+  const resolvedPreview: ImageSourcePropType = photoSource
+    ? photoSource
+    : photoUri && (photoUri.startsWith('http') || photoUri.startsWith('file:'))
+    ? { uri: photoUri }
+    : DiscoverPoster1;
+
+  const handleShareInstagram = async () => {
     try {
       const igUrl = 'instagram-stories://share';
       const canOpen = await Linking.canOpenURL(igUrl).catch(() => false);
-
       if (canOpen) {
         await Linking.openURL(igUrl);
       } else {
         await Share.share({
-          message: `Check out my photo from ${eventTitle} with @stridecollective on @altcrew!`,
-          title: 'Share to Instagram',
+          message: `${eventTitle} on AltCrew`,
         });
       }
       if (onShareComplete) onShareComplete();
-    } catch (e) {
-      Alert.alert('Shared', 'Photo copied to clipboard with @stridecollective and @altcrew tags.');
+    } catch {
+      Alert.alert('Share to Instagram', 'Ready to share your branded AltCrew moment.');
+    }
+  };
+
+  const handleSaveToPhone = async () => {
+    try {
+      await Share.share({
+        title: `${eventTitle} (${format})`,
+        message: `${eventTitle} on AltCrew${photoUri ? ` — ${photoUri}` : ''}`,
+        ...(photoUri ? { url: photoUri } : {}),
+      });
+      if (onShareComplete) onShareComplete();
+    } catch {
+      Alert.alert('Save Photo', 'Unable to open system save/share sheet on this device.');
     }
   };
 
   return (
-    <View style={styles.container}>
-      {/* Top Header Bar */}
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
+
+      {/* Top Header */}
       <View style={styles.topBar}>
-        <TouchableOpacity
-          onPress={onBack}
-          style={styles.circleBackBtn}
-          activeOpacity={0.8}
-          accessibilityLabel="Back"
-        >
-          <Ionicons name="chevron-back" size={20} color="#08090C" />
+        <TouchableOpacity style={styles.darkCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="close" size={18} color={ONBOARDING_COLORS.textPrimary} />
         </TouchableOpacity>
-
-        <Text style={styles.headerTitle}>SHARE TO STORY</Text>
-
-        <View style={{ width: 38 }} />
+        <Text style={styles.headerTitle}>Share or save</Text>
+        <View style={styles.topSpacer} />
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        bounces={false}
-      >
-        {/* Story Format Pills Switcher */}
-        <View style={styles.formatSwitcher}>
-          <TouchableOpacity
-            onPress={() => setFormat('STORY')}
-            style={[styles.formatPill, format === 'STORY' && styles.formatPillActive]}
-            activeOpacity={0.85}
-          >
-            <Text
-              style={[
-                styles.formatPillText,
-                format === 'STORY' && styles.formatPillTextActive,
-              ]}
+      {/* 3-way Format Toggle: Story | Post | Original */}
+      <View style={styles.segmentWrap}>
+        {(['story', 'post', 'original'] as const).map((tab) => {
+          const active = format === tab;
+          const label = tab.charAt(0).toUpperCase() + tab.slice(1);
+          return (
+            <TouchableOpacity
+              key={tab}
+              style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+              onPress={() => setFormat(tab)}
+              activeOpacity={0.85}
             >
-              STORY
-            </Text>
-          </TouchableOpacity>
+              <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                {label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
 
-          <TouchableOpacity
-            onPress={() => setFormat('LETS_POSE')}
-            style={[styles.formatPill, format === 'LETS_POSE' && styles.formatPillActive]}
-            activeOpacity={0.85}
-          >
-            <Text
-              style={[
-                styles.formatPillText,
-                format === 'LETS_POSE' && styles.formatPillTextActive,
-              ]}
-            >
-              LET'S POSE
-            </Text>
-          </TouchableOpacity>
-        </View>
+      {/* Branded Watermark Preview Card */}
+      <View style={styles.previewWrap}>
+        <View style={styles.previewCard}>
+          <Image source={resolvedPreview} style={styles.previewImage} resizeMode="cover" />
 
-        {/* Framed Story Preview Card */}
-        <View style={styles.storyCard}>
-          {/* Main Photo SVG (Monochrome morning runners under glowing sun) */}
-          <View style={styles.storyPhotoWrap}>
-            <Svg width="100%" height="100%" viewBox="0 0 280 340">
-              {/* Dark Night Sky */}
-              <Rect width="280" height="340" fill="#08090C" />
-
-              {/* Halftone Dot Matrix in Sky */}
-              <G opacity="0.3">
-                {Array.from({ length: 14 }).map((_, r) =>
-                  Array.from({ length: 28 }).map((__, c) => (
-                    <Circle
-                      key={`sky-dot-${r}-${c}`}
-                      cx={c * 10 + 5}
-                      cy={r * 10 + 5}
-                      r={Math.max(0.6, 2.0 - Math.hypot(c * 10 - 200, r * 10 - 100) * 0.015)}
-                      fill="#FFFFFF"
-                    />
-                  ))
-                )}
-              </G>
-
-              {/* Mountains */}
-              <Path d="M-20,230 L70,140 L180,230 Z" fill="#14151B" />
-              <Path d="M140,230 L220,130 L300,230 Z" fill="#14151B" />
-
-              {/* Glowing Cream Sun / Moon */}
-              <Circle cx="210" cy="135" r="46" fill="#FFF2DC" />
-
-              {/* Foreground Rolling Trail */}
-              <Path d="M-20,210 Q140,165 300,210 L300,340 L-20,340 Z" fill="#08090C" />
-
-              {/* Runners Silhouette */}
-              <G fill="#FFFFFF">
-                <Circle cx="160" cy="180" r="4.5" />
-                <Path d="M158,186 L164,198 L160,208" stroke="#FFF" strokeWidth="2" />
-                <Circle cx="195" cy="172" r="5" />
-                <Path d="M193,178 L200,192 L205,204" stroke="#FFF" strokeWidth="2.2" />
-              </G>
-            </Svg>
-
-            {/* Bottom Watermark Strip */}
-            <View style={styles.watermarkStrip}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <View style={styles.scBadgeMini}>
-                  <Text style={styles.scBadgeMiniText}>SC</Text>
-                </View>
-                <Text style={styles.watermarkEventText}>{eventTitle.toUpperCase()}</Text>
+          <View style={styles.watermarkBar}>
+            <View style={styles.watermarkLeft}>
+              <View style={styles.crewWhiteCircle}>
+                <Text style={styles.crewInitials}>SC</Text>
               </View>
-
-              <AltCrewIcon size={18} />
+              <Text style={styles.watermarkTitle} numberOfLines={1}>
+                {eventTitle}
+              </Text>
             </View>
+            <Text style={styles.watermarkBrand}>altcrew</Text>
           </View>
         </View>
 
-        {/* Informative Caption Note */}
-        <View style={styles.captionRow}>
-          <Ionicons name="camera-outline" size={15} color="#8E8E93" style={{ marginRight: 6 }} />
-          <Text style={styles.captionText}>
-            Every photo shared includes the crew tag and Altcrew watermark. All photos are high resolution.
-          </Text>
-        </View>
+        <Text style={styles.footnote}>
+          Every save and share carries the crew logo and the altcrew mark. It can't be turned off.
+        </Text>
+      </View>
 
-        {/* Button: SHARE TO INSTAGRAM → */}
+      {/* Bottom CTAs */}
+      <View style={styles.bottomActions}>
         <TouchableOpacity
-          onPress={handleShareToInstagram}
-          style={styles.shareBtn}
+          style={styles.whitePillBtn}
+          onPress={handleShareInstagram}
           activeOpacity={0.88}
         >
-          <Text style={styles.shareBtnText}>SHARE TO INSTAGRAM  →</Text>
+          <Ionicons name="logo-instagram" size={18} color="#090A0D" />
+          <Text style={styles.whitePillText}>Share to Instagram</Text>
         </TouchableOpacity>
-      </ScrollView>
+
+        <TouchableOpacity
+          style={styles.darkOutlinedBtn}
+          onPress={handleSaveToPhone}
+          activeOpacity={0.85}
+        >
+          <Ionicons name="share-outline" size={18} color={ONBOARDING_COLORS.textPrimary} />
+          <Text style={styles.darkOutlinedText}>Save to phone</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: '#08090C',
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 52,
-    paddingBottom: 10,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 14,
   },
-  circleBackBtn: {
+  darkCircleBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: '#FFF2DC',
-    justifyContent: 'center',
+    backgroundColor: ONBOARDING_COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
+    justifyContent: 'center',
   },
   headerTitle: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 16,
-    color: '#FFF2DC',
-    letterSpacing: 0.8,
+    color: ONBOARDING_COLORS.textPrimary,
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 40,
-    alignItems: 'center',
+  topSpacer: {
+    width: 38,
   },
-  formatSwitcher: {
+  segmentWrap: {
+    marginHorizontal: 18,
+    marginBottom: 18,
+    backgroundColor: '#16171C',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    padding: 4,
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 16,
   },
-  formatPill: {
-    paddingHorizontal: 22,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: '#141519',
-    borderWidth: 1.2,
-    borderColor: '#22232A',
-  },
-  formatPillActive: {
-    backgroundColor: '#FFF2DC',
-    borderColor: '#FFF2DC',
-  },
-  formatPillText: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 12,
-    color: '#8E8E93',
-    letterSpacing: 0.5,
-  },
-  formatPillTextActive: {
-    color: '#08090C',
-  },
-  storyCard: {
-    width: '100%',
-    aspectRatio: 9 / 12,
-    borderRadius: 20,
-    overflow: 'hidden',
-    backgroundColor: '#000000',
-    borderWidth: 1.5,
-    borderColor: '#1E2028',
-    marginBottom: 16,
-  },
-  storyPhotoWrap: {
+  segmentBtn: {
     flex: 1,
-    position: 'relative',
+    paddingVertical: 10,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  watermarkStrip: {
+  segmentBtnActive: {
+    backgroundColor: ONBOARDING_COLORS.pillWhite,
+  },
+  segmentText: {
+    color: ONBOARDING_COLORS.textSecondary,
+    fontSize: 13.5,
+    fontFamily: ONBOARDING_FONTS.semibold,
+  },
+  segmentTextActive: {
+    color: ONBOARDING_COLORS.pillWhiteText,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  previewWrap: {
+    flex: 1,
+    paddingHorizontal: 18,
+  },
+  previewCard: {
+    width: '86%',
+    aspectRatio: 0.94,
+    alignSelf: 'center',
+    borderRadius: 18,
+    overflow: 'hidden',
+    position: 'relative',
+    backgroundColor: ONBOARDING_COLORS.surface,
+  },
+  previewImage: {
+    width: '100%',
+    height: '100%',
+  },
+  watermarkBar: {
     position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 48,
-    backgroundColor: 'rgba(8, 9, 12, 0.85)',
+    left: 10,
+    right: 10,
+    bottom: 10,
+    backgroundColor: 'rgba(12,13,17,0.82)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    gap: 8,
   },
-  scBadgeMini: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#FF6B00',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 8,
-  },
-  scBadgeMiniText: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 9.5,
-    color: '#08090C',
-  },
-  watermarkEventText: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 12,
-    color: '#FFF2DC',
-    letterSpacing: 0.5,
-  },
-  captionRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 24,
-    paddingHorizontal: 8,
-  },
-  captionText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 11,
-    color: '#8E8E93',
-    lineHeight: 16,
+  watermarkLeft: {
     flex: 1,
-  },
-  shareBtn: {
-    width: '100%',
-    height: 52,
-    backgroundColor: '#FFF2DC',
-    borderRadius: 26,
-    justifyContent: 'center',
+    flexDirection: 'row',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
+    gap: 8,
   },
-  shareBtnText: {
-    fontFamily: 'Anton_400Regular',
+  crewWhiteCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  crewInitials: {
+    color: '#111214',
+    fontSize: 9.5,
+    fontFamily: ONBOARDING_FONTS.extrabold,
+  },
+  watermarkTitle: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  watermarkBrand: {
+    color: '#C2C4CA',
+    fontSize: 11.5,
+    fontFamily: ONBOARDING_FONTS.semibold,
+  },
+  footnote: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: ONBOARDING_COLORS.textSecondary,
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 18,
+  },
+  bottomActions: {
+    paddingHorizontal: 18,
+    paddingBottom: 22,
+    gap: 10,
+  },
+  whitePillBtn: {
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: ONBOARDING_COLORS.pillWhite,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  whitePillText: {
+    color: ONBOARDING_COLORS.pillWhiteText,
     fontSize: 15,
-    color: '#08090C',
-    letterSpacing: 0.8,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  darkOutlinedBtn: {
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: ONBOARDING_COLORS.surface,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  darkOutlinedText: {
+    color: ONBOARDING_COLORS.textPrimary,
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
 });

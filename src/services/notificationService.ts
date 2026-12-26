@@ -1,5 +1,5 @@
 import { storage } from './storage';
-import { ApiClient } from './apiClient';
+import { ApiClient, getDevBackendUrl } from './apiClient';
 import { AppNotification, NotificationCategory, Ticket } from '../types';
 
 const NOTIFICATIONS_STORAGE_KEY = '@altcrew_notifications';
@@ -11,6 +11,80 @@ type NotificationListener = (notifications: AppNotification[]) => void;
 class NotificationService {
   private cache: AppNotification[] | null = null;
   private listeners: Set<NotificationListener> = new Set();
+  private ws: WebSocket | null = null;
+  private wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private wsShouldStayConnected = false;
+
+  /**
+   * Opens a lightweight WebSocket connection strictly for live in-app notifications.
+   */
+  async connectWebSocket(): Promise<void> {
+    this.wsShouldStayConnected = true;
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    const token = await ApiClient.getAccessToken();
+    if (!token || !this.wsShouldStayConnected) return;
+
+    const httpBase = getDevBackendUrl();
+    const wsBase = httpBase.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+    const url = `${wsBase}/ws/notifications?token=${encodeURIComponent(token)}`;
+
+    try {
+      const socket = new WebSocket(url);
+      this.ws = socket;
+
+      socket.onmessage = (event) => {
+        try {
+          const parsed = JSON.parse(String(event.data || '{}'));
+          if (parsed?.type === 'notification' && parsed?.data?.id) {
+            const incoming = parsed.data as AppNotification;
+            const current = this.cache || [];
+            if (!current.some((n) => n.id === incoming.id)) {
+              this.cache = [incoming, ...current];
+              storage.setItem(NOTIFICATIONS_STORAGE_KEY, this.cache).catch(() => {});
+              this.notifyListeners();
+            }
+          }
+        } catch {
+          // Ignore malformed WS payloads
+        }
+      };
+
+      socket.onclose = () => {
+        if (this.ws === socket) this.ws = null;
+        if (this.wsShouldStayConnected && !this.wsReconnectTimer) {
+          this.wsReconnectTimer = setTimeout(() => {
+            this.wsReconnectTimer = null;
+            this.connectWebSocket().catch(() => {});
+          }, 4000);
+        }
+      };
+
+      socket.onerror = () => {
+        try {
+          socket.close();
+        } catch {}
+      };
+    } catch {
+      // Fallback safely to normal HTTP notification fetching
+    }
+  }
+
+  disconnectWebSocket(): void {
+    this.wsShouldStayConnected = false;
+    if (this.wsReconnectTimer) {
+      clearTimeout(this.wsReconnectTimer);
+      this.wsReconnectTimer = null;
+    }
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {}
+      this.ws = null;
+    }
+  }
 
   /**
    * Subscribe to real-time notification changes across the app.
@@ -37,25 +111,36 @@ class NotificationService {
     }
   }
 
+  async clearLocalCache(): Promise<void> {
+    this.cache = [];
+    await storage.removeItem(NOTIFICATIONS_STORAGE_KEY);
+    this.notifyListeners();
+  }
+
   /**
    * Loads all notifications (combines storage with backend API sync).
    */
   async getNotifications(): Promise<AppNotification[]> {
-    if (this.cache) {
-      return this.cache;
-    }
-
     try {
-      // 1. Fetch from backend API
-      const res = await ApiClient.request<{ notifications: AppNotification[] }>('/api/v1/notifications');
-      if (res?.notifications && res.notifications.length > 0) {
-        this.cache = res.notifications;
-        await storage.setItem(NOTIFICATIONS_STORAGE_KEY, res.notifications);
-        this.notifyListeners();
-        return res.notifications;
+      const token = await ApiClient.getAccessToken();
+      if (token) {
+        const res = await ApiClient.request<any>('/api/v1/notifications');
+        const list: AppNotification[] | null = Array.isArray(res)
+          ? res
+          : (Array.isArray(res?.notifications) ? res.notifications : null);
+        if (list !== null) {
+          this.cache = list;
+          await storage.setItem(NOTIFICATIONS_STORAGE_KEY, list);
+          this.notifyListeners();
+          return list;
+        }
       }
     } catch {
       // Offline fallback
+    }
+
+    if (this.cache && this.cache.length > 0) {
+      return this.cache;
     }
 
     try {
@@ -96,6 +181,15 @@ class NotificationService {
     }
   ): Promise<AppNotification> {
     const current = await this.getNotifications();
+    const duplicate = current.find(
+      (n) =>
+        n.title === item.title &&
+        n.message === item.message &&
+        Math.abs(Date.now() - new Date(n.timestamp || 0).getTime()) < 3000
+    );
+    if (duplicate) {
+      return duplicate;
+    }
     const newNotif: AppNotification = {
       id: `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       timestamp: new Date().toISOString(),
@@ -123,6 +217,10 @@ class NotificationService {
    */
   async markAsRead(id: string): Promise<void> {
     const current = await this.getNotifications();
+    const existing = current.find((n) => n.id === id);
+    if (!existing || existing.read) {
+      return;
+    }
     const updated = current.map((n) => (n.id === id ? { ...n, read: true } : n));
     this.cache = updated;
     await storage.setItem(NOTIFICATIONS_STORAGE_KEY, updated);
@@ -138,6 +236,9 @@ class NotificationService {
    */
   async markAllAsRead(): Promise<void> {
     const current = await this.getNotifications();
+    if (!current.some((n) => !n.read)) {
+      return;
+    }
     const updated = current.map((n) => ({ ...n, read: true }));
     this.cache = updated;
     await storage.setItem(NOTIFICATIONS_STORAGE_KEY, updated);

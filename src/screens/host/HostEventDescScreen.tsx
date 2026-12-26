@@ -9,52 +9,32 @@ import {
   TextInput,
   TouchableOpacity,
 } from 'react-native';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  StepHeader,
-  Button,
-} from '../../components/headliner';
+import { Ionicons } from '@expo/vector-icons';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { EventBuilderHeader, STONE_BG } from './EventBuilderHeader';
 import { HostDraftSheet } from './HostDraftSheet';
 
 export interface HostEventDescScreenProps {
   initialDescription?: string;
   eventName?: string;
   onBack: () => void;
+  onExitBuilder?: () => void;
+  onDeleteDraft?: () => void;
   onNext: (description: string) => void;
   onOpenDraftSheet?: () => void;
 }
-
-type ToneType = 'SIMPLE' | 'FUN' | 'SHORT';
 
 export const HostEventDescScreen: React.FC<HostEventDescScreenProps> = ({
   initialDescription = '',
   eventName,
   onBack,
+  onExitBuilder,
+  onDeleteDraft,
   onNext,
   onOpenDraftSheet,
 }) => {
-  const [description, setDescription] = useState(initialDescription);
-  const [selectedTone, setSelectedTone] = useState<ToneType>('SIMPLE');
+  const [description, setDescription] = useState(initialDescription || '');
   const [draftSheetVisible, setDraftSheetVisible] = useState(false);
-
-  const targetName = eventName && eventName.trim() ? eventName.trim() : 'our session';
-
-  const getToneText = (t: ToneType) => {
-    switch (t) {
-      case 'SIMPLE':
-        return `Join us for ${targetName}. We move together in supportive groups so nobody is left behind. Bring water and good shoes. Looking forward to seeing everyone!`;
-      case 'FUN':
-        return `${targetName}! High vibes, great community, and plenty of fun. All speeds and levels welcome!`;
-      case 'SHORT':
-        return `${targetName}. Guided route, hydration stops provided. All speeds welcome.`;
-    }
-  };
 
   const handleWriteForMe = () => {
     if (onOpenDraftSheet) {
@@ -66,14 +46,15 @@ export const HostEventDescScreen: React.FC<HostEventDescScreenProps> = ({
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="light-content" />
       <View style={styles.container}>
-        {/* Step 3/8 Header */}
-        <StepHeader
+        <EventBuilderHeader
           currentStep={3}
-          totalSteps={9}
+          totalSteps={8}
           onBack={onBack}
-          icon="back"
+          onExitBuilder={onExitBuilder}
+          onDeleteDraft={onDeleteDraft}
+          eventName={eventName}
         />
 
         <ScrollView
@@ -82,106 +63,50 @@ export const HostEventDescScreen: React.FC<HostEventDescScreenProps> = ({
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Main Title */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleCream}>WHAT WILL</Text>
-            <Text style={styles.titleOrange}>HAPPEN?</Text>
+          <Text style={styles.heading}>What will happen?</Text>
+
+          <Text style={styles.fieldLabel}>Description</Text>
+          <View style={styles.textAreaCard}>
+            <TextInput
+              style={styles.textAreaInput}
+              value={description}
+              onChangeText={(txt) => setDescription(txt.slice(0, 600))}
+              placeholder="Tell people what to expect..."
+              placeholderTextColor="#9A9994"
+              multiline
+              textAlignVertical="top"
+              maxLength={600}
+            />
           </View>
 
-          {/* Description Section */}
-          <View style={styles.descSection}>
-            <Text style={styles.fieldLabel}>DESCRIPTION</Text>
+          <Text style={styles.charCount}>{description.length} of 600</Text>
 
-            {/* Cream Card with Text Input */}
-            <View style={styles.descCard}>
-              <TextInput
-                style={styles.descInput}
-                value={description}
-                onChangeText={(text) => {
-                  if (text.length <= 600) {
-                    setDescription(text);
-                  }
-                }}
-                placeholder="Tell people what to expect, who it's for, and what to bring..."
-                placeholderTextColor="#777777"
-                multiline
-                textAlignVertical="top"
-              />
-            </View>
-
-            {/* Counter */}
-            <Text style={styles.counterText}>
-              {description.length} / 600
-            </Text>
-          </View>
-
-          {/* Need Help Writing? AI Card */}
-          <View style={styles.aiCard}>
-            <View style={styles.aiHeaderRow}>
-              <Text style={styles.aiTitle}>NEED HELP WRITING?</Text>
-
-              {/* Pink NEW Sticker */}
-              <View style={styles.pinkNewBadge}>
-                <Text style={styles.pinkNewText}>NEW</Text>
-              </View>
-            </View>
-
-            {/* Tone Selector Pills */}
-            <View style={styles.tonesRow}>
-              {(['SIMPLE', 'FUN', 'SHORT'] as ToneType[]).map((tone) => {
-                const isSelected = selectedTone === tone;
-                return (
-                  <TouchableOpacity
-                    key={tone}
-                    onPress={() => setSelectedTone(tone)}
-                    style={[
-                      styles.tonePill,
-                      isSelected ? styles.tonePillActive : styles.tonePillInactive,
-                    ]}
-                    activeOpacity={0.8}
-                  >
-                    <Text
-                      style={[
-                        styles.tonePillText,
-                        isSelected ? styles.toneTextActive : styles.toneTextInactive,
-                      ]}
-                    >
-                      {tone}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            {/* Write It For Me Button */}
-            <TouchableOpacity
-              onPress={handleWriteForMe}
-              style={styles.writeForMeBtn}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.writeForMeText}>Write it for me</Text>
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity
+            onPress={handleWriteForMe}
+            activeOpacity={0.85}
+            style={styles.writeForMePill}
+          >
+            <Ionicons name="sparkles-outline" size={16} color="#111214" />
+            <Text style={styles.writeForMeText}>Write it for me</Text>
+          </TouchableOpacity>
         </ScrollView>
 
-        {/* Bottom CTA */}
-        <View style={styles.bottomSection}>
-          <Button
-            title="NEXT →"
-            onPress={() => onNext(description)}
-            variant="cream"
-          />
+        <View style={styles.bottomBar}>
+          <TouchableOpacity
+            onPress={() => onNext(description.trim())}
+            activeOpacity={0.88}
+            style={styles.blackPillBtn}
+          >
+            <Text style={styles.blackPillText}>Next</Text>
+          </TouchableOpacity>
         </View>
 
-        {/* AI Draft Sheet Modal */}
         <HostDraftSheet
           visible={draftSheetVisible}
-          tone={selectedTone}
           eventName={eventName}
-          initialDraft={getToneText(selectedTone)}
           onClose={() => setDraftSheetVisible(false)}
           onUseDraft={(draft) => {
-            setDescription(draft);
+            setDescription(draft.slice(0, 600));
             setDraftSheetVisible(false);
           }}
         />
@@ -193,152 +118,81 @@ export const HostEventDescScreen: React.FC<HostEventDescScreenProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
+    paddingHorizontal: 20,
+    paddingTop: 14,
     paddingBottom: 24,
   },
-  headlineContainer: {
-    marginBottom: 24,
-  },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.orange,
-    letterSpacing: 0.5,
-  },
-  descSection: {
-    marginBottom: 20,
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: '#F3F4F2',
+    marginBottom: 18,
   },
   fieldLabel: {
-    fontFamily: typography.meta.fontFamily,
-    fontSize: 12,
-    letterSpacing: 1.2,
-    color: '#8A8A8A',
-    textTransform: 'uppercase',
-    marginBottom: 10,
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 12.5,
+    color: '#B9BCBF',
+    marginBottom: 8,
   },
-  descCard: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
+  textAreaCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
     padding: 16,
-    minHeight: 180,
+    minHeight: 144,
   },
-  descInput: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.black,
-    flex: 1,
+  textAreaInput: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14.5,
+    lineHeight: 21,
+    color: '#111214',
+    minHeight: 112,
+    padding: 0,
   },
-  counterText: {
-    fontFamily: typography.info.fontFamily,
+  charCount: {
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 12,
-    color: '#8A8A8A',
-    textAlign: 'right',
+    color: '#B9BCBF',
     marginTop: 8,
+    marginBottom: 14,
   },
-  aiCard: {
-    backgroundColor: colors.black,
-    borderRadius: radius.card,
-    borderWidth: 1.5,
-    borderColor: colors.cream,
-    padding: 16,
-    marginBottom: 20,
-  },
-  aiHeaderRow: {
+  writeForMePill: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  aiTitle: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 20,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  pinkNewBadge: {
-    backgroundColor: '#FF80BF',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-    transform: [{ rotate: '-4deg' }],
-    borderWidth: 1,
-    borderColor: colors.black,
-  },
-  pinkNewText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 12,
-    color: colors.black,
-    letterSpacing: 0.5,
-  },
-  tonesRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 16,
-  },
-  tonePill: {
-    flex: 1,
-    paddingVertical: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.pill,
-  },
-  tonePillActive: {
-    backgroundColor: colors.cream,
-  },
-  tonePillInactive: {
-    backgroundColor: colors.black,
-    borderWidth: 1,
-    borderColor: colors.cream,
-  },
-  tonePillText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 14,
-    letterSpacing: 0.5,
-  },
-  toneTextActive: {
-    color: colors.black,
-  },
-  toneTextInactive: {
-    color: colors.cream,
-  },
-  writeForMeBtn: {
-    backgroundColor: colors.black,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.cream,
-    paddingVertical: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    gap: 7,
   },
   writeForMeText: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 15,
-    color: colors.cream,
-    letterSpacing: 0.5,
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13.5,
+    color: '#111214',
   },
-  bottomSection: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 24,
-    paddingTop: 8,
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 22,
+  },
+  blackPillBtn: {
+    height: 56,
+    borderRadius: 999,
+    backgroundColor: '#F3F4F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  blackPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15.5,
+    color: '#0A0A0B',
   },
 });

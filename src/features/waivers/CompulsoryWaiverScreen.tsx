@@ -5,6 +5,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
+  TextInput,
   Alert,
   Platform,
   ActivityIndicator,
@@ -53,6 +54,7 @@ export const CompulsoryWaiverScreen: React.FC<CompulsoryWaiverScreenProps> = ({
   const [razorpayModalVisible, setRazorpayModalVisible] = useState(false);
   const [activeRazorpayOrder, setActiveRazorpayOrder] = useState<RazorpayOrder | null>(null);
   const [activeBookingContext, setActiveBookingContext] = useState<any>(null);
+  const [questionAnswers, setQuestionAnswers] = useState<Record<string, string>>({});
 
   const isRunning = (event?.activity || '').toLowerCase().includes('run');
 
@@ -115,8 +117,8 @@ export const CompulsoryWaiverScreen: React.FC<CompulsoryWaiverScreenProps> = ({
 
       await saveTicket(verifiedTicket);
 
-      const activeContact = user?.phone || '+91 95152 33587';
-      const activeUserName = user?.name || userName || 'Athlete';
+      const activeContact = user?.phone || user?.email || '';
+      const activeUserName = user?.name || userName || '';
 
       whatsappService
         .sendTicketConfirmationWhatsApp(
@@ -141,6 +143,16 @@ export const CompulsoryWaiverScreen: React.FC<CompulsoryWaiverScreenProps> = ({
   };
 
   const handleConfirmAndPay = async () => {
+    if (Array.isArray(event?.questionnaire) && event.questionnaire.length > 0) {
+      const missingReq = event.questionnaire.find((q, idx) => {
+        const key = q.id || `q_${idx}`;
+        return q.required && !(questionAnswers[key] || '').trim();
+      });
+      if (missingReq) {
+        Alert.alert('Answer Required', `Please answer: ${missingReq.question}`);
+        return;
+      }
+    }
     if (!termsAccepted) {
       Alert.alert('Terms Required', 'Please confirm that you have read and accepted the waiver terms & conditions.');
       return;
@@ -215,6 +227,11 @@ export const CompulsoryWaiverScreen: React.FC<CompulsoryWaiverScreenProps> = ({
           waiverVersion,
           nameVisibility: showName,
           seats: seatsCount,
+          questionnaireAnswers: (event?.questionnaire || []).map((q, idx) => ({
+            id: q.id || `q_${idx}`,
+            question: q.question,
+            answer: (questionAnswers[q.id || `q_${idx}`] || '').trim(),
+          })),
         });
 
         const bookingCtx = {
@@ -292,6 +309,11 @@ export const CompulsoryWaiverScreen: React.FC<CompulsoryWaiverScreenProps> = ({
         signatureSvg: signatureSvg.trim(),
         waiverFingerprint: wordingFingerprint,
         waiverVersion,
+        questionnaireAnswers: (event?.questionnaire || []).map((q, idx) => ({
+          id: q.id || `q_${idx}`,
+          question: q.question,
+          answer: (questionAnswers[q.id || `q_${idx}`] || '').trim(),
+        })),
       });
 
       // Dispatch WhatsApp confirmation notification in background (non-blocking) from Alt Crew Official
@@ -431,6 +453,42 @@ export const CompulsoryWaiverScreen: React.FC<CompulsoryWaiverScreenProps> = ({
             I have read, understood, and accept the terms & conditions and safety waiver above.
           </Text>
         </TouchableOpacity>
+
+        {Array.isArray(event?.questionnaire) && event.questionnaire.length > 0 && (
+          <View style={{ marginBottom: 16 }}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionNumber}>01B</Text>
+              <Text style={styles.sectionTitle}>HOST QUESTIONS</Text>
+            </View>
+            {event.questionnaire.map((q, idx) => {
+              const qKey = q.id || `q_${idx}`;
+              return (
+                <View key={qKey} style={{ marginBottom: 10 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#E2E4EC', marginBottom: 6 }}>
+                    {q.question}
+                    {q.required ? ' *' : ''}
+                  </Text>
+                  <TextInput
+                    style={{
+                      backgroundColor: '#15171F',
+                      borderWidth: 1,
+                      borderColor: '#2A2D39',
+                      borderRadius: 12,
+                      paddingHorizontal: 14,
+                      paddingVertical: 11,
+                      color: '#FFFFFF',
+                      fontSize: 14,
+                    }}
+                    value={questionAnswers[qKey] || ''}
+                    onChangeText={(txt) => setQuestionAnswers((prev) => ({ ...prev, [qKey]: txt }))}
+                    placeholder="Type your answer"
+                    placeholderTextColor="#6E7280"
+                  />
+                </View>
+              );
+            })}
+          </View>
+        )}
 
         {/* SECTION 02: MANDATORY E-SIGNATURE */}
         <View style={styles.sectionHeaderRow}>

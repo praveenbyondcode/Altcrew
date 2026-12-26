@@ -1,6 +1,70 @@
-import { ApiClient } from './apiClient';
+import { ApiClient, resolveMediaUrl } from './apiClient';
 import { storage, STORAGE_KEYS } from './storage';
 import { User, ActivityType, UserRole } from '../types';
+
+const PLACEHOLDER_DISPLAY_NAMES = new Set([
+  'athlete',
+  'altcrew athlete',
+  'host captain',
+  'host',
+  'guest',
+  'user',
+]);
+
+export const isValidDisplayName = (value?: string | null): value is string => {
+  const trimmed = (value || '').trim();
+  return Boolean(trimmed) && !PLACEHOLDER_DISPLAY_NAMES.has(trimmed.toLowerCase());
+};
+
+const isSameAccountUser = (a?: User | null, b?: User | null): boolean => {
+  if (!a || !b) return false;
+  if (a.id && b.id && a.id === b.id) return true;
+  const phoneA = a.phone ? a.phone.replace(/\D/g, '').slice(-10) : '';
+  const phoneB = b.phone ? b.phone.replace(/\D/g, '').slice(-10) : '';
+  if (phoneA && phoneB && phoneA === phoneB) return true;
+  const emailA = a.email ? a.email.trim().toLowerCase() : '';
+  const emailB = b.email ? b.email.trim().toLowerCase() : '';
+  return Boolean(emailA && emailB && emailA === emailB);
+};
+
+const mergeUserWithLocal = (incoming: User, cached: User | null, overrideName?: string): User => {
+  const sameUser = isSameAccountUser(incoming, cached);
+  const resolvedName = isValidDisplayName(incoming.name)
+    ? incoming.name.trim()
+    : sameUser && isValidDisplayName(overrideName)
+    ? overrideName.trim()
+    : sameUser && cached && isValidDisplayName(cached.name)
+    ? cached.name.trim()
+    : '';
+
+  return {
+    ...incoming,
+    name: resolvedName,
+    phone: incoming.phone || (sameUser ? cached?.phone : undefined),
+    email: incoming.email || (sameUser ? cached?.email : undefined),
+    avatarUrl:
+      incoming.avatarUrl !== undefined
+        ? (resolveMediaUrl(incoming.avatarUrl) || incoming.avatarUrl)
+        : (sameUser ? cached?.avatarUrl : undefined),
+    activityInterests:
+      incoming.activityInterests && incoming.activityInterests.length > 0
+        ? incoming.activityInterests
+        : sameUser && cached?.activityInterests
+        ? cached.activityInterests
+        : [],
+    joinedCommunityIds:
+      incoming.joinedCommunityIds && incoming.joinedCommunityIds.length > 0
+        ? incoming.joinedCommunityIds
+        : sameUser && cached?.joinedCommunityIds
+        ? cached.joinedCommunityIds
+        : [],
+    savedEventIds: Array.isArray(incoming.savedEventIds)
+      ? incoming.savedEventIds
+      : sameUser && Array.isArray(cached?.savedEventIds)
+      ? cached.savedEventIds
+      : [],
+  };
+};
 
 export interface RequestOtpResponse {
   message: string;
@@ -24,20 +88,10 @@ export const authService = {
    * Request a 6-digit OTP from backend API.
    */
   async requestOtp(contact: string, type: 'phone' | 'email'): Promise<RequestOtpResponse> {
-    try {
-      // 3s timeout — fast fallback to local mode if backend unreachable
-      return await ApiClient.request<RequestOtpResponse>('/api/v1/auth/request-otp', {
-        method: 'POST',
-        body: JSON.stringify({ contact, type }),
-      }, 3000);
-    } catch (e: any) {
-      console.log('[AUTH] Backend requestOtp unavailable, using graceful local fallback:', e?.message || e);
-      return {
-        message: `Verification code sent to ${contact}.`,
-        expiresIn: 300,
-        devCode: '123456',
-      };
-    }
+    return await ApiClient.request<RequestOtpResponse>('/api/v1/auth/request-otp', {
+      method: 'POST',
+      body: JSON.stringify({ contact, type }),
+    }, 5000);
   },
 
   /**
@@ -51,100 +105,118 @@ export const authService = {
     role: UserRole = 'attendee',
     interests: ActivityType[] = ['Running']
   ): Promise<VerifyOtpResponse> {
-    try {
-      const response = await ApiClient.request<VerifyOtpResponse>('/api/v1/auth/verify-otp', {
-        method: 'POST',
-        body: JSON.stringify({
-          contact,
-          type,
-          otp,
-          name,
-          role,
-          interests,
-        }),
-      });
-
-      // Securely persist tokens and user profile
-      if (response?.tokens) {
-        await ApiClient.saveTokens(response.tokens.accessToken, response.tokens.refreshToken);
-      }
-      if (response?.user) {
-        await storage.setItem(STORAGE_KEYS.USER, response.user);
-      }
-
-      return response;
-    } catch (e: any) {
-      console.log('[AUTH] Backend verifyOtp unavailable, falling back to local user store:', e?.message || e);
-      // Fallback user object
-      const fallbackUser: User = {
-        id: `usr_${Date.now()}`,
-        name: name || (type === 'email' ? contact.split('@')[0] : 'AltCrew Athlete'),
-        phone: type === 'phone' ? contact : undefined,
-        email: type === 'email' ? contact : undefined,
-        activityInterests: interests,
-        defaultNameVisibility: true,
+    const response = await ApiClient.request<VerifyOtpResponse>('/api/v1/auth/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({
+        contact,
+        type,
+        otp,
+        name,
         role,
-        createdAt: new Date().toISOString(),
-      };
+        interests,
+      }),
+    });
 
-      await storage.setItem(STORAGE_KEYS.USER, fallbackUser);
-
-      return {
-        user: fallbackUser,
-        tokens: {
-          accessToken: 'mock_local_jwt_access_token',
-          refreshToken: 'mock_local_jwt_refresh_token',
-          tokenType: 'Bearer',
-          expiresIn: '15m',
-        },
-        isNewUser: false,
-      };
+    if (!response?.tokens?.accessToken) {
+      throw new Error('Authentication failed: Server did not issue a valid session token.');
     }
+
+    const cached = await storage.getItem<User | null>(STORAGE_KEYS.USER, null);
+
+    // Securely persist tokens and merged user profile without clobbering a real name
+    await ApiClient.saveTokens(response.tokens.accessToken, response.tokens.refreshToken);
+    if (response?.user) {
+      const mergedUser = mergeUserWithLocal(response.user, cached, name);
+      response.user = mergedUser;
+      await storage.setItem(STORAGE_KEYS.USER, mergedUser);
+    }
+
+    return response;
   },
 
   /**
    * Fetch current authenticated user profile from backend.
    */
   async getMe(): Promise<User | null> {
+    const cached = await storage.getItem<User | null>(STORAGE_KEYS.USER, null);
     const token = await ApiClient.getAccessToken();
     if (token) {
       try {
         const data = await ApiClient.request<{ user: User }>('/api/v1/auth/me');
         if (data?.user) {
-          await storage.setItem(STORAGE_KEYS.USER, data.user);
-          return data.user;
+          const resolved = mergeUserWithLocal(data.user, cached);
+          await storage.setItem(STORAGE_KEYS.USER, resolved);
+          return resolved;
         }
       } catch {
         // Fallback
       }
     }
-    return await storage.getItem<User | null>(STORAGE_KEYS.USER, null);
+    return cached;
   },
 
   /**
    * Update user profile attributes.
    */
   async updateProfile(updates: Partial<User>): Promise<User> {
+    const current = (await storage.getItem<User | null>(STORAGE_KEYS.USER, null)) || ({} as User);
+    const sanitizedUpdates: Partial<User> = { ...updates };
+    if (typeof sanitizedUpdates.name === 'string' && !isValidDisplayName(sanitizedUpdates.name)) {
+      delete sanitizedUpdates.name;
+    }
+
     const token = await ApiClient.getAccessToken();
     if (token) {
       try {
         const data = await ApiClient.request<{ user: User }>('/api/v1/auth/profile', {
           method: 'PUT',
-          body: JSON.stringify(updates),
+          body: JSON.stringify(sanitizedUpdates),
         });
         if (data?.user) {
-          await storage.setItem(STORAGE_KEYS.USER, data.user);
-          return data.user;
+          const resolved = mergeUserWithLocal(
+            data.user,
+            { ...current, ...sanitizedUpdates } as User,
+            sanitizedUpdates.name
+          );
+          await storage.setItem(STORAGE_KEYS.USER, resolved);
+          return resolved;
         }
       } catch (e: any) {
         console.log('[AUTH] Backend profile update fallback to local store:', e?.message || e);
       }
     }
 
-    const current = (await storage.getItem<User | null>(STORAGE_KEYS.USER, null)) || ({} as User);
-    const updated = { ...current, ...updates };
+    const updated = { ...current, ...sanitizedUpdates };
     await storage.setItem(STORAGE_KEYS.USER, updated);
     return updated;
+  },
+
+  /**
+   * Adds or removes an event ID in the user's PostgreSQL profile saved events list.
+   */
+  async setSavedEventOnServer(eventId: string, shouldSave: boolean): Promise<string[] | null> {
+    const token = await ApiClient.getAccessToken();
+    if (!token || !eventId) return null;
+
+    try {
+      const res = await ApiClient.request<{ savedEventIds: string[]; isSaved: boolean }>(
+        `/api/v1/auth/saved-events/${encodeURIComponent(eventId)}`,
+        { method: shouldSave ? 'POST' : 'DELETE' }
+      );
+      if (Array.isArray(res?.savedEventIds)) {
+        const current = await storage.getItem<User | null>(STORAGE_KEYS.USER, null);
+        if (current) {
+          await storage.setItem(STORAGE_KEYS.USER, {
+            ...current,
+            savedEventIds: res.savedEventIds,
+          });
+        }
+        return res.savedEventIds;
+      }
+    } catch (e: any) {
+      console.log('[AUTH] Backend saved event sync notice:', e?.message || e);
+    }
+    return null;
   },
 
   /**

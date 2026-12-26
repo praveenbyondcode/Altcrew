@@ -1,6 +1,6 @@
 import { AltEvent, DiscoveryFilterState } from '../types';
 import { storage, STORAGE_KEYS } from './storage';
-import { ApiClient, ApiError } from './apiClient';
+import { ApiClient, ApiError, resolveMediaUrl } from './apiClient';
 
 export interface EventChatMessage {
   id: string;
@@ -36,30 +36,41 @@ export const eventService = {
         `/api/v1/events?${queryParams.toString()}`
       );
       backendAvailable = true;
-      backendEvents = res?.events || [];
+      backendEvents = (res?.events || []).map((e) => ({
+        ...e,
+        coverImage: resolveMediaUrl(e.coverImage) || e.coverImage,
+        hostAvatar: resolveMediaUrl(e.hostAvatar) || e.hostAvatar,
+      }));
     } catch {
       // Backend not running, fall back gracefully to local storage
     }
     const customEvents = await storage.getItem<AltEvent[]>(STORAGE_KEYS.CUSTOM_EVENTS, []);
+    const backendById = new Map(backendEvents.map((be) => [be.id, be]));
 
-    // Merge host-created custom events and backend events
-    // Host-created events ALWAYS take top priority so they are immediately visible on the user dashboard
-    const customList: AltEvent[] = customEvents.map((e, idx) => ({
-      ...e,
-      distanceKm: 0.05 + idx * 0.02,
-    }));
+    let sorted: AltEvent[];
+    if (backendAvailable) {
+      // Keep cached customEvents synced with authoritative server fields (attendeeCount, status, edits)
+      const syncedCustom = customEvents
+        .map((ce) => backendById.get(ce.id))
+        .filter((e): e is AltEvent => Boolean(e));
+      await storage.setItem(STORAGE_KEYS.CUSTOM_EVENTS, syncedCustom);
 
-    const otherList: AltEvent[] = backendEvents
-      .filter(be => !customEvents.some(ce => ce.id === be.id))
-      .map((e, idx) => ({
+      sorted = backendEvents
+        .map((e, idx) => ({
+          ...e,
+          distanceKm:
+            typeof e.distanceKm === 'number' && !isNaN(e.distanceKm) && e.distanceKm > 0.1
+              ? e.distanceKm
+              : 0.5 + idx * 0.1,
+        }))
+        .sort((a, b) => (a.distanceKm ?? 0.5) - (b.distanceKm ?? 0.5));
+    } else {
+      // Offline fallback from local storage
+      sorted = customEvents.map((e, idx) => ({
         ...e,
-        distanceKm: typeof e.distanceKm === 'number' && !isNaN(e.distanceKm) && e.distanceKm > 0.1
-          ? e.distanceKm
-          : 0.5 + idx * 0.1,
-      }))
-      .sort((a, b) => (a.distanceKm ?? 0.5) - (b.distanceKm ?? 0.5));
-
-    let sorted = [...customList, ...otherList];
+        distanceKm: 0.05 + idx * 0.02,
+      }));
+    }
 
     if (!filters) {
       return sorted;
@@ -118,7 +129,13 @@ export const eventService = {
   async getEventById(id: string): Promise<AltEvent | undefined> {
     try {
       const res = await ApiClient.request<{ event: AltEvent }>(`/api/v1/events/${id}`);
-      if (res?.event?.id === id) return res.event;
+      if (res?.event?.id === id) {
+        return {
+          ...res.event,
+          coverImage: resolveMediaUrl(res.event.coverImage) || res.event.coverImage,
+          hostAvatar: resolveMediaUrl(res.event.hostAvatar) || res.event.hostAvatar,
+        };
+      }
       throw new ApiError('The requested event does not exist.', 404, 'EVENT_NOT_FOUND');
     } catch (error) {
       if (error instanceof ApiError && !error.isNetworkError) {
@@ -134,36 +151,45 @@ export const eventService = {
    * Creates an event on the backend or in local storage.
    */
   async createEvent(
-    eventData: Omit<AltEvent, 'id' | 'distanceKm' | 'attendeeCount' | 'status' | 'albumStatus' | 'isAlbumPinned'>
+    eventData: Omit<AltEvent, 'id' | 'distanceKm' | 'attendeeCount' | 'status' | 'albumStatus' | 'isAlbumPinned'> & {
+      idempotencyKey?: string;
+    }
   ): Promise<AltEvent> {
     const lat = typeof eventData.coordinates?.latitude === 'number'
       ? eventData.coordinates.latitude
-      : parseFloat(eventData.coordinates?.latitude as any) || 17.3850;
+      : parseFloat(eventData.coordinates?.latitude as any) || 0;
     const lng = typeof eventData.coordinates?.longitude === 'number'
       ? eventData.coordinates.longitude
-      : parseFloat(eventData.coordinates?.longitude as any) || 78.4867;
+      : parseFloat(eventData.coordinates?.longitude as any) || 0;
 
     const payload = {
       ...eventData,
-      title: eventData.title?.trim() || 'Community Athletic Session',
-      meetingPoint: eventData.meetingPoint?.trim() || 'Community Assembly Base',
-      locationCity: eventData.locationCity || 'Hyderabad',
+      title: eventData.title?.trim() || '',
+      meetingPoint: eventData.meetingPoint?.trim() || '',
+      locationCity: eventData.locationCity || '',
       coordinates: { latitude: lat, longitude: lng },
       capacity: typeof eventData.capacity === 'number' ? eventData.capacity : (parseInt(eventData.capacity as any, 10) || 50),
       eventPrice: typeof eventData.eventPrice === 'number' ? eventData.eventPrice : (parseFloat(eventData.eventPrice as any) || 0),
     };
 
     try {
-      const res = await ApiClient.request<any>('/api/v1/events', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
+      const res = await ApiClient.request<any>(
+        '/api/v1/events',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+        20000,
+        0
+      );
       const returnedEvent: AltEvent | null = res?.event || (res?.id && res?.title ? res : null);
       if (returnedEvent) {
         console.log(`[EVENT] ✅ Event "${returnedEvent.title}" (${returnedEvent.id}) successfully created!`);
         const customEvents = await storage.getItem<AltEvent[]>(STORAGE_KEYS.CUSTOM_EVENTS, []);
         const formattedEvent: AltEvent = {
           ...returnedEvent,
+          coverImage: resolveMediaUrl(returnedEvent.coverImage) || returnedEvent.coverImage,
+          hostAvatar: resolveMediaUrl(returnedEvent.hostAvatar) || returnedEvent.hostAvatar,
           distanceKm: returnedEvent.distanceKm || 0.3,
           attendeeCount: returnedEvent.attendeeCount || 0,
         };
@@ -265,28 +291,88 @@ export const eventService = {
   /**
    * Updates event status (e.g. 'cancelled', 'completed', 'upcoming') on the backend and local cache.
    */
-  async updateEventStatus(id: string, updates: Partial<AltEvent>): Promise<void> {
+  async updateEventStatus(id: string, updates: Partial<AltEvent>, reason?: string): Promise<AltEvent | undefined> {
+    let serverEvent: AltEvent | undefined;
     try {
       if (updates.status === 'cancelled') {
-        await ApiClient.request<{ event: AltEvent }>(`/api/v1/events/${id}/cancel`, {
+        const res = await ApiClient.request<{ event: AltEvent }>(`/api/v1/events/${id}/cancel`, {
           method: 'POST',
+          body: JSON.stringify(reason ? { reason } : {}),
         });
+        serverEvent = res?.event;
       } else {
-        await ApiClient.request<{ event: AltEvent }>(`/api/v1/events/${id}`, {
+        const res = await ApiClient.request<{ event: AltEvent }>(`/api/v1/events/${id}`, {
           method: 'PATCH',
           body: JSON.stringify(updates),
         });
+        serverEvent = res?.event;
       }
       console.log(`[EVENT] ✅ Status for event "${id}" updated to "${updates.status}" in PostgreSQL.`);
     } catch (err: any) {
       console.warn('[EVENT] Backend updateEventStatus failed:', err?.message || err);
+      if (err instanceof ApiError && !err.isNetworkError) {
+        throw err;
+      }
     }
 
     const customEvents = await storage.getItem<AltEvent[]>(STORAGE_KEYS.CUSTOM_EVENTS, []);
     const index = customEvents.findIndex(e => e.id === id);
     if (index !== -1) {
-      customEvents[index] = { ...customEvents[index], ...updates };
+      customEvents[index] = {
+        ...customEvents[index],
+        ...updates,
+        ...(serverEvent ? { ...serverEvent, coverImage: resolveMediaUrl(serverEvent.coverImage) || serverEvent.coverImage } : {}),
+      };
       await storage.setItem(STORAGE_KEYS.CUSTOM_EVENTS, customEvents);
     }
+
+    return serverEvent;
+  },
+
+  /**
+   * Permanently deletes an event from PostgreSQL backend and local cache.
+   */
+  async deleteEvent(id: string): Promise<void> {
+    await ApiClient.request(`/api/v1/events/${id}`, { method: 'DELETE' });
+    const customEvents = await storage.getItem<AltEvent[]>(STORAGE_KEYS.CUSTOM_EVENTS, []);
+    await storage.setItem(
+      STORAGE_KEYS.CUSTOM_EVENTS,
+      customEvents.filter((e) => e.id !== id)
+    );
+  },
+
+  async getWaitlistStatus(eventId: string): Promise<{ isJoined: boolean; queuePosition: number | null; waitingCount: number; spotsOpened: number }> {
+    try {
+      const res = await ApiClient.request<{ isJoined: boolean; queuePosition: number | null; waitingCount: number; spotsOpened: number }>(
+        `/api/v1/events/${eventId}/waitlist`
+      );
+      if (res) return res;
+    } catch {}
+    return { isJoined: false, queuePosition: null, waitingCount: 0, spotsOpened: 0 };
+  },
+
+  async joinWaitlist(eventId: string, contact?: { name?: string; phone?: string }): Promise<{ isJoined: boolean; queuePosition: number; waitingCount: number }> {
+    const res = await ApiClient.request<{ isJoined: boolean; queuePosition: number; waitingCount: number }>(
+      `/api/v1/events/${eventId}/waitlist`,
+      {
+        method: 'POST',
+        body: JSON.stringify(contact || {}),
+      }
+    );
+    return res || { isJoined: true, queuePosition: 1, waitingCount: 1 };
+  },
+
+  async leaveWaitlist(eventId: string): Promise<void> {
+    await ApiClient.request(`/api/v1/events/${eventId}/waitlist`, { method: 'DELETE' }).catch(() => {});
+  },
+
+  async submitFeedback(
+    eventId: string,
+    payload: { rating: string; tags: string[]; note: string }
+  ): Promise<void> {
+    await ApiClient.request(`/api/v1/events/${eventId}/feedback`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 };

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Alert } from 'react-native';
 import { Modal } from '../../components/common/Modal';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
@@ -9,7 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 interface DeleteAccountModalProps {
   visible: boolean;
   onClose: () => void;
-  onConfirmDelete: () => void;
+  onConfirmDelete: () => Promise<void> | void;
 }
 
 export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({
@@ -20,14 +20,17 @@ export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({
   const [confirmationText, setConfirmationText] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const handleDelete = () => {
-    if (confirmationText.trim().toLowerCase() !== 'delete') return;
+  const handleDelete = async () => {
+    if (confirmationText.trim().toLowerCase() !== 'delete' || isDeleting) return;
     setIsDeleting(true);
-    setTimeout(() => {
-      setIsDeleting(false);
-      onConfirmDelete();
+    try {
+      await onConfirmDelete();
       onClose();
-    }, 600);
+    } catch (err: any) {
+      Alert.alert('Delete Failed', err?.message || 'Unable to delete account right now.');
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (

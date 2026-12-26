@@ -1,6 +1,11 @@
 import { Shoe, ShoeRunLog } from '../types';
 import { storage, STORAGE_KEYS } from './storage';
-import { ApiClient } from './apiClient';
+import { ApiClient, resolveMediaUrl } from './apiClient';
+
+const normalizeShoeMedia = (shoe: Shoe): Shoe => ({
+  ...shoe,
+  photoUrl: resolveMediaUrl(shoe.photoUrl) || shoe.photoUrl,
+});
 
 export const shoeService = {
   /**
@@ -8,17 +13,21 @@ export const shoeService = {
    */
   async getShoes(): Promise<Shoe[]> {
     try {
-      const res = await ApiClient.request<{ shoes: Shoe[] }>('/api/v1/shoes');
-      if (res?.shoes && res.shoes.length > 0) {
-        await storage.setItem(STORAGE_KEYS.SHOES, res.shoes);
-        return res.shoes;
+      const token = await ApiClient.getAccessToken();
+      if (token) {
+        const res = await ApiClient.request<{ shoes: Shoe[] }>('/api/v1/shoes');
+        if (Array.isArray(res?.shoes)) {
+          const normalized = res.shoes.map(normalizeShoeMedia);
+          await storage.setItem(STORAGE_KEYS.SHOES, normalized);
+          return normalized;
+        }
       }
     } catch {
       // Offline fallback
     }
 
     const cached = await storage.getItem<Shoe[]>(STORAGE_KEYS.SHOES, []);
-    return cached || [];
+    return (cached || []).map(normalizeShoeMedia);
   },
 
   async getCurrentShoe(): Promise<Shoe | undefined> {
@@ -36,10 +45,11 @@ export const shoeService = {
         body: JSON.stringify(data),
       });
       if (res?.shoe) {
-        const shoes = await this.getShoes();
-        const updated = [res.shoe, ...shoes];
+        const savedShoe = normalizeShoeMedia(res.shoe);
+        const shoes = await storage.getItem<Shoe[]>(STORAGE_KEYS.SHOES, []);
+        const updated = [savedShoe, ...(shoes || []).filter((s) => s.id !== savedShoe.id)];
         await storage.setItem(STORAGE_KEYS.SHOES, updated);
-        return res.shoe;
+        return savedShoe;
       }
     } catch (e) {
       console.log('[SHOES] Backend shoe creation notice, using local cache:', e);
@@ -138,5 +148,69 @@ export const shoeService = {
       updated[0].isCurrent = true;
     }
     await storage.setItem(STORAGE_KEYS.SHOES, updated);
+  },
+
+  async setReminder(shoeId: string, remindAtKm: number): Promise<void> {
+    try {
+      await ApiClient.request(`/api/v1/shoes/${shoeId}/reminder`, {
+        method: 'PATCH',
+        body: JSON.stringify({ remindAtKm }),
+      });
+    } catch (e) {
+      console.log('[SHOES] Backend set reminder notice, using local cache:', e);
+    }
+
+    const shoes = await this.getShoes();
+    const updated = shoes.map((s) => (s.id === shoeId ? { ...s, remindAtKm } : s));
+    await storage.setItem(STORAGE_KEYS.SHOES, updated);
+  },
+
+  async updateShoe(
+    shoeId: string,
+    updates: Partial<Pick<Shoe, 'brand' | 'model' | 'nickname' | 'distanceKm' | 'wearThresholdKm' | 'remindAtKm' | 'photoUrl'>>
+  ): Promise<Shoe | undefined> {
+    try {
+      const res = await ApiClient.request<{ shoe: Shoe }>(`/api/v1/shoes/${shoeId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(updates),
+      });
+      if (res?.shoe) {
+        const updatedShoe = normalizeShoeMedia(res.shoe);
+        const shoes = await storage.getItem<Shoe[]>(STORAGE_KEYS.SHOES, []);
+        const updated = (shoes || []).map((s) => (s.id === shoeId ? updatedShoe : s));
+        await storage.setItem(STORAGE_KEYS.SHOES, updated);
+        return updatedShoe;
+      }
+    } catch (e) {
+      console.log('[SHOES] Backend update shoe notice, using local cache:', e);
+    }
+
+    const shoes = await this.getShoes();
+    const updated = shoes.map((s) => (s.id === shoeId ? { ...s, ...updates } : s));
+    await storage.setItem(STORAGE_KEYS.SHOES, updated);
+    return updated.find((s) => s.id === shoeId);
+  },
+
+  async updateShoePhoto(shoeId: string, photoUrl: string): Promise<Shoe | undefined> {
+    try {
+      const res = await ApiClient.request<{ shoe: Shoe }>(`/api/v1/shoes/${shoeId}/photo`, {
+        method: 'PATCH',
+        body: JSON.stringify({ photoUrl }),
+      });
+      if (res?.shoe) {
+        const updatedShoe = normalizeShoeMedia(res.shoe);
+        const shoes = await storage.getItem<Shoe[]>(STORAGE_KEYS.SHOES, []);
+        const updated = (shoes || []).map((s) => (s.id === shoeId ? updatedShoe : s));
+        await storage.setItem(STORAGE_KEYS.SHOES, updated);
+        return updatedShoe;
+      }
+    } catch (e) {
+      console.log('[SHOES] Backend update photo notice, using local cache:', e);
+    }
+
+    const shoes = await this.getShoes();
+    const updated = shoes.map((s) => (s.id === shoeId ? { ...s, photoUrl } : s));
+    await storage.setItem(STORAGE_KEYS.SHOES, updated);
+    return updated.find((s) => s.id === shoeId);
   },
 };

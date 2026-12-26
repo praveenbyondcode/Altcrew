@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,19 +7,19 @@ import {
   StatusBar,
   ScrollView,
   TouchableOpacity,
+  Image,
+  Animated,
+  Easing,
 } from 'react-native';
-import Svg, { Rect, Circle, Path, G } from 'react-native-svg';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-} from '../../theme/headliner';
-import {
-  TabBar,
-  TabName,
-} from '../../components/headliner';
+import { Ionicons } from '@expo/vector-icons';
+import { TabBar, TabName } from '../../components/headliner';
+import { resolveEventCoverSource } from '../../services/apiClient';
+import { HOST_COLORS, HOST_FONTS, HOST_METRICS } from './hostDesign';
+import { HostFadeScreen, HostPillButton } from './HostUI';
 import { HostCreateSheet } from './HostCreateSheet';
+
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
+const HostWelcomeHero = require('../../../assets/host_welcome_hero.jpg');
 
 export interface HostEventItem {
   id: string;
@@ -27,8 +27,9 @@ export interface HostEventItem {
   dateStr: string;
   bookedStr: string;
   priceStr: string;
-  status: 'LIVE' | 'DRAFT' | 'PAST';
+  status: 'LIVE' | 'DRAFT' | 'PAST' | 'CANCELLED';
   theme: 'orange' | 'pink' | 'cobalt';
+  coverImage?: string;
 }
 
 export interface HostEventsTabScreenProps {
@@ -39,8 +40,27 @@ export interface HostEventsTabScreenProps {
   onCreateEvent: () => void;
   onCreateMembership?: () => void;
   onBroadcast?: () => void;
+  onCreateAnotherCrew?: () => void;
   onManageEvent?: (eventId: string) => void;
+  onOpenRecap?: (eventId?: string) => void;
 }
+
+type EventsFilter = 'COMING_UP' | 'PAST' | 'DRAFTS';
+
+const FILTER_OPTIONS: { id: EventsFilter; label: string }[] = [
+  { id: 'COMING_UP', label: 'Coming up' },
+  { id: 'PAST', label: 'Past' },
+  { id: 'DRAFTS', label: 'Drafts' },
+];
+
+const formatEventName = (raw: string): string => {
+  const cleaned = raw.trim();
+  if (!cleaned) return 'Untitled event';
+  if (cleaned === cleaned.toUpperCase()) {
+    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase();
+  }
+  return cleaned;
+};
 
 export const HostEventsTabScreen: React.FC<HostEventsTabScreenProps> = ({
   currentTab = 'EVENTS',
@@ -50,285 +70,226 @@ export const HostEventsTabScreen: React.FC<HostEventsTabScreenProps> = ({
   onCreateEvent,
   onCreateMembership,
   onBroadcast,
+  onCreateAnotherCrew,
   onManageEvent,
+  onOpenRecap,
 }) => {
-  const [activeFilter, setActiveFilter] = useState<'UPCOMING' | 'PAST' | 'DRAFTS'>('UPCOMING');
+  const [activeFilter, setActiveFilter] = useState<EventsFilter>('COMING_UP');
   const [createSheetVisible, setCreateSheetVisible] = useState(false);
 
-  // Pre-generate halftone dots for Trek thumbnail
-  const trekDots: Array<{ x: number; y: number; r: number }> = [];
-  for (let y = 3; y < 35; y += 4.5) {
-    for (let x = 3; x < 58; x += 4.5) {
-      trekDots.push({ x, y, r: 0.95 });
-    }
-  }
+  const listFade = useRef(new Animated.Value(1)).current;
+  const listTranslateY = useRef(new Animated.Value(0)).current;
 
-  // Pre-generate halftone dots for Yoga thumbnail
-  const yogaDots: Array<{ x: number; y: number; r: number }> = [];
-  for (let y = 3; y < 40; y += 4.5) {
-    for (let x = 3; x < 58; x += 4.5) {
-      yogaDots.push({ x, y, r: 0.95 });
-    }
-  }
+  useEffect(() => {
+    listFade.setValue(0);
+    listTranslateY.setValue(10);
+    Animated.parallel([
+      Animated.timing(listFade, {
+        toValue: 1,
+        duration: 210,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(listTranslateY, {
+        toValue: 0,
+        duration: 230,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [activeFilter, listFade, listTranslateY]);
+
+  const comingUpItems = events.filter((e) => e.status === 'LIVE');
+  const pastItems = events.filter((e) => e.status === 'PAST' || e.status === 'CANCELLED');
+  const draftItems = events.filter((e) => e.status === 'DRAFT');
+
+  const visibleItems =
+    activeFilter === 'COMING_UP'
+      ? comingUpItems
+      : activeFilter === 'PAST'
+        ? pastItems
+        : draftItems;
+
+  const emptyCopy =
+    activeFilter === 'PAST'
+      ? {
+          heading: 'No past events',
+          subtitle: 'Completed events and recaps show up here once your sessions wrap up.',
+        }
+      : activeFilter === 'DRAFTS'
+        ? {
+            heading: 'No drafts yet',
+            subtitle: 'Drafts auto-save as you build. Start with just a name and a poster.',
+          }
+        : {
+            heading: 'No events yet',
+            subtitle: 'Start with just a name and a poster. You can add tickets, waivers, and pace groups later.',
+          };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <View style={styles.container}>
+      <StatusBar barStyle="light-content" />
+      <HostFadeScreen style={styles.container}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           bounces={false}
           showsVerticalScrollIndicator={false}
         >
-          {/* Top Bar: YOUR (cream) EVENTS (orange) Title + "+ NEW" Pill Button */}
-          <View style={styles.topBar}>
-            <View style={styles.titleRow}>
-              <Text style={styles.titleCream}>YOUR </Text>
-              <Text style={styles.titleOrange}>EVENTS</Text>
-            </View>
-
+          {/* Top Header Row */}
+          <View style={styles.headerRow}>
+            <Text style={styles.heading}>Events</Text>
             <TouchableOpacity
               onPress={onCreateEvent}
-              activeOpacity={0.85}
-              style={styles.newBtn}
+              activeOpacity={0.86}
+              style={styles.newPillBtn}
               accessibilityRole="button"
               accessibilityLabel="Create new event"
             >
-              <Text style={styles.newBtnText}>+ NEW</Text>
+              <Ionicons name="add" size={18} color={HOST_COLORS.black} />
+              <Text style={styles.newPillText}>New</Text>
             </TouchableOpacity>
           </View>
 
-          {/* Filter Tabs: UPCOMING | PAST | DRAFTS */}
-          <View style={styles.filterRow}>
-            {/* 1. UPCOMING */}
-            <TouchableOpacity
-              onPress={() => setActiveFilter('UPCOMING')}
-              activeOpacity={0.85}
-              style={[
-                styles.filterPill,
-                activeFilter === 'UPCOMING'
-                  ? styles.filterPillActive
-                  : styles.filterPillInactive,
-              ]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: activeFilter === 'UPCOMING' }}
-              accessibilityLabel="Upcoming events"
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  activeFilter === 'UPCOMING'
-                    ? styles.filterPillTextActive
-                    : styles.filterPillTextInactive,
-                ]}
-              >
-                UPCOMING
-              </Text>
-            </TouchableOpacity>
-
-            {/* 2. PAST */}
-            <TouchableOpacity
-              onPress={() => setActiveFilter('PAST')}
-              activeOpacity={0.85}
-              style={[
-                styles.filterPill,
-                activeFilter === 'PAST'
-                  ? styles.filterPillActive
-                  : styles.filterPillInactive,
-              ]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: activeFilter === 'PAST' }}
-              accessibilityLabel="Past events"
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  activeFilter === 'PAST'
-                    ? styles.filterPillTextActive
-                    : styles.filterPillTextInactive,
-                ]}
-              >
-                PAST
-              </Text>
-            </TouchableOpacity>
-
-            {/* 3. DRAFTS */}
-            <TouchableOpacity
-              onPress={() => setActiveFilter('DRAFTS')}
-              activeOpacity={0.85}
-              style={[
-                styles.filterPill,
-                activeFilter === 'DRAFTS'
-                  ? styles.filterPillActive
-                  : styles.filterPillInactive,
-              ]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: activeFilter === 'DRAFTS' }}
-              accessibilityLabel="Draft events"
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  activeFilter === 'DRAFTS'
-                    ? styles.filterPillTextActive
-                    : styles.filterPillTextInactive,
-                ]}
-              >
-                DRAFTS
-              </Text>
-            </TouchableOpacity>
+          {/* Segmented Filter Bar */}
+          <View style={styles.segmentedTrack}>
+            {FILTER_OPTIONS.map((opt) => {
+              const isActive = activeFilter === opt.id;
+              return (
+                <TouchableOpacity
+                  key={opt.id}
+                  onPress={() => setActiveFilter(opt.id)}
+                  activeOpacity={0.85}
+                  style={[styles.segmentBtn, isActive && styles.segmentBtnActive]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: isActive }}
+                >
+                  <Text style={[styles.segmentText, isActive && styles.segmentTextActive]}>
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
-          {/* Events List */}
-          {activeFilter === 'UPCOMING' && (
-            <View style={styles.eventsList}>
-              {events && events.filter((e) => e.status === 'LIVE' || !e.status).length > 0 ? (
-                events
-                  .filter((e) => e.status === 'LIVE' || !e.status)
-                  .map((item, idx) => (
-                    <TouchableOpacity
-                      key={item.id || idx}
-                      onPress={() => onManageEvent?.(item.id)}
-                      activeOpacity={0.9}
-                      style={styles.eventCard}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${item.title} event card`}
-                    >
-                      <View style={styles.thumbWrapper}>
-                        <Svg width={62} height={62} viewBox="0 0 60 60">
-                          <Rect
-                            width={60}
-                            height={60}
-                            fill={
-                              item.theme === 'pink'
-                                ? '#FF9BB2'
-                                : item.theme === 'cobalt'
-                                ? '#2447F5'
-                                : '#F26B1D'
-                            }
-                          />
-                          <G fill={colors.black} opacity={0.65}>
-                            {trekDots.map((d, i) => (
-                              <Circle key={i} cx={d.x} cy={d.y} r={d.r} />
-                            ))}
-                          </G>
-                          <Path
-                            d="M 0 60 L 0 34 L 18 16 L 34 30 L 46 18 L 60 36 L 60 60 Z"
-                            fill={colors.black}
-                          />
-                        </Svg>
-                      </View>
+          {/* Animated List / Empty State */}
+          <Animated.View
+            style={{
+              opacity: listFade,
+              transform: [{ translateY: listTranslateY }],
+            }}
+          >
+            {visibleItems.length === 0 ? (
+              <View style={styles.emptyWrap}>
+                <TouchableOpacity
+                  onPress={onCreateEvent}
+                  activeOpacity={0.85}
+                  style={styles.dashedBox}
+                  accessibilityRole="button"
+                  accessibilityLabel="Your first event"
+                >
+                  <View style={styles.dashedIconCircle}>
+                    <Ionicons name="add" size={24} color={HOST_COLORS.paper} />
+                  </View>
+                  <Text style={styles.dashedLabel}>Your first event</Text>
+                </TouchableOpacity>
 
-                      <View style={styles.cardInfoCol}>
-                        <Text style={styles.cardDateText}>{item.dateStr}</Text>
-                        <Text style={styles.cardTitleText}>{item.title}</Text>
-                        <Text style={styles.cardSubText}>
-                          {item.bookedStr} · {item.priceStr}
+                <Text style={styles.emptyHeading}>{emptyCopy.heading}</Text>
+                <Text style={styles.emptySubtitle}>{emptyCopy.subtitle}</Text>
+
+                <HostPillButton
+                  label="Make an event"
+                  variant="paper"
+                  onPress={onCreateEvent}
+                  style={styles.emptyCta}
+                />
+              </View>
+            ) : (
+              <View style={styles.listContainer}>
+                {visibleItems.map((evt, idx) => {
+                  const isLast = idx === visibleItems.length - 1;
+                  const isCancelled = evt.status === 'CANCELLED';
+                  const isDraft = evt.status === 'DRAFT';
+                  const isPast = evt.status === 'PAST';
+                  const thumbImg = resolveEventCoverSource(
+                    evt.coverImage,
+                    idx % 2 === 0 ? DiscoverPoster1 : HostWelcomeHero
+                  );
+
+                  return (
+                    <TouchableOpacity
+                      key={evt.id}
+                      onPress={() => {
+                        if (isPast) {
+                          if (onOpenRecap) onOpenRecap(evt.id);
+                          else onManageEvent?.(evt.id);
+                        } else {
+                          onManageEvent?.(evt.id);
+                        }
+                      }}
+                      activeOpacity={0.82}
+                      style={[styles.eventRow, !isLast && styles.eventRowBorder]}
+                    >
+                      {isDraft && !evt.coverImage ? (
+                        <View style={styles.draftThumb}>
+                          <Ionicons name="document-text-outline" size={22} color={HOST_COLORS.greyDim} />
+                        </View>
+                      ) : (
+                        <Image
+                          source={thumbImg}
+                          style={styles.eventThumb}
+                          resizeMode="cover"
+                        />
+                      )}
+
+                      <View style={styles.eventCopy}>
+                        <Text style={styles.eventTitle} numberOfLines={1}>
+                          {formatEventName(evt.title)}
+                        </Text>
+                        <Text style={styles.eventMeta} numberOfLines={1}>
+                          {evt.dateStr}
+                        </Text>
+                        <Text style={styles.eventMeta} numberOfLines={1}>
+                          {evt.bookedStr}
                         </Text>
                       </View>
 
-                      <View style={styles.liveBadge}>
-                        <Text style={styles.liveBadgeText}>LIVE</Text>
-                      </View>
-                    </TouchableOpacity>
-                  ))
-              ) : (
-                <View style={styles.emptyContainer}>
-                  <Text style={styles.emptyTitle}>NO UPCOMING EVENTS</Text>
-                  <Text style={styles.emptySub}>
-                    Create an event to start building your crew roster.
-                  </Text>
-                  <TouchableOpacity
-                    onPress={onCreateEvent}
-                    activeOpacity={0.85}
-                    style={[styles.newBtn, { alignSelf: 'center', marginTop: 14, paddingHorizontal: 24 }]}
-                  >
-                    <Text style={styles.newBtnText}>+ CREATE AN EVENT</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-            </View>
-          )}
-
-          {activeFilter === 'PAST' && (
-            <View style={styles.emptyContainer}>
-              {events && events.filter((e) => e.status === 'PAST').length > 0 ? (
-                events
-                  .filter((e) => e.status === 'PAST')
-                  .map((item, idx) => (
-                    <TouchableOpacity
-                      key={item.id || idx}
-                      onPress={() => onManageEvent?.(item.id)}
-                      activeOpacity={0.9}
-                      style={styles.eventCard}
-                    >
-                      <View style={styles.cardInfoCol}>
-                        <Text style={styles.cardDateText}>{item.dateStr}</Text>
-                        <Text style={styles.cardTitleText}>{item.title}</Text>
-                        <Text style={styles.cardSubText}>
-                          {item.bookedStr} · {item.priceStr}
+                      <View style={styles.eventRight}>
+                        <Text
+                          style={[
+                            styles.eventPrice,
+                            isCancelled && styles.eventPriceCancelled,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {isCancelled ? 'Cancelled' : evt.priceStr}
                         </Text>
+                        <Ionicons
+                          name="chevron-forward"
+                          size={16}
+                          color={HOST_COLORS.greyDim}
+                        />
                       </View>
                     </TouchableOpacity>
-                  ))
-              ) : (
-                <>
-                  <Text style={styles.emptyTitle}>NO PAST EVENTS</Text>
-                  <Text style={styles.emptySub}>
-                    Events you host will appear here once completed.
-                  </Text>
-                </>
-              )}
-            </View>
-          )}
-
-          {activeFilter === 'DRAFTS' && (
-            <View style={styles.emptyContainer}>
-              {events && events.filter((e) => e.status === 'DRAFT').length > 0 ? (
-                events
-                  .filter((e) => e.status === 'DRAFT')
-                  .map((item, idx) => (
-                    <TouchableOpacity
-                      key={item.id || idx}
-                      onPress={() => onManageEvent?.(item.id)}
-                      activeOpacity={0.9}
-                      style={styles.eventCard}
-                    >
-                      <View style={styles.cardInfoCol}>
-                        <Text style={styles.cardDateText}>{item.dateStr}</Text>
-                        <Text style={styles.cardTitleText}>{item.title}</Text>
-                        <Text style={styles.cardSubText}>
-                          {item.bookedStr} · {item.priceStr}
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                  ))
-              ) : (
-                <>
-                  <Text style={styles.emptyTitle}>NO DRAFTS</Text>
-                  <Text style={styles.emptySub}>
-                    Saved draft events will be listed here.
-                  </Text>
-                </>
-              )}
-            </View>
-          )}
+                  );
+                })}
+              </View>
+            )}
+          </Animated.View>
         </ScrollView>
 
-        {/* 5-Item Headliner TabBar with EVENTS tab active */}
         <TabBar
           currentTab={currentTab}
           onTabPress={onTabPress}
           onPlusPress={() => setCreateSheetVisible(true)}
         />
 
-        {/* Bottom Create Sheet when + is pressed */}
         <HostCreateSheet
           visible={createSheetVisible}
           onClose={() => setCreateSheetVisible(false)}
           onCreateEvent={() => {
             setCreateSheetVisible(false);
-            onCreateEvent();
+            if (onCreateEvent) onCreateEvent();
+            else if (onPlusPress) onPlusPress();
           }}
           onCreateMembership={() => {
             setCreateSheetVisible(false);
@@ -339,9 +300,16 @@ export const HostEventsTabScreen: React.FC<HostEventsTabScreenProps> = ({
             onBroadcast?.();
           }}
           onAddCoHost={() => setCreateSheetVisible(false)}
-          onCreateAnotherCrew={() => setCreateSheetVisible(false)}
+          onCreateAnotherCrew={
+            onCreateAnotherCrew
+              ? () => {
+                  setCreateSheetVisible(false);
+                  onCreateAnotherCrew();
+                }
+              : undefined
+          }
         />
-      </View>
+      </HostFadeScreen>
     </SafeAreaView>
   );
 };
@@ -349,163 +317,186 @@ export const HostEventsTabScreen: React.FC<HostEventsTabScreenProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: HOST_COLORS.black,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: HOST_COLORS.black,
   },
   scrollContent: {
-    paddingHorizontal: spacing.gutter,
+    paddingHorizontal: HOST_METRICS.screenPaddingX,
     paddingTop: 14,
-    paddingBottom: 130,
+    paddingBottom: 28,
+    flexGrow: 1,
   },
-  topBar: {
+  headerRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    marginBottom: 18,
+  },
+  heading: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: HOST_COLORS.paper,
+    letterSpacing: 0.2,
+  },
+  newPillBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: HOST_COLORS.paper,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    height: 40,
+    gap: 5,
+  },
+  newPillText: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 13.5,
+    color: HOST_COLORS.black,
+  },
+  segmentedTrack: {
+    flexDirection: 'row',
+    backgroundColor: HOST_COLORS.card,
+    borderRadius: 999,
+    padding: 4,
     marginBottom: 20,
-    paddingTop: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.orange,
-    letterSpacing: 0.5,
-  },
-  newBtn: {
-    backgroundColor: colors.orange,
-    borderRadius: radius.pill,
-    paddingVertical: 9,
-    paddingHorizontal: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  newBtnText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 16,
-    letterSpacing: 0.6,
-    color: colors.black,
-    textTransform: 'uppercase',
-  },
-  filterRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 22,
-  },
-  filterPill: {
+  segmentBtn: {
     flex: 1,
-    paddingVertical: 10,
-    borderRadius: radius.pill,
+    height: 40,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  filterPillActive: {
-    backgroundColor: colors.cream,
+  segmentBtnActive: {
+    backgroundColor: HOST_COLORS.paper,
   },
-  filterPillInactive: {
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: colors.cream,
+  segmentText: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 13,
+    color: HOST_COLORS.grey,
   },
-  filterPillText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 15,
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
+  segmentTextActive: {
+    fontFamily: HOST_FONTS.bold,
+    color: HOST_COLORS.black,
   },
-  filterPillTextActive: {
-    color: colors.black,
+  listContainer: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.10)',
   },
-  filterPillTextInactive: {
-    color: colors.cream,
-  },
-  eventsList: {
-    gap: 14,
-  },
-  eventCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 18,
-    padding: 12,
+  eventRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    paddingVertical: 14,
   },
-  thumbWrapper: {
-    width: 62,
-    height: 62,
+  eventRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.10)',
+  },
+  eventThumb: {
+    width: 56,
+    height: 68,
     borderRadius: 12,
-    overflow: 'hidden',
-    marginRight: 12,
-    backgroundColor: colors.black,
+    backgroundColor: HOST_COLORS.card,
   },
-  cardInfoCol: {
+  draftThumb: {
+    width: 56,
+    height: 68,
+    borderRadius: 12,
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(255,255,255,0.20)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  eventCopy: {
     flex: 1,
-    paddingRight: 8,
+    marginHorizontal: 14,
+    minWidth: 0,
   },
-  cardDateText: {
-    fontFamily: typography.info.fontFamily,
+  eventTitle: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 15.5,
+    color: HOST_COLORS.paper,
+    marginBottom: 4,
+  },
+  eventMeta: {
+    fontFamily: HOST_FONTS.regular,
     fontSize: 12.5,
-    color: '#666666',
-    marginBottom: 2,
+    lineHeight: 17,
+    color: HOST_COLORS.grey,
   },
-  cardTitleText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 21,
-    lineHeight: 23,
-    color: colors.black,
-    letterSpacing: 0.4,
-    marginBottom: 3,
-  },
-  cardSubText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 12.5,
-    color: '#222222',
-  },
-  liveBadge: {
-    backgroundColor: '#2DB56A',
-    borderRadius: radius.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    alignItems: 'center',
+  eventRight: {
+    alignItems: 'flex-end',
     justifyContent: 'center',
+    gap: 6,
+    paddingLeft: 6,
   },
-  liveBadgeText: {
-    fontFamily: typography.cardTitle.fontFamily,
+  eventPrice: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 14,
+    color: HOST_COLORS.paper,
+  },
+  eventPriceCancelled: {
+    fontFamily: HOST_FONTS.semibold,
     fontSize: 12,
-    fontWeight: '700',
-    color: colors.black,
-    letterSpacing: 0.4,
+    color: HOST_COLORS.errorOnBlack,
   },
-  emptyContainer: {
+  emptyWrap: {
+    paddingTop: 20,
+    alignItems: 'center',
+  },
+  dashedBox: {
+    width: '100%',
+    height: 150,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(255,255,255,0.20)',
+    backgroundColor: 'rgba(29,29,31,0.45)',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 60,
+    gap: 10,
+    marginBottom: 24,
   },
-  emptyTitle: {
-    fontFamily: typography.posterMd.fontFamily,
+  dashedIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dashedLabel: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 14,
+    color: HOST_COLORS.grey,
+  },
+  emptyHeading: {
+    fontFamily: HOST_FONTS.heading,
     fontSize: 26,
-    color: colors.cream,
+    lineHeight: 30,
+    color: HOST_COLORS.paper,
+    textAlign: 'center',
     marginBottom: 8,
   },
-  emptySub: {
-    fontFamily: typography.body.fontFamily,
+  emptySubtitle: {
+    fontFamily: HOST_FONTS.regular,
     fontSize: 14,
-    color: '#888888',
+    lineHeight: 20,
+    color: HOST_COLORS.grey,
     textAlign: 'center',
+    maxWidth: 300,
+    marginBottom: 24,
+  },
+  emptyCta: {
+    width: '100%',
   },
 });

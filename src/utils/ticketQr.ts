@@ -209,6 +209,39 @@ export function parseEventEndDateTime(
   return new Date(startDate.getTime() + durationHours * 60 * 60 * 1000);
 }
 
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+const formatCalendarStamp = (d: Date): string =>
+  `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}T${pad2(d.getHours())}${pad2(d.getMinutes())}00`;
+
+/**
+ * Formats an event/ticket start and end local timestamp range for Google Calendar links.
+ */
+export function buildGoogleCalendarDates(
+  dateStr?: string,
+  timeStr?: string,
+  duration?: string | number
+): string {
+  const { year, month, day } = extractDateParts(dateStr || '');
+  const { hours, minutes } = parseTimeParts(timeStr);
+  const durationHours = parseDurationHours(duration);
+
+  const start = new Date(year, month, day, hours, minutes, 0, 0);
+  const end = new Date(start.getTime() + durationHours * 60 * 60 * 1000);
+  return `${formatCalendarStamp(start)}/${formatCalendarStamp(end)}`;
+}
+
+/**
+ * Computes a human-readable reminder label one day before the event date.
+ */
+export function buildDayBeforeReminderLabel(dateStr?: string): string {
+  const { year, month, day } = extractDateParts(dateStr || '');
+  const dayBefore = new Date(year, month, day - 1);
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${dayNames[dayBefore.getDay()]}, ${dayBefore.getDate()} ${monthNames[dayBefore.getMonth()]} · 8:00 PM`;
+}
+
 /**
  * Returns true if the current time has passed the event completion time.
  * Correctly accounts for date, month, year, start time, and event duration.
@@ -346,4 +379,72 @@ export function parseSafeTicketQrPayload(payloadStr: string): {
     // If legacy format e.g. ALTTICKET:ev:tk:usr
     return { data: null, isValid: false, isExpired: false, error: 'Legacy payload format' };
   }
+}
+
+export const LATE_REGISTRATION_GRACE_MINUTES = 20;
+
+export function getEventStartTime(event?: { date?: string; time?: string } | null): Date | null {
+  if (!event?.date) return null;
+  const { year, month, day } = extractDateParts(event.date);
+  const { hours, minutes } = parseTimeParts(event.time || '06:00 AM');
+  const dt = new Date(year, month, day, hours, minutes, 0, 0);
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+export function getRegistrationCloseTime(event?: {
+  date?: string;
+  time?: string;
+  lateRegistrationGraceMinutes?: number;
+} | null): Date | null {
+  const start = getEventStartTime(event);
+  if (!start) return null;
+  const graceMinutes =
+    typeof event?.lateRegistrationGraceMinutes === 'number' &&
+    Number.isFinite(event.lateRegistrationGraceMinutes) &&
+    event.lateRegistrationGraceMinutes >= 0
+      ? event.lateRegistrationGraceMinutes
+      : LATE_REGISTRATION_GRACE_MINUTES;
+  return new Date(start.getTime() + graceMinutes * 60 * 1000);
+}
+
+export function getLateRegistrationStatus(
+  event?: {
+    date?: string;
+    time?: string;
+    status?: string;
+    lateRegistrationGraceMinutes?: number;
+  } | null,
+  nowMs: number = Date.now()
+): {
+  registrationCloseTime: number | null;
+  isLateRegistrationOpen: boolean;
+  lateRegistrationMinutesLeft: number;
+  secondsLeft: number;
+  isRegistrationClosed: boolean;
+} {
+  const start = getEventStartTime(event);
+  const close = getRegistrationCloseTime(event);
+  if (!start || !close) {
+    return {
+      registrationCloseTime: null,
+      isLateRegistrationOpen: false,
+      lateRegistrationMinutesLeft: 0,
+      secondsLeft: 0,
+      isRegistrationClosed: event?.status === 'cancelled' || event?.status === 'completed',
+    };
+  }
+  const startMs = start.getTime();
+  const closeMs = close.getTime();
+  const isInactive = event?.status === 'cancelled' || event?.status === 'completed';
+  const isLateOpen = !isInactive && nowMs >= startMs && nowMs <= closeMs;
+  const isClosed = isInactive || nowMs > closeMs;
+  const remainingMs = Math.max(0, closeMs - nowMs);
+
+  return {
+    registrationCloseTime: closeMs,
+    isLateRegistrationOpen: isLateOpen,
+    lateRegistrationMinutesLeft: isLateOpen ? Math.ceil(remainingMs / 60000) : 0,
+    secondsLeft: isLateOpen ? Math.ceil(remainingMs / 1000) : 0,
+    isRegistrationClosed: isClosed,
+  };
 }

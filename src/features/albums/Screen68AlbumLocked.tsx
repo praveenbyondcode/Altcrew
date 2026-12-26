@@ -7,279 +7,232 @@ import {
   ScrollView,
   Linking,
   Alert,
-  Dimensions,
+  Image,
+  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Rect, Circle, Path, G } from 'react-native-svg';
+import { ONBOARDING_COLORS, ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
+const DiscoverPoster2 = require('../../../assets/discover_poster_2.jpg');
+const DiscoverPoster3 = require('../../../assets/discover_poster_3.jpg');
+const RunnerSunriseBg = require('../../../assets/runner_sunrise_bg.jpg');
+const WelcomeCollageImg = require('../../../assets/welcome_collage.jpg');
 
 export interface Screen68AlbumLockedProps {
   eventTitle?: string;
+  crewName?: string;
+  reason?: 'not_checked_in' | 'expired_24h';
   onBack: () => void;
   onShowTicket?: () => void;
   onTextHost?: () => void;
 }
 
-/**
- * Screen 68: Album Locked (Opens at check-in)
- * Displayed when an attendee booked a pass but was not checked in at the venue.
- */
+const MOSAIC_TILES = [
+  DiscoverPoster1,
+  DiscoverPoster2,
+  WelcomeCollageImg,
+  DiscoverPoster3,
+  RunnerSunriseBg,
+  DiscoverPoster2,
+  WelcomeCollageImg,
+  DiscoverPoster1,
+  DiscoverPoster3,
+];
+
 export const Screen68AlbumLocked: React.FC<Screen68AlbumLockedProps> = ({
-  eventTitle = 'NIGHT RIDE 25K',
+  eventTitle = 'Event',
+  crewName = 'the host',
+  reason = 'not_checked_in',
   onBack,
-  onShowTicket,
   onTextHost,
 }) => {
-  const handleWhatsApp = () => {
+  const isExpired = reason === 'expired_24h';
+  const handleMessageHost = () => {
     if (onTextHost) {
       onTextHost();
       return;
     }
-    const msg = `Hi Stride Collective, I was at ${eventTitle} but wasn't marked checked in. Could you verify my attendance for the Flash Album?`;
-    const url = `https://wa.me/919876543210?text=${encodeURIComponent(msg)}`;
-    Linking.canOpenURL(url)
-      .then((supported) => {
-        if (supported) Linking.openURL(url);
-        else Alert.alert('WhatsApp', 'Connecting to host Stride Collective on WhatsApp (+91 98765 43210)');
-      })
-      .catch(() => {
-        Alert.alert('WhatsApp', 'Connecting to host Stride Collective on WhatsApp (+91 98765 43210)');
-      });
+    const msg = `Hi ${crewName}, I had a ticket for ${eventTitle} and would like to check in to unlock the Flash Album.`;
+    const url = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    Linking.openURL(url).catch(() =>
+      Alert.alert(`Message ${crewName}`, 'Opening host chat for manual check-in verification.')
+    );
   };
 
   return (
-    <View style={styles.container}>
-      {/* Top Header Bar */}
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
+
       <View style={styles.topBar}>
-        <TouchableOpacity
-          onPress={onBack}
-          style={styles.circleBackBtn}
-          activeOpacity={0.8}
-          accessibilityLabel="Back"
-        >
-          <Ionicons name="chevron-back" size={20} color="#08090C" />
+        <TouchableOpacity style={styles.darkCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="chevron-back" size={18} color={ONBOARDING_COLORS.textPrimary} />
         </TouchableOpacity>
-
-        <Text style={styles.eventTitleHeader} numberOfLines={1}>
-          {eventTitle.toUpperCase()}
+        <Text style={styles.headerTitle} numberOfLines={1}>
+          {eventTitle}
         </Text>
-
-        <View style={{ width: 38 }} />
+        <View style={styles.topSpacer} />
       </View>
 
       <ScrollView
+        style={styles.flexOne}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
-        bounces={false}
       >
-        {/* Blurred Photo Grid Illustration Container */}
-        <View style={styles.gridPreviewWrap}>
-          {/* 3x2 Matrix of blurred/dim album photos */}
-          <View style={styles.blurredGrid}>
-            {Array.from({ length: 6 }).map((_, i) => (
-              <View key={`blur-photo-${i}`} style={styles.gridCell}>
-                <Svg width="100%" height="100%" viewBox="0 0 90 90">
-                  <Rect width="90" height="90" fill={i % 2 === 0 ? '#181920' : '#101116'} rx="6" />
-                  <Circle cx="45" cy="40" r="18" fill="#FFF2DC" opacity="0.12" />
-                  <Path d="M0,60 Q45,45 90,60 L90,90 L0,90 Z" fill="#08090C" opacity="0.7" />
-                </Svg>
-              </View>
+        {/* Blurred 3x3 Preview Collage with Center Lock Icon */}
+        <View style={styles.mosaicFrame}>
+          <View style={styles.mosaicGrid}>
+            {MOSAIC_TILES.map((src, idx) => (
+              <Image
+                key={`tile-${idx}`}
+                source={src}
+                style={styles.mosaicTile}
+                resizeMode="cover"
+                blurRadius={20}
+              />
             ))}
           </View>
-
-          {/* Center Lock Badge */}
-          <View style={styles.lockBadgeCircle}>
-            <Ionicons name="lock-closed" size={26} color="#08090C" />
+          <View style={styles.mosaicScrim} />
+          <View style={styles.lockCenterCircle}>
+            <Ionicons name="lock-closed-outline" size={22} color="#F5F5F7" />
           </View>
         </View>
 
-        {/* Display Headline */}
-        <View style={styles.headlineWrap}>
-          <Text style={styles.headlineCream}>OPENS AT</Text>
-          <Text style={styles.headlineOrange}>CHECK-IN</Text>
-        </View>
-
-        {/* Explanatory Context Copy */}
-        <View style={styles.copyBox}>
-          <Text style={styles.mainParagraph}>
-            This album is only for people who checked in as attendees. You have a ticket, but you were not checked in.
+        <Text style={styles.heading}>
+          {isExpired ? 'Flash album locked' : 'Opens at check-in'}
+        </Text>
+        <Text style={styles.bodyText}>
+          {isExpired
+            ? 'This flash album closed 24 hours after your check-in and is now in lock mode.'
+            : "This album is only for people whose ticket was scanned. You had a ticket, but you weren't checked in."}
+        </Text>
+        {!isExpired && (
+          <Text style={styles.bodyText}>
+            Got there late? Ask the host to check you in by hand. You have until the album closes.
           </Text>
-
-          <Text style={styles.subParagraph}>
-            Were you at the event? Ask the host to check you in or send you photos directly.
-          </Text>
-        </View>
-
-        {/* Action Button 1: Text Host on WhatsApp */}
-        <TouchableOpacity
-          onPress={handleWhatsApp}
-          style={styles.textHostBtn}
-          activeOpacity={0.88}
-        >
-          <Text style={styles.textHostBtnText}>TEXT THE HOST ON WHATSAPP  →</Text>
-        </TouchableOpacity>
-
-        {/* Action Button 2: Show My Ticket */}
-        <TouchableOpacity
-          onPress={onShowTicket || onBack}
-          style={styles.showTicketBtn}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.showTicketBtnText}>Show my ticket</Text>
-        </TouchableOpacity>
+        )}
       </ScrollView>
+
+      {!isExpired && (
+        <View style={styles.bottomBar}>
+          <TouchableOpacity style={styles.whitePillBtn} onPress={handleMessageHost} activeOpacity={0.88}>
+            <Ionicons name="chatbubble-outline" size={17} color="#090A0D" />
+            <Text style={styles.whitePillText}>Message {crewName}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  flexOne: {
     flex: 1,
-    backgroundColor: '#08090C',
+  },
+  root: {
+    flex: 1,
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 52,
+    paddingHorizontal: 18,
+    paddingTop: 12,
     paddingBottom: 14,
   },
-  circleBackBtn: {
+  darkCircleBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: '#FFF2DC',
-    justifyContent: 'center',
+    backgroundColor: ONBOARDING_COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
+    justifyContent: 'center',
   },
-  eventTitleHeader: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 15,
-    color: '#FFF2DC',
-    letterSpacing: 0.6,
+  headerTitle: {
+    color: ONBOARDING_COLORS.textPrimary,
+    fontSize: 14.5,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  topSpacer: {
+    width: 38,
   },
   scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 40,
-    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 24,
   },
-  gridPreviewWrap: {
-    width: '100%',
-    height: 210,
+  mosaicFrame: {
+    height: 248,
     borderRadius: 20,
     overflow: 'hidden',
-    backgroundColor: '#0E0F14',
-    borderWidth: 1,
-    borderColor: '#1E2028',
-    justifyContent: 'center',
+    position: 'relative',
+    backgroundColor: ONBOARDING_COLORS.surface,
+    marginBottom: 22,
     alignItems: 'center',
-    marginBottom: 24,
+    justifyContent: 'center',
   },
-  blurredGrid: {
+  mosaicGrid: {
     position: 'absolute',
     top: 0,
-    left: 0,
     right: 0,
     bottom: 0,
+    left: 0,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    opacity: 0.5,
   },
-  gridCell: {
-    width: '33.333%',
-    height: '50%',
-    padding: 3,
+  mosaicTile: {
+    width: '33.33%',
+    height: '33.33%',
   },
-  lockBadgeCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#FFF2DC',
+  mosaicScrim: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(9,10,13,0.45)',
+  },
+  lockCenterCircle: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: 'rgba(22,24,30,0.85)',
+    borderWidth: 1,
+    borderColor: '#3A3D47',
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 8,
   },
-  headlineWrap: {
-    alignItems: 'center',
-    marginBottom: 16,
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 28,
+    color: ONBOARDING_COLORS.textPrimary,
+    marginBottom: 10,
   },
-  headlineCream: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 40,
-    lineHeight: 42,
-    color: '#FFF2DC',
-    letterSpacing: 0.5,
-    textAlign: 'center',
+  bodyText: {
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: ONBOARDING_COLORS.textSecondary,
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginBottom: 14,
   },
-  headlineOrange: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 40,
-    lineHeight: 42,
-    color: '#FF6B00',
-    letterSpacing: 0.5,
-    textAlign: 'center',
+  bottomBar: {
+    paddingHorizontal: 18,
+    paddingBottom: 22,
   },
-  copyBox: {
-    width: '100%',
-    marginBottom: 28,
-  },
-  mainParagraph: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 12.5,
-    color: '#D4D4D8',
-    lineHeight: 18,
-    textAlign: 'center',
-    marginBottom: 12,
-  },
-  subParagraph: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 11.5,
-    color: '#8E8E93',
-    lineHeight: 16,
-    textAlign: 'center',
-  },
-  textHostBtn: {
-    width: '100%',
+  whitePillBtn: {
     height: 52,
-    backgroundColor: '#FFF2DC',
     borderRadius: 26,
-    justifyContent: 'center',
+    backgroundColor: ONBOARDING_COLORS.pillWhite,
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 12,
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
+    justifyContent: 'center',
+    gap: 8,
   },
-  textHostBtnText: {
-    fontFamily: 'Anton_400Regular',
+  whitePillText: {
+    color: ONBOARDING_COLORS.pillWhiteText,
     fontSize: 15,
-    color: '#08090C',
-    letterSpacing: 0.8,
-  },
-  showTicketBtn: {
-    width: '100%',
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 1.2,
-    borderColor: '#333338',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  showTicketBtnText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 12.5,
-    color: '#FFF2DC',
-    letterSpacing: 0.3,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
 });

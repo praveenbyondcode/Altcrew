@@ -117,7 +117,8 @@ export const photoDiscoveryService = {
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        return result.assets[0].uri;
+        const asset = result.assets[0];
+        return asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
       }
       return null;
     } catch (error) {
@@ -143,7 +144,8 @@ export const photoDiscoveryService = {
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        return result.assets[0].uri;
+        const asset = result.assets[0];
+        return asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
       }
       return null;
     } catch (error) {

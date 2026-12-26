@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -7,16 +7,14 @@ import {
   StatusBar,
   ScrollView,
   TouchableOpacity,
+  TextInput,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import {
-  colors,
-  fonts,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import { StepHeader, Button } from '../../components/headliner';
+  AuthOnboardingHeader,
+  ONBOARDING_FONTS,
+} from './AuthOnboardingHeader';
+import { OnboardingReveal } from './OnboardingMotion';
 
 export interface Screen06ActivitiesProps {
   initialSelected?: string[];
@@ -24,27 +22,71 @@ export interface Screen06ActivitiesProps {
   onSubmit: (activities: string[]) => void;
 }
 
-const ACTIVITIES = [
-  'RUNNING',
-  'CYCLING',
-  'TREKKING',
-  'YOGA',
-  'FOOTBALL',
-  'SWIMMING',
-  'PICKLEBALL',
-  'CLIMBING',
-  'SURFING',
-  'DODGEBALL',
-  'BADMINTON',
-  'CAMPING',
+export const ACTIVITY_OPTIONS: Array<{ label: string; emoji: string }> = [
+  { label: 'Running', emoji: '🏃' },
+  { label: 'Walking', emoji: '🚶' },
+  { label: 'Cycling', emoji: '🚴' },
+  { label: 'Trail Running', emoji: '🌲' },
+  { label: 'Trekking', emoji: '🥾' },
+  { label: 'Yoga', emoji: '🧘' },
+  { label: 'Strength', emoji: '🏋️' },
+  { label: 'Lifting', emoji: '💪' },
+  { label: 'Pilates', emoji: '🤸' },
+  { label: 'Swimming', emoji: '🏊' },
+  { label: 'HIIT', emoji: '⚡' },
+  { label: 'Pickleball', emoji: '🏓' },
+  { label: 'Badminton', emoji: '🏸' },
+  { label: 'Dance', emoji: '💃' },
+  { label: 'Breathwork', emoji: '🌬️' },
+  { label: 'Meditation', emoji: '🪷' },
+  { label: 'Ice bath', emoji: '🧊' },
+  { label: 'Food', emoji: '🥐' },
+  { label: 'Social', emoji: '🥂' },
+  { label: 'Women only', emoji: '👯‍♀️' },
+  { label: 'Young professionals', emoji: '💼' },
+  { label: 'Cricket', emoji: '🏏' },
+  { label: 'Tennis', emoji: '🎾' },
+  { label: 'Volleyball', emoji: '🏐' },
+  { label: 'Boxing', emoji: '🥊' },
+  { label: 'Sober', emoji: '🥤' },
+  { label: 'Climbing', emoji: '🧗' },
+  { label: 'Football', emoji: '⚽' },
+  { label: 'Hiking', emoji: '⛰️' },
+  { label: 'Triathlon', emoji: '🏅' },
+  { label: 'Combat', emoji: '🥋' },
 ];
 
+export const getActivityEmoji = (label: string): string => {
+  const found = ACTIVITY_OPTIONS.find(
+    (a) => a.label.toLowerCase() === (label || '').trim().toLowerCase()
+  );
+  return found?.emoji || '✨';
+};
+
+const normalizeInitialActivities = (raw: string[]): string[] => {
+  return raw
+    .map((item) => {
+      const match = ACTIVITY_OPTIONS.find((a) => a.label.toLowerCase() === item.trim().toLowerCase());
+      return match ? match.label : item;
+    })
+    .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx);
+};
+
 export const Screen06Activities: React.FC<Screen06ActivitiesProps> = ({
-  initialSelected = ['RUNNING', 'TREKKING'],
+  initialSelected = ['Running', 'Trekking', 'Yoga'],
   onBack,
   onSubmit,
 }) => {
-  const [selected, setSelected] = useState<string[]>(initialSelected);
+  const [selected, setSelected] = useState<string[]>(() =>
+    normalizeInitialActivities(initialSelected)
+  );
+  const [query, setQuery] = useState('');
+
+  const filteredOptions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return ACTIVITY_OPTIONS;
+    return ACTIVITY_OPTIONS.filter((a) => a.label.toLowerCase().includes(q));
+  }, [query]);
 
   const toggleActivity = (act: string) => {
     if (selected.includes(act)) {
@@ -54,87 +96,87 @@ export const Screen06Activities: React.FC<Screen06ActivitiesProps> = ({
     }
   };
 
-  const handleContinue = () => {
-    if (selected.length === 0) return;
-    onSubmit(selected);
-  };
-
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="light-content" />
       <View style={styles.container}>
-        <StepHeader
+        <AuthOnboardingHeader
           currentStep={5}
           totalSteps={6}
           onBack={onBack}
+          rightText="Skip"
+          onRightPress={() => onSubmit(selected.length > 0 ? selected : ['Running'])}
         />
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           bounces={false}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {/* Headline: WHAT (cream) / MOVES YOU? (orange) */}
-          <View style={styles.titleContainer}>
-            <Text style={styles.titleCream}>WHAT</Text>
-            <Text style={styles.titleOrange}>MOVES YOU?</Text>
-          </View>
+          <OnboardingReveal index={0}>
+            <Text style={styles.title}>What moves you?</Text>
+            <Text style={styles.subtitle}>We&apos;ll suggest events you&apos;ll like.</Text>
+          </OnboardingReveal>
 
-          {/* Subtitle */}
-          <Text style={styles.subtitle}>
-            Pick as many as you like. We'll show these first on Discover.
-          </Text>
+          <OnboardingReveal index={1}>
+            <View style={styles.searchPill}>
+              <Ionicons name="search" size={16} color="#8E929B" style={{ marginRight: 8 }} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search"
+                placeholderTextColor="#5F6470"
+                value={query}
+                onChangeText={setQuery}
+              />
+            </View>
+          </OnboardingReveal>
 
-          {/* Activity Chips Grid */}
-          <View style={styles.chipsWrap}>
-            {ACTIVITIES.map((act) => {
-              const isSelected = selected.includes(act);
-              return (
-                <TouchableOpacity
-                  key={act}
-                  onPress={() => toggleActivity(act)}
-                  activeOpacity={0.85}
-                  style={[
-                    styles.chip,
-                    isSelected ? styles.chipSelected : styles.chipUnselected,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
-                >
-                  <Text
+          <OnboardingReveal index={2}>
+            <View style={styles.chipsWrap}>
+              {filteredOptions.map((item) => {
+                const isSelected = selected.includes(item.label);
+                return (
+                  <TouchableOpacity
+                    key={item.label}
+                    onPress={() => toggleActivity(item.label)}
+                    activeOpacity={0.85}
                     style={[
-                      styles.chipText,
-                      isSelected ? styles.chipTextSelected : styles.chipTextUnselected,
+                      styles.chip,
+                      isSelected ? styles.chipSelected : styles.chipUnselected,
                     ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
                   >
-                    {act}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+                    <Text style={styles.chipEmoji}>{item.emoji}</Text>
+                    <Text
+                      style={[
+                        styles.chipText,
+                        isSelected ? styles.chipTextSelected : styles.chipTextUnselected,
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </OnboardingReveal>
 
-          {/* Bottom Spacer */}
           <View style={styles.bottomSpacer} />
-
-          {/* Picked Counter */}
-          <View style={styles.counterRow}>
-            <Text style={styles.counterText}>
-              {selected.length} PICKED
-            </Text>
-          </View>
-
-          {/* Bottom Button */}
-          <View style={styles.buttonWrapper}>
-            <Button
-              title="CONTINUE →"
-              variant="cream"
-              onPress={handleContinue}
-              disabled={selected.length === 0}
-              size="lg"
-            />
-          </View>
         </ScrollView>
+
+        <View style={styles.bottomBar}>
+          <TouchableOpacity
+            onPress={() => onSubmit(selected.length > 0 ? selected : ['Running'])}
+            activeOpacity={0.88}
+            style={styles.primaryPill}
+            accessibilityRole="button"
+            accessibilityLabel="Next"
+          >
+            <Text style={styles.primaryPillText}>Next</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </SafeAreaView>
   );
@@ -143,89 +185,104 @@ export const Screen06Activities: React.FC<Screen06ActivitiesProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: '#0A0A0B',
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: '#0A0A0B',
   },
   scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 28,
+    paddingHorizontal: 20,
+    paddingBottom: 20,
   },
-  titleContainer: {
-    marginBottom: 8,
-  },
-  titleCream: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 44,
-    color: colors.cream,
-    textTransform: 'uppercase',
-  },
-  titleOrange: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 44,
-    color: colors.orange,
-    textTransform: 'uppercase',
+  title: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: '#FFFFFF',
+    textAlign: 'center',
+    marginBottom: 6,
   },
   subtitle: {
-    ...typography.body,
-    color: colors.mutedOnBlack,
-    marginBottom: 24,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14,
+    color: '#8E929B',
+    textAlign: 'center',
+    marginBottom: 18,
+  },
+  searchPill: {
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: '#15171C',
+    borderWidth: 1,
+    borderColor: '#242730',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    marginBottom: 18,
+  },
+  searchInput: {
+    flex: 1,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14,
+    color: '#FFFFFF',
+    padding: 0,
   },
   chipsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    justifyContent: 'center',
     gap: 10,
-    marginBottom: 20,
   },
   chip: {
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: radius.pill,
-    borderWidth: borders.ink,
-    borderColor: colors.black,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  chipSelected: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
+  chipUnselected: {
+    backgroundColor: '#15171C',
+    borderColor: '#262A34',
+  },
+  chipEmoji: {
+    fontSize: 15,
+  },
+  chipText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 13.5,
+  },
+  chipTextSelected: {
+    color: '#0A0A0B',
+  },
+  chipTextUnselected: {
+    color: '#FFFFFF',
+  },
+  bottomSpacer: {
+    height: 16,
+  },
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 24,
+  },
+  primaryPill: {
+    width: '100%',
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chipSelected: {
-    backgroundColor: colors.orange,
-  },
-  chipUnselected: {
-    backgroundColor: colors.cream,
-  },
-  chipText: {
-    fontFamily: fonts.display,
-    fontSize: 16,
-    letterSpacing: 0.6,
-    color: colors.black,
-    textTransform: 'uppercase',
-  },
-  chipTextSelected: {
-    color: colors.black,
-  },
-  chipTextUnselected: {
-    color: colors.black,
-  },
-  bottomSpacer: {
-    flex: 1,
-    minHeight: 30,
-  },
-  counterRow: {
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  counterText: {
-    fontFamily: fonts.display,
-    fontSize: 14,
-    letterSpacing: 1,
-    color: colors.cream,
-    textTransform: 'uppercase',
-  },
-  buttonWrapper: {
-    paddingTop: 4,
+  primaryPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#0A0A0B',
   },
 });

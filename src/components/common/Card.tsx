@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, StyleSheet, ViewStyle, TouchableOpacity } from 'react-native';
+import React, { useRef } from 'react';
+import { View, StyleSheet, ViewStyle, TouchableOpacity, Animated } from 'react-native';
 import { colors, borderRadius } from '../../theme';
 
 interface CardProps {
@@ -17,6 +17,9 @@ export const Card: React.FC<CardProps> = ({
   elevated = false,
   highlighted = false,
 }) => {
+  const scale = useRef(new Animated.Value(1)).current;
+  const opacity = useRef(new Animated.Value(1)).current;
+
   const containerStyle = [
     styles.card,
     elevated ? styles.elevated : null,
@@ -24,15 +27,51 @@ export const Card: React.FC<CardProps> = ({
     style,
   ];
 
+  const handlePressIn = () => {
+    Animated.parallel([
+      Animated.spring(scale, {
+        toValue: 0.975,
+        speed: 45,
+        bounciness: 0,
+        useNativeDriver: true,
+      }),
+      Animated.timing(opacity, {
+        toValue: 0.9,
+        duration: 80,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.parallel([
+      Animated.spring(scale, {
+        toValue: 1,
+        speed: 35,
+        bounciness: 4,
+        useNativeDriver: true,
+      }),
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 120,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
   if (onPress) {
     return (
-      <TouchableOpacity
-        activeOpacity={0.82}
-        onPress={onPress}
-        style={containerStyle}
-      >
-        {children}
-      </TouchableOpacity>
+      <Animated.View style={{ opacity, transform: [{ scale }] }}>
+        <TouchableOpacity
+          activeOpacity={0.96}
+          onPress={onPress}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          style={containerStyle}
+        >
+          {children}
+        </TouchableOpacity>
+      </Animated.View>
     );
   }
 

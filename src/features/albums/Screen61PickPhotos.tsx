@@ -6,204 +6,206 @@ import {
   TouchableOpacity,
   ScrollView,
   Dimensions,
+  Image,
+  ImageSourcePropType,
+  StatusBar,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Rect, Circle, Path, Line, G } from 'react-native-svg';
+import { ONBOARDING_COLORS, ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const GRID_COLS = 3;
-const ITEM_SIZE = (SCREEN_WIDTH - 32 - (GRID_COLS - 1) * 6) / GRID_COLS;
+const GRID_GAP = 6;
+const ITEM_SIZE = Math.floor((SCREEN_WIDTH - 36 - GRID_GAP * 2) / 3);
 
 export interface PickerMediaItem {
   id: string;
-  type: 'photo' | 'video';
-  duration?: string;
-  badgeLabel?: string;
-  bgType: 'runners' | 'pink_stick' | 'blue_mountain' | 'green_stick' | 'orange_trail' | 'runners_dark';
+  source: ImageSourcePropType;
+  disabledBadge?: string;
+  takenAt?: number;
 }
 
 export interface Screen61PickPhotosProps {
+  initialItems?: PickerMediaItem[];
   onBack: () => void;
   onProceedToAdd: (selectedIds: string[]) => void;
 }
 
-/**
- * Screen 61: Pick Photos (Today)
- * Media picker allowing attendees to select up to 10 photos and 3 videos from session day.
- */
 export const Screen61PickPhotos: React.FC<Screen61PickPhotosProps> = ({
+  initialItems = [],
   onBack,
   onProceedToAdd,
 }) => {
-  // Pre-selected IDs matching Figma Screen 61 (4 picked)
-  const [selectedIds, setSelectedIds] = useState<string[]>(['1', '3', '7', '8']);
+  const [tab, setTab] = useState<'today' | 'all'>('today');
+  const [items, setItems] = useState<PickerMediaItem[]>(initialItems);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  const mediaItems: PickerMediaItem[] = [
-    { id: '1', type: 'photo', bgType: 'runners' },
-    { id: '2', type: 'photo', bgType: 'runners_dark' },
-    { id: '3', type: 'photo', bgType: 'pink_stick' },
-    { id: '4', type: 'video', duration: '▶ 0:18', badgeLabel: '14s Fast', bgType: 'runners' },
-    { id: '5', type: 'photo', bgType: 'blue_mountain' },
-    { id: '6', type: 'photo', bgType: 'runners_dark' },
-    { id: '7', type: 'photo', bgType: 'runners' },
-    { id: '8', type: 'video', duration: '▶ 0:42', bgType: 'orange_trail' },
-    { id: '9', type: 'photo', bgType: 'green_stick' },
-    { id: '10', type: 'photo', bgType: 'orange_trail' },
-    { id: '11', type: 'photo', bgType: 'runners' },
-    { id: '12', type: 'photo', bgType: 'runners_dark' },
-    { id: '13', type: 'photo', bgType: 'green_stick' },
-    { id: '14', type: 'photo', bgType: 'runners' },
-    { id: '15', type: 'photo', bgType: 'runners_dark' },
-  ];
-
-  const toggleSelect = (id: string) => {
-    if (selectedIds.includes(id)) {
-      setSelectedIds(selectedIds.filter((item) => item !== id));
-    } else {
-      if (selectedIds.length >= 10) return;
-      setSelectedIds([...selectedIds, id]);
+  const handleChooseFromDevice = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) return;
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        selectionLimit: 25,
+        quality: 0.6,
+        base64: true,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const nowTs = Date.now();
+        const picked: PickerMediaItem[] = result.assets.map((asset, idx) => ({
+          id: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : (asset.uri || `media_${nowTs}_${idx}`),
+          source: { uri: asset.uri },
+          takenAt: nowTs,
+          disabledBadge:
+            asset.duration && asset.duration > 120000 ? 'Over 2 min' : undefined,
+        }));
+        setItems((prev) => {
+          const existingIds = new Set(prev.map((p) => p.id));
+          return [...picked.filter((p) => !existingIds.has(p.id)), ...prev];
+        });
+        setSelectedIds((prev) => [
+          ...prev,
+          ...picked
+            .filter((p) => !p.disabledBadge && !prev.includes(p.id))
+            .map((p) => p.id),
+        ]);
+      }
+    } catch (err) {
+      console.warn('[MEDIA] Photo picker error:', err);
     }
   };
 
+  const toggleItem = (item: PickerMediaItem) => {
+    if (item.disabledBadge) return;
+    setSelectedIds((prev) =>
+      prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id]
+    );
+  };
+
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const displayList =
+    tab === 'today'
+      ? items.filter((item) => !item.takenAt || item.takenAt >= startOfToday.getTime())
+      : [...items];
+
   return (
-    <View style={styles.container}>
-      {/* Top Header Bar */}
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
+
+      {/* Top Header */}
       <View style={styles.topBar}>
-        <TouchableOpacity
-          onPress={onBack}
-          style={styles.circleBackBtn}
-          activeOpacity={0.8}
-          accessibilityLabel="Back"
-        >
-          <Ionicons name="chevron-back" size={20} color="#08090C" />
+        <TouchableOpacity style={styles.darkCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="close" size={18} color={ONBOARDING_COLORS.textPrimary} />
         </TouchableOpacity>
-
-        <Text style={styles.headerTitle}>ADD TO FLASH ALBUM</Text>
-
-        <View style={{ width: 38 }} />
+        <Text style={styles.headerTitle}>Add to the album</Text>
+        <View style={styles.topSpacer} />
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        bounces={false}
-      >
-        {/* Title Stack: TODAY + Count */}
-        <View style={styles.titleRow}>
-          <Text style={styles.titleToday}>TODAY</Text>
-          <Text style={styles.titlePickedCount}>
-            {selectedIds.length > 0 ? `${selectedIds.length} PICKED` : '0 PICKED'}
+      {/* Segmented Control */}
+      <View style={styles.segmentWrap}>
+        <TouchableOpacity
+          style={[styles.segmentBtn, tab === 'today' && styles.segmentBtnActive]}
+          onPress={() => setTab('today')}
+          activeOpacity={0.85}
+        >
+          <Text style={[styles.segmentText, tab === 'today' && styles.segmentTextActive]}>
+            Today
           </Text>
-        </View>
+        </TouchableOpacity>
 
-        {/* Subtitle */}
-        <Text style={styles.subtitleText}>
-          Photos and videos from this morning. Select up to 10 photos and 3 videos.
-        </Text>
+        <TouchableOpacity
+          style={[styles.segmentBtn, tab === 'all' && styles.segmentBtnActive]}
+          onPress={() => setTab('all')}
+          activeOpacity={0.85}
+        >
+          <Text style={[styles.segmentText, tab === 'all' && styles.segmentTextActive]}>
+            All photos
+          </Text>
+        </TouchableOpacity>
+      </View>
 
-        {/* Media Grid */}
-        <View style={styles.mediaGrid}>
-          {mediaItems.map((item) => {
-            const isSelected = selectedIds.includes(item.id);
-            const selectionIndex = selectedIds.indexOf(item.id) + 1;
+      <Text style={styles.subtitle}>
+        Select up to 25 photos at a time. Photos added today show first under Today.
+      </Text>
 
-            return (
-              <TouchableOpacity
-                key={item.id}
-                onPress={() => toggleSelect(item.id)}
-                activeOpacity={0.85}
-                style={[
-                  styles.mediaGridItem,
-                  isSelected && styles.mediaGridItemSelected,
-                ]}
-              >
-                {/* Visual Content based on bgType */}
-                <Svg width={ITEM_SIZE} height={ITEM_SIZE} viewBox="0 0 100 100">
-                  {item.bgType === 'pink_stick' && (
-                    <>
-                      <Rect width="100" height="100" fill="#FFA1B2" />
-                      <Circle cx="38" cy="35" r="7" stroke="#08090C" strokeWidth="2.5" fill="none" />
-                      <Line x1="38" y1="42" x2="38" y2="70" stroke="#08090C" strokeWidth="3" />
-                      <Line x1="38" y1="52" x2="26" y2="44" stroke="#08090C" strokeWidth="2.5" />
-                      <Line x1="38" y1="52" x2="50" y2="46" stroke="#08090C" strokeWidth="2.5" />
-                      <Line x1="38" y1="70" x2="28" y2="90" stroke="#08090C" strokeWidth="3" />
-                      <Line x1="38" y1="70" x2="48" y2="90" stroke="#08090C" strokeWidth="3" />
-
-                      <Circle cx="68" cy="36" r="7" stroke="#08090C" strokeWidth="2.5" fill="none" />
-                      <Path d="M62,32 L76,32" stroke="#08090C" strokeWidth="3" />
-                      <Line x1="68" y1="43" x2="68" y2="72" stroke="#08090C" strokeWidth="3" />
-                      <Line x1="68" y1="72" x2="60" y2="90" stroke="#08090C" strokeWidth="3" />
-                      <Line x1="68" y1="72" x2="76" y2="90" stroke="#08090C" strokeWidth="3" />
-                    </>
-                  )}
-
-                  {item.bgType === 'blue_mountain' && (
-                    <>
-                      <Rect width="100" height="100" fill="#2563EB" />
-                      <Circle cx="50" cy="30" r="14" fill="#08090C" />
-                      <Path d="M-10,75 L45,45 L75,65 L100,50 L110,100 L-10,100 Z" fill="#FFF2DC" />
-                    </>
-                  )}
-
-                  {item.bgType === 'green_stick' && (
-                    <>
-                      <Rect width="100" height="100" fill="#22C55E" />
-                      <Circle cx="50" cy="50" r="18" stroke="#08090C" strokeWidth="3" fill="none" />
-                    </>
-                  )}
-
-                  {item.bgType === 'orange_trail' && (
-                    <>
-                      <Rect width="100" height="100" fill="#D97706" />
-                      <Path d="M0,70 L50,45 L100,70 L100,100 L0,100 Z" fill="#08090C" />
-                    </>
-                  )}
-
-                  {(item.bgType === 'runners' || item.bgType === 'runners_dark') && (
-                    <>
-                      <Rect width="100" height="100" fill="#181920" />
-                      <Circle cx="70" cy="30" r="14" fill="#FFF2DC" opacity="0.8" />
-                      <Path d="M0,64 Q50,54 100,64 L100,100 L0,100 Z" fill="#08090C" />
-                      <Circle cx="44" cy="54" r="3.5" fill="#FFF" />
-                      <Path d="M43,58 L46,68 L50,76" stroke="#FFF" strokeWidth="1.8" />
-                    </>
-                  )}
-                </Svg>
-
-                {/* Selection Circle Badge on Top Right */}
-                <View
-                  style={[
-                    styles.selectionCircle,
-                    isSelected ? styles.selectionCircleActive : styles.selectionCircleInactive,
-                  ]}
+      <ScrollView
+        style={styles.flexOne}
+        contentContainerStyle={styles.gridScroll}
+        showsVerticalScrollIndicator={false}
+      >
+        {displayList.length === 0 ? (
+          <View style={styles.emptyWrap}>
+            <Ionicons name="images-outline" size={34} color={ONBOARDING_COLORS.textSecondary} />
+            <Text style={styles.emptyTitle}>No photos selected yet</Text>
+            <Text style={styles.emptySub}>
+              Choose photos or videos from your device library to add to the album.
+            </Text>
+            <TouchableOpacity
+              style={styles.chooseLibraryBtn}
+              onPress={handleChooseFromDevice}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.chooseLibraryText}>Choose from library</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.grid}>
+            {displayList.map((item) => {
+              const isSelected = selectedIds.includes(item.id);
+              const isDisabled = Boolean(item.disabledBadge);
+              return (
+                <TouchableOpacity
+                  key={item.id}
+                  style={[styles.tile, isDisabled && { opacity: 0.7 }]}
+                  onPress={() => toggleItem(item)}
+                  activeOpacity={isDisabled ? 1 : 0.85}
                 >
-                  {isSelected && (
-                    <Text style={styles.selectionIndexText}>{selectionIndex}</Text>
-                  )}
-                </View>
+                  <Image source={item.source} style={styles.tileImg} resizeMode="cover" />
 
-                {/* Video Duration / Badge Label */}
-                {item.duration && (
-                  <View style={styles.videoDurationPill}>
-                    <Text style={styles.videoDurationText}>{item.duration}</Text>
-                  </View>
-                )}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+                  {!isDisabled && (
+                    <View style={styles.checkCornerWrap}>
+                      {isSelected ? (
+                        <View style={styles.checkSelected}>
+                          <Ionicons name="checkmark" size={13} color="#111214" />
+                        </View>
+                      ) : (
+                        <View style={styles.checkUnselected} />
+                      )}
+                    </View>
+                  )}
+
+                  {item.disabledBadge && (
+                    <View style={styles.overLimitBadge}>
+                      <Text style={styles.overLimitText}>{item.disabledBadge}</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
       </ScrollView>
 
-      {/* Floating Bottom Action Pill: ADD 4 → */}
-      <View style={styles.bottomBarContainer}>
+      <View style={styles.bottomBar}>
+        {displayList.length > 0 && (
+          <TouchableOpacity
+            style={[styles.chooseLibraryBtn, { marginTop: 0, marginBottom: 10, alignItems: 'center' }]}
+            onPress={handleChooseFromDevice}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.chooseLibraryText}>+ Select more from library</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
-          onPress={() => onProceedToAdd(selectedIds)}
-          style={[styles.addBtn, selectedIds.length === 0 && styles.addBtnDisabled]}
-          activeOpacity={0.88}
+          style={[styles.whitePillBtn, selectedIds.length === 0 && { opacity: 0.45 }]}
           disabled={selectedIds.length === 0}
+          onPress={() => onProceedToAdd(selectedIds)}
+          activeOpacity={0.88}
         >
-          <Text style={styles.addBtnText}>
-            ADD {selectedIds.length}  →
+          <Text style={styles.whitePillText}>
+            Add {selectedIds.length} {selectedIds.length === 1 ? 'photo' : 'photos'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -212,146 +214,181 @@ export const Screen61PickPhotos: React.FC<Screen61PickPhotosProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: {
+  flexOne: {
     flex: 1,
-    backgroundColor: '#08090C',
+  },
+  root: {
+    flex: 1,
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 52,
-    paddingBottom: 10,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 14,
   },
-  circleBackBtn: {
+  darkCircleBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: '#FFF2DC',
-    justifyContent: 'center',
+    backgroundColor: ONBOARDING_COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
+    justifyContent: 'center',
   },
   headerTitle: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 14,
-    color: '#FFF2DC',
-    letterSpacing: 0.8,
+    color: ONBOARDING_COLORS.textPrimary,
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 96,
+  topSpacer: {
+    width: 38,
   },
-  titleRow: {
+  segmentWrap: {
+    marginHorizontal: 18,
+    marginBottom: 12,
+    backgroundColor: '#16171C',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    padding: 4,
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    marginBottom: 6,
   },
-  titleToday: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 34,
-    color: '#FFF2DC',
-    letterSpacing: 0.6,
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  titlePickedCount: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 12,
-    color: '#FF6B00',
-    letterSpacing: 0.5,
+  segmentBtnActive: {
+    backgroundColor: ONBOARDING_COLORS.pillWhite,
   },
-  subtitleText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 11.5,
-    color: '#8E8E93',
-    lineHeight: 16,
-    marginBottom: 16,
+  segmentText: {
+    color: ONBOARDING_COLORS.textSecondary,
+    fontSize: 13.5,
+    fontFamily: ONBOARDING_FONTS.semibold,
   },
-  mediaGrid: {
+  segmentTextActive: {
+    color: ONBOARDING_COLORS.pillWhiteText,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  subtitle: {
+    paddingHorizontal: 18,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: ONBOARDING_COLORS.textSecondary,
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginBottom: 14,
+  },
+  gridScroll: {
+    paddingHorizontal: 18,
+    paddingBottom: 20,
+  },
+  grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: GRID_GAP,
   },
-  mediaGridItem: {
+  tile: {
     width: ITEM_SIZE,
     height: ITEM_SIZE,
-    borderRadius: 8,
+    borderRadius: 10,
     overflow: 'hidden',
+    backgroundColor: ONBOARDING_COLORS.surface,
     position: 'relative',
-    backgroundColor: '#161820',
   },
-  mediaGridItemSelected: {
-    borderWidth: 2.5,
-    borderColor: '#FF6B00',
-  },
-  selectionCircle: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  selectionCircleActive: {
-    backgroundColor: '#FF6B00',
-  },
-  selectionCircleInactive: {
-    backgroundColor: 'rgba(8, 9, 12, 0.4)',
-    borderWidth: 1.5,
-    borderColor: '#FFF2DC',
-  },
-  selectionIndexText: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 11,
-    color: '#08090C',
-  },
-  videoDurationPill: {
-    position: 'absolute',
-    bottom: 5,
-    left: 5,
-    backgroundColor: 'rgba(8, 9, 12, 0.75)',
-    paddingHorizontal: 6,
-    paddingVertical: 2.5,
-    borderRadius: 6,
-  },
-  videoDurationText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 9,
-    color: '#FFF2DC',
-    letterSpacing: 0.3,
-  },
-  bottomBarContainer: {
-    position: 'absolute',
-    bottom: 16,
-    left: 16,
-    right: 16,
-  },
-  addBtn: {
+  tileImg: {
     width: '100%',
-    height: 52,
-    backgroundColor: '#FFF2DC',
-    borderRadius: 26,
-    justifyContent: 'center',
+    height: '100%',
+  },
+  checkCornerWrap: {
+    position: 'absolute',
+    top: 7,
+    right: 7,
+  },
+  checkSelected: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 5,
+    justifyContent: 'center',
   },
-  addBtnDisabled: {
-    opacity: 0.5,
+  checkUnselected: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.75)',
+    backgroundColor: 'rgba(9,10,13,0.35)',
   },
-  addBtnText: {
-    fontFamily: 'Anton_400Regular',
+  overLimitBadge: {
+    position: 'absolute',
+    bottom: 6,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(9,10,13,0.88)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  overLimitText: {
+    color: '#F5F5F7',
+    fontSize: 10.5,
+    fontFamily: ONBOARDING_FONTS.semibold,
+  },
+  bottomBar: {
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 22,
+    backgroundColor: ONBOARDING_COLORS.bg,
+  },
+  whitePillBtn: {
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: ONBOARDING_COLORS.pillWhite,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  whitePillText: {
+    color: ONBOARDING_COLORS.pillWhiteText,
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  emptyWrap: {
+    paddingTop: 56,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    gap: 10,
+  },
+  emptyTitle: {
+    color: ONBOARDING_COLORS.textPrimary,
     fontSize: 16,
-    color: '#08090C',
-    letterSpacing: 0.8,
+    fontFamily: ONBOARDING_FONTS.bold,
+    marginTop: 6,
+  },
+  emptySub: {
+    color: ONBOARDING_COLORS.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+    fontFamily: ONBOARDING_FONTS.regular,
+  },
+  chooseLibraryBtn: {
+    marginTop: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 11,
+    borderRadius: 999,
+    backgroundColor: ONBOARDING_COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+  },
+  chooseLibraryText: {
+    color: ONBOARDING_COLORS.textPrimary,
+    fontSize: 13.5,
+    fontFamily: ONBOARDING_FONTS.semibold,
   },
 });

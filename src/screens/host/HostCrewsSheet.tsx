@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,14 +6,12 @@ import {
   Modal,
   TouchableOpacity,
   Pressable,
+  Animated,
+  Easing,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Rect } from 'react-native-svg';
-import {
-  colors,
-  typography,
-  radius,
-} from '../../theme/headliner';
+import { HOST_COLORS, HOST_FONTS } from './hostDesign';
+import { AnimatedPop } from '../../components/common/Motion';
 
 export interface HostCrewItem {
   id: string;
@@ -30,8 +28,29 @@ export interface HostCrewsSheetProps {
   crews?: HostCrewItem[];
   onClose: () => void;
   onSelectCrew: (crewId: string) => void;
+  onEditCrew?: (crewId: string) => void;
   onCreateAnotherCrew: () => void;
+  onViewAllCrews?: () => void;
+  onSwitchToGuest?: () => void;
 }
+
+const getInitials = (name: string): string => {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'AC';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+};
+
+const formatCrewName = (raw: string): string => {
+  const cleaned = raw.trim();
+  if (cleaned === cleaned.toUpperCase()) {
+    return cleaned
+      .split(/\s+/)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .join(' ');
+  }
+  return cleaned;
+};
 
 export const HostCrewsSheet: React.FC<HostCrewsSheetProps> = ({
   visible,
@@ -39,124 +58,210 @@ export const HostCrewsSheet: React.FC<HostCrewsSheetProps> = ({
   crews = [],
   onClose,
   onSelectCrew,
+  onEditCrew,
   onCreateAnotherCrew,
+  onViewAllCrews,
+  onSwitchToGuest,
 }) => {
+  const list = crews || [];
+  const resolvedActiveId = activeCrewId || list[0]?.id;
+
+  const backdropOpacity = useRef(new Animated.Value(0)).current;
+  const sheetTranslateY = useRef(new Animated.Value(48)).current;
+  const sheetScale = useRef(new Animated.Value(0.95)).current;
+  const sheetRotateX = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!visible) return;
+    backdropOpacity.setValue(0);
+    sheetTranslateY.setValue(48);
+    sheetScale.setValue(0.95);
+    sheetRotateX.setValue(1);
+    Animated.parallel([
+      Animated.timing(backdropOpacity, {
+        toValue: 1,
+        duration: 200,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(sheetTranslateY, {
+        toValue: 0,
+        duration: 280,
+        easing: Easing.bezier(0.16, 1, 0.3, 1),
+        useNativeDriver: true,
+      }),
+      Animated.spring(sheetScale, {
+        toValue: 1,
+        friction: 8,
+        tension: 120,
+        useNativeDriver: true,
+      }),
+      Animated.timing(sheetRotateX, {
+        toValue: 0,
+        duration: 290,
+        easing: Easing.bezier(0.16, 1, 0.3, 1),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [backdropOpacity, sheetRotateX, sheetScale, sheetTranslateY, visible]);
+
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <Pressable style={styles.modalOverlay} onPress={onClose}>
-        <Pressable
-          style={styles.sheetContainer}
-          onPress={(e) => e.stopPropagation()}
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
+      <View style={styles.modalOverlay}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.backdropFill, { opacity: backdropOpacity }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        </Animated.View>
+        <Animated.View
+          style={[
+            styles.sheetContainer,
+            {
+              transform: [
+                { perspective: 1000 },
+                { translateY: sheetTranslateY },
+                {
+                  rotateX: sheetRotateX.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ['0deg', '12deg'],
+                  }),
+                },
+                { scale: sheetScale },
+              ],
+            },
+          ]}
         >
-          {/* Top Drag Handle */}
           <View style={styles.handleBar} />
 
-          {/* Header Row: Title & Close Button */}
           <View style={styles.headerRow}>
-            <Text style={styles.headerTitle}>YOUR CREWS</Text>
+            <Text style={styles.headerTitle}>Your crews</Text>
             <TouchableOpacity
               onPress={onClose}
               style={styles.closeBtnCircle}
-              activeOpacity={0.8}
+              activeOpacity={0.82}
               accessibilityRole="button"
               accessibilityLabel="Close your crews sheet"
             >
-              <Ionicons name="close" size={20} color={colors.cream} />
+              <Ionicons name="close" size={19} color={HOST_COLORS.paper} />
             </TouchableOpacity>
           </View>
 
-          {/* Crews List */}
-          <View style={styles.crewsList}>
-            {crews && crews.length > 0 ? (
-              crews.map((crew) => {
-                const isSelected = crew.id === activeCrewId;
-
-                return (
-                  <TouchableOpacity
-                    key={crew.id}
-                    onPress={() => onSelectCrew(crew.id)}
-                    activeOpacity={0.85}
-                    style={[
-                      styles.crewCard,
-                      isSelected
-                        ? styles.crewCardSelected
-                        : styles.crewCardUnselected,
-                    ]}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: isSelected }}
-                    accessibilityLabel={`${crew.name}. ${crew.subtitle}`}
-                  >
-                    {/* Crew Badge Logo */}
-                    {crew.type === 'checker' ? (
-                      <View style={styles.checkerLogoBox}>
-                        <Svg width={30} height={30} viewBox="0 0 30 30">
-                          {/* 3x3 quincunx pattern matching reference screenshot */}
-                          <Rect x="1" y="1" width="8.5" height="8.5" rx="1.8" fill={colors.black} />
-                          <Rect x="20.5" y="1" width="8.5" height="8.5" rx="1.8" fill={colors.black} />
-                          <Rect x="10.75" y="10.75" width="8.5" height="8.5" rx="1.8" fill={colors.black} />
-                          <Rect x="1" y="20.5" width="8.5" height="8.5" rx="1.8" fill={colors.black} />
-                          <Rect x="20.5" y="20.5" width="8.5" height="8.5" rx="1.8" fill={colors.black} />
-                        </Svg>
-                      </View>
-                    ) : (
-                      <View style={styles.tribeLogoBox}>
-                        <Text style={styles.tribeLogoLetter}>T</Text>
-                      </View>
-                    )}
-
-                    {/* Crew Text Column */}
-                    <View style={styles.crewTextCol}>
-                      <Text style={styles.crewNameText}>{crew.name}</Text>
-                      <Text style={styles.crewSubtitleText}>{crew.subtitle}</Text>
-                    </View>
-
-                    {/* Checkmark circle if selected */}
-                    {isSelected && (
-                      <View style={styles.checkCircleBlack}>
-                        <Ionicons
-                          name="checkmark"
-                          size={16}
-                          color={colors.cream}
-                        />
-                      </View>
-                    )}
-                  </TouchableOpacity>
-                );
-              })
-            ) : (
-              <View style={{ paddingVertical: 18, alignItems: 'center' }}>
-                <Text style={[styles.headerTitle, { fontSize: 16, color: colors.cream, marginBottom: 6 }]}>NO CREWS YET</Text>
-                <Text style={{ fontFamily: typography.info.fontFamily, color: colors.dimOnBlack, fontSize: 13, textAlign: 'center' }}>
-                  Create your crew to organize events and build your community.
-                </Text>
+          {onViewAllCrews && list.length > 0 && (
+            <TouchableOpacity
+              onPress={() => {
+                onClose();
+                onViewAllCrews();
+              }}
+              activeOpacity={0.86}
+              style={styles.allCrewsRow}
+            >
+              <View style={styles.allCrewsIcon}>
+                <Ionicons name="layers-outline" size={18} color={HOST_COLORS.paper} />
               </View>
-            )}
+              <View style={styles.crewCopy}>
+                <Text style={styles.allCrewsTitle}>All crews together</Text>
+                <Text style={styles.allCrewsSub}>Events and money from all your crews</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={17} color={HOST_COLORS.grey} />
+            </TouchableOpacity>
+          )}
+
+          <View style={styles.crewsList}>
+            {list.map((crew) => {
+              const isSelected = crew.id === resolvedActiveId;
+              const initials = getInitials(crew.name);
+              const subText =
+                crew.role === 'owner'
+                  ? `Owner · ${crew.eventsCount ?? 0} ${crew.eventsCount === 1 ? 'event' : 'events'} live`
+                  : 'Co-host · Check-in & roster';
+
+              return (
+                <TouchableOpacity
+                  key={crew.id}
+                  onPress={() => onSelectCrew(crew.id)}
+                  activeOpacity={0.86}
+                  style={[styles.crewCard, isSelected && styles.crewCardActive]}
+                >
+                  <View style={[styles.badgeCircle, isSelected && styles.badgeCircleActive]}>
+                    <Text style={[styles.badgeText, isSelected && styles.badgeTextActive]}>
+                      {initials}
+                    </Text>
+                  </View>
+
+                  <View style={styles.crewCopy}>
+                    <Text style={[styles.crewName, isSelected && { color: HOST_COLORS.black }]}>
+                      {formatCrewName(crew.name)}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.crewSub,
+                        isSelected && { color: HOST_COLORS.greyOnPaper },
+                      ]}
+                    >
+                      {subText}
+                    </Text>
+                  </View>
+
+                  {crew.role === 'owner' && onEditCrew && (
+                    <TouchableOpacity
+                      onPress={(e) => {
+                        e?.stopPropagation?.();
+                        onClose();
+                        onEditCrew(crew.id);
+                      }}
+                      activeOpacity={0.8}
+                      style={[
+                        styles.editCrewPill,
+                        isSelected && { backgroundColor: 'rgba(10,10,11,0.10)' },
+                      ]}
+                      accessibilityLabel={`Edit ${crew.name}`}
+                    >
+                      <Ionicons
+                        name="pencil-outline"
+                        size={14}
+                        color={isSelected ? HOST_COLORS.black : HOST_COLORS.paper}
+                      />
+                    </TouchableOpacity>
+                  )}
+
+                  {isSelected ? (
+                    <AnimatedPop triggerKey={crew.id} style={styles.checkCircle}>
+                      <Ionicons name="checkmark" size={13} color={HOST_COLORS.paper} />
+                    </AnimatedPop>
+                  ) : (
+                    <View style={styles.radioOuter} />
+                  )}
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
-          {/* "+ Create another crew" Outlined Pill Button */}
           <TouchableOpacity
             onPress={onCreateAnotherCrew}
-            activeOpacity={0.8}
-            style={styles.createAnotherBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Create another crew"
+            activeOpacity={0.86}
+            style={styles.addCrewBtn}
           >
-            <Text style={styles.createAnotherBtnText}>
-              + Create another crew
-            </Text>
+            <Ionicons name="add" size={18} color={HOST_COLORS.paper} />
+            <Text style={styles.addCrewText}>Add another crew or club</Text>
           </TouchableOpacity>
 
-          {/* Footer Subtext */}
-          <Text style={styles.footerCaption}>
-            As a co-host you only see the tools the owner gave you.
-          </Text>
-        </Pressable>
-      </Pressable>
+          {onSwitchToGuest ? (
+            <TouchableOpacity
+              onPress={() => {
+                onClose();
+                onSwitchToGuest();
+              }}
+              activeOpacity={0.8}
+              style={styles.switchGuestBtn}
+            >
+              <Ionicons name="swap-horizontal-outline" size={16} color={HOST_COLORS.grey} />
+              <Text style={styles.switchGuestText}>Switch to guest</Text>
+            </TouchableOpacity>
+          ) : (
+            <Text style={styles.footerNote}>
+              As a co-host you only see the tools the owner gave you.
+            </Text>
+          )}
+        </Animated.View>
+      </View>
     </Modal>
   );
 };
@@ -164,140 +269,189 @@ export const HostCrewsSheet: React.FC<HostCrewsSheetProps> = ({
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.78)',
     justifyContent: 'flex-end',
   },
+  backdropFill: {
+    backgroundColor: 'rgba(0,0,0,0.62)',
+  },
   sheetContainer: {
-    backgroundColor: colors.cream,
+    backgroundColor: HOST_COLORS.card,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingTop: 12,
-    paddingBottom: 32,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    paddingBottom: 28,
+    borderTopWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
   },
   handleBar: {
-    width: 44,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: '#C5BBA7',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#3A3B40',
     alignSelf: 'center',
-    marginBottom: 18,
+    marginBottom: 14,
   },
   headerRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    justifyContent: 'space-between',
+    marginBottom: 14,
   },
   headerTitle: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 34,
-    lineHeight: 36,
-    color: colors.black,
-    letterSpacing: 0.5,
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 26,
+    color: HOST_COLORS.paper,
   },
   closeBtnCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.black,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#262629',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  crewsList: {
-    gap: 12,
-  },
-  crewCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+  allCrewsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  crewCardSelected: {
-    borderWidth: 1.5,
-    borderColor: colors.black,
-  },
-  crewCardUnselected: {
+    backgroundColor: '#262629',
     borderWidth: 1,
-    borderColor: '#D8CEBC',
+    borderColor: 'rgba(255,255,255,0.10)',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    marginBottom: 12,
   },
-  checkerLogoBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: colors.orange,
-    marginRight: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  tribeLogoBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: '#2DB56A',
+  allCrewsIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#323236',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 14,
+    marginRight: 12,
   },
-  tribeLogoLetter: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 26,
-    color: colors.black,
-    lineHeight: 28,
+  allCrewsTitle: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 14.5,
+    color: HOST_COLORS.paper,
   },
-  crewTextCol: {
-    flex: 1,
+  allCrewsSub: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 12,
+    color: HOST_COLORS.grey,
+    marginTop: 2,
   },
-  crewNameText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 20,
-    lineHeight: 22,
-    color: colors.black,
-    letterSpacing: 0.4,
-    marginBottom: 3,
+  crewsList: {
+    gap: 10,
+    marginBottom: 12,
   },
-  crewSubtitleText: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 12.5,
-    color: '#666666',
-  },
-  checkCircleBlack: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: colors.black,
+  crewCard: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 10,
-  },
-  createAnotherBtn: {
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: colors.black,
-    borderRadius: radius.pill,
+    backgroundColor: '#262629',
+    borderRadius: 18,
+    paddingHorizontal: 14,
     paddingVertical: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+  },
+  crewCardActive: {
+    backgroundColor: HOST_COLORS.paper,
+    borderColor: HOST_COLORS.paper,
+  },
+  badgeCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#323236',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 14,
-    marginBottom: 16,
+    marginRight: 12,
   },
-  createAnotherBtnText: {
-    fontFamily: typography.bodyStrong.fontFamily,
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: colors.black,
+  badgeCircleActive: {
+    backgroundColor: HOST_COLORS.black,
   },
-  footerCaption: {
-    fontFamily: typography.info.fontFamily,
+  badgeText: {
+    fontFamily: HOST_FONTS.bold,
     fontSize: 12.5,
-    lineHeight: 18,
-    color: '#746D5F',
+    color: HOST_COLORS.paper,
+  },
+  badgeTextActive: {
+    color: HOST_COLORS.paper,
+  },
+  crewCopy: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  crewName: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 14.5,
+    color: HOST_COLORS.paper,
+  },
+  crewSub: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 12,
+    color: HOST_COLORS.grey,
+    marginTop: 2,
+  },
+  editCrewPill: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#323236',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+  },
+  checkCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: HOST_COLORS.black,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioOuter: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: HOST_COLORS.greyDim,
+  },
+  addCrewBtn: {
+    height: 54,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(255,255,255,0.20)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+  addCrewText: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 14.5,
+    color: HOST_COLORS.paper,
+  },
+  switchGuestBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 10,
+  },
+  switchGuestText: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 13.5,
+    color: HOST_COLORS.grey,
+  },
+  footerNote: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 12,
+    color: HOST_COLORS.greyDim,
     textAlign: 'center',
-    paddingHorizontal: 8,
   },
 });

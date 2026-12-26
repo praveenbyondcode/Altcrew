@@ -7,7 +7,7 @@ import { AltEvent, Community } from '../../types';
 import { communityService } from '../../services/communityService';
 import { useApp } from '../../store/AppContext';
 import { openOfficialInstagram } from '../../services/instagramService';
-import { Alert } from 'react-native';
+import { whatsappService, ALTCREW_OFFICIAL_WHATSAPP } from '../../services/whatsappService';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 interface Screen18CommunityProps {
@@ -80,23 +80,18 @@ export const Screen18Community: React.FC<Screen18CommunityProps> = ({
     }
   };
 
-  // Find all events for this community
+  // Find all events strictly for this unique community ID
   const communityEvents = events.filter(
-    (e) =>
-      e.communityId === targetId ||
-      e.communityId === community.id ||
-      (community.handle && e.communityId?.toLowerCase().includes(community.handle.toLowerCase().replace('@', ''))) ||
-      (e.communityName && e.communityName.toLowerCase() === community.name.toLowerCase())
+    (e) => Boolean(community.id && e.communityId === community.id) || Boolean(targetId && e.communityId === targetId)
   );
   const displayEvents = communityEvents;
 
   const initialLetter = community.name.trim().charAt(0).toUpperCase();
 
   const handleWhatsApp = () => {
-    Alert.alert(
-      'Community Group',
-      `Joining ${community.name} verified WhatsApp group for weekly route drops and pace discussions.`
-    );
+    const inviteUrl = community.whatsappGroupUrl || ALTCREW_OFFICIAL_WHATSAPP.COMMUNITY_INVITE;
+    const text = `Hi ${community.name}, I would love to join your verified community WhatsApp group for weekly sessions!`;
+    void whatsappService.openCommunityGroup(inviteUrl, text);
   };
 
   return (

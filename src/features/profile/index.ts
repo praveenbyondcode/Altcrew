@@ -1,4 +1,3 @@
-export * from './ProfileScreen';
 export * from './Screen70YouTab';
 export * from './Screen75EditProfile';
 export * from './Screen76LogoutSheet';
@@ -7,3 +6,4 @@ export * from './NotificationsScreen';
 export * from './PrivacyScreen';
 export * from './DeleteAccountModal';
 export * from './Screen20AccountDeleted';
+export * from './WalletScreen';

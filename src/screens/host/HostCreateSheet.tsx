@@ -8,21 +8,17 @@ import {
   Pressable,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  typography,
-  radius,
-  borders,
-} from '../../theme/headliner';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG } from '../../features/tickets/BookingConfirmationViews';
 
 export interface HostCreateSheetProps {
   visible: boolean;
   onClose: () => void;
   onCreateEvent: () => void;
   onCreateMembership: () => void;
-  onBroadcast: () => void;
-  onAddCoHost: () => void;
-  onCreateAnotherCrew: () => void;
+  onBroadcast?: () => void;
+  onAddCoHost?: () => void;
+  onCreateAnotherCrew?: () => void;
 }
 
 export const HostCreateSheet: React.FC<HostCreateSheetProps> = ({
@@ -30,8 +26,6 @@ export const HostCreateSheet: React.FC<HostCreateSheetProps> = ({
   onClose,
   onCreateEvent,
   onCreateMembership,
-  onBroadcast,
-  onAddCoHost,
   onCreateAnotherCrew,
 }) => {
   return (
@@ -43,125 +37,82 @@ export const HostCreateSheet: React.FC<HostCreateSheetProps> = ({
     >
       <Pressable style={styles.overlay} onPress={onClose}>
         <Pressable style={styles.sheetContainer} onPress={(e) => e.stopPropagation()}>
-          {/* Drag Handle */}
           <View style={styles.handleBar} />
 
-          {/* Header Row */}
           <View style={styles.headerRow}>
-            <View>
-              <Text style={styles.headerTitle}>WHAT DO YOU</Text>
-              <Text style={styles.headerTitle}>WANT TO CREATE?</Text>
-            </View>
-
+            <Text style={styles.headerTitle}>What do you want to create?</Text>
             <TouchableOpacity
               onPress={onClose}
               style={styles.closeBtn}
-              activeOpacity={0.8}
+              activeOpacity={0.82}
               accessibilityRole="button"
               accessibilityLabel="Close create sheet"
             >
-              <Ionicons name="close" size={20} color={colors.cream} />
+              <Ionicons name="close" size={19} color="#111214" />
             </TouchableOpacity>
           </View>
 
-          {/* Two Big Action Cards */}
-          <View style={styles.cardsRow}>
-            {/* 1. EVENT Card (Black) */}
-            <TouchableOpacity
-              onPress={() => {
-                onClose();
-                onCreateEvent();
-              }}
-              activeOpacity={0.85}
-              style={styles.eventCard}
-            >
-              <View style={styles.eventIconBox}>
-                <Ionicons name="image" size={24} color="#FFFFFF" />
-              </View>
-              <Text style={styles.eventCardTitle}>EVENT</Text>
-              <Text style={styles.eventCardSub}>
-                Run, ride, trek, yoga. Free or paid.
-              </Text>
-            </TouchableOpacity>
+          {/* Option 1: Event (Black Card) */}
+          <TouchableOpacity
+            onPress={() => {
+              onClose();
+              onCreateEvent();
+            }}
+            activeOpacity={0.88}
+            style={styles.eventCard}
+          >
+            <View style={styles.iconWrapDark}>
+              <Ionicons name="calendar-outline" size={21} color="#FFFFFF" />
+            </View>
+            <View style={styles.copyCol}>
+              <Text style={styles.eventCardTitle}>Event</Text>
+              <Text style={styles.eventCardSub}>Run, ride, trek, yoga. Free or paid.</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#9A9994" />
+          </TouchableOpacity>
 
-            {/* 2. MEMBERSHIP Card (Cream) */}
-            <TouchableOpacity
-              onPress={() => {
-                onClose();
-                onCreateMembership();
-              }}
-              activeOpacity={0.85}
-              style={styles.membershipCard}
-            >
-              <View style={styles.membershipIconBox}>
-                <Ionicons name="ticket" size={24} color={colors.black} />
-              </View>
-              <Text style={styles.membershipCardTitle}>MEMBERSHIP</Text>
+          {/* Option 2: Membership (White Card) */}
+          <TouchableOpacity
+            onPress={() => {
+              onClose();
+              onCreateMembership();
+            }}
+            activeOpacity={0.86}
+            style={styles.membershipCard}
+          >
+            <View style={styles.iconWrapLight}>
+              <Ionicons name="star-outline" size={21} color="#111214" />
+            </View>
+            <View style={styles.copyCol}>
+              <Text style={styles.membershipCardTitle}>Membership</Text>
               <Text style={styles.membershipCardSub}>
                 A monthly plan with perks for regulars.
               </Text>
-            </TouchableOpacity>
-          </View>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#6D6C67" />
+          </TouchableOpacity>
 
-          {/* List of 3 Actions */}
-          <View style={styles.actionList}>
-            {/* Broadcast */}
-            <TouchableOpacity
-              onPress={() => {
-                onClose();
-                onBroadcast();
-              }}
-              activeOpacity={0.8}
-              style={styles.actionRow}
-            >
-              <View style={styles.actionIconCircle}>
-                <Ionicons name="notifications" size={17} color={colors.cream} />
-              </View>
-              <View style={styles.actionTextCol}>
-                <Text style={styles.actionTitle}>BROADCAST</Text>
-                <Text style={styles.actionSub}>One message to all your members</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.black} />
-            </TouchableOpacity>
-
-            {/* Add Co-Host */}
-            <TouchableOpacity
-              onPress={() => {
-                onClose();
-                onAddCoHost();
-              }}
-              activeOpacity={0.8}
-              style={styles.actionRow}
-            >
-              <View style={styles.actionIconCircle}>
-                <Ionicons name="person" size={17} color={colors.cream} />
-              </View>
-              <View style={styles.actionTextCol}>
-                <Text style={styles.actionTitle}>ADD A CO-HOST</Text>
-                <Text style={styles.actionSub}>Let someone help run your events</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.black} />
-            </TouchableOpacity>
-
-            {/* Create Another Crew */}
+          {onCreateAnotherCrew && (
             <TouchableOpacity
               onPress={() => {
                 onClose();
                 onCreateAnotherCrew();
               }}
-              activeOpacity={0.8}
-              style={styles.actionRow}
+              activeOpacity={0.86}
+              style={[styles.membershipCard, { marginTop: 10 }]}
             >
-              <View style={styles.actionIconCircle}>
-                <Ionicons name="compass" size={17} color={colors.cream} />
+              <View style={styles.iconWrapLight}>
+                <Ionicons name="people-outline" size={21} color="#111214" />
               </View>
-              <View style={styles.actionTextCol}>
-                <Text style={styles.actionTitle}>CREATE ANOTHER CREW</Text>
-                <Text style={styles.actionSub}>Switch between crews from Home</Text>
+              <View style={styles.copyCol}>
+                <Text style={styles.membershipCardTitle}>New crew</Text>
+                <Text style={styles.membershipCardSub}>
+                  Start another athletic community or club.
+                </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.black} />
+              <Ionicons name="chevron-forward" size={18} color="#6D6C67" />
             </TouchableOpacity>
-          </View>
+          )}
         </Pressable>
       </Pressable>
     </Modal>
@@ -171,144 +122,105 @@ export const HostCreateSheet: React.FC<HostCreateSheetProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: 'rgba(0,0,0,0.48)',
     justifyContent: 'flex-end',
   },
   sheetContainer: {
-    backgroundColor: colors.cream,
+    backgroundColor: STONE_BG,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    borderTopWidth: borders.standard,
-    borderLeftWidth: borders.standard,
-    borderRightWidth: borders.standard,
-    borderColor: colors.black,
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingTop: 12,
-    paddingBottom: 36,
+    paddingBottom: 28,
   },
   handleBar: {
-    width: 44,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: '#C5BBA7',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#C4C2BA',
     alignSelf: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   headerRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 20,
+    marginBottom: 16,
   },
   headerTitle: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 26,
-    lineHeight: 28,
-    color: colors.black,
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 22,
+    color: '#111214',
+    flex: 1,
+    paddingRight: 10,
   },
   closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.black,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cardsRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 20,
-  },
-  eventCard: {
-    flex: 1,
-    backgroundColor: colors.black,
-    borderRadius: radius.card,
-    padding: 14,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
-  },
-  eventIconBox: {
-    width: 52,
-    height: 52,
-    borderRadius: 10,
-    backgroundColor: colors.cobalt,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  eventCardTitle: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 20,
-    color: colors.cream,
-    marginBottom: 4,
-  },
-  eventCardSub: {
-    ...typography.caption,
-    fontSize: 11,
-    lineHeight: 15,
-    color: colors.mutedOnBlack,
-  },
-  membershipCard: {
-    flex: 1,
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    padding: 14,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
-  },
-  membershipIconBox: {
-    width: 52,
-    height: 52,
-    borderRadius: 10,
-    backgroundColor: '#FF9BB2',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  membershipCardTitle: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 20,
-    color: colors.black,
-    marginBottom: 4,
-  },
-  membershipCardSub: {
-    ...typography.caption,
-    fontSize: 11,
-    lineHeight: 15,
-    color: '#555555',
-  },
-  actionList: {
-    borderTopWidth: 1,
-    borderTopColor: '#D8CEBC',
-    paddingTop: 12,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-  },
-  actionIconCircle: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: colors.black,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  eventCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0F1012',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    marginBottom: 10,
+  },
+  membershipCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+  },
+  iconWrapDark: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.1)',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 14,
   },
-  actionTextCol: {
+  iconWrapLight: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: STONE_BG,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 14,
+  },
+  copyCol: {
     flex: 1,
+    paddingRight: 8,
   },
-  actionTitle: {
-    fontFamily: typography.chip.fontFamily,
-    fontSize: 14,
-    color: colors.black,
-    letterSpacing: 0.5,
+  eventCardTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#FFFFFF',
   },
-  actionSub: {
-    ...typography.caption,
-    fontSize: 12,
-    color: '#666666',
+  eventCardSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    color: '#9A9994',
+    marginTop: 2,
+  },
+  membershipCardTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#111214',
+  },
+  membershipCardSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    color: '#7A7974',
     marginTop: 2,
   },
 });

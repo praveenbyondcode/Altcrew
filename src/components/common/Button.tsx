@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   TouchableOpacity,
   Text,
@@ -7,6 +7,7 @@ import {
   ViewStyle,
   TextStyle,
   View,
+  Animated,
 } from 'react-native';
 import { colors, typography, borderRadius } from '../../theme';
 
@@ -35,6 +36,41 @@ export const Button: React.FC<ButtonProps> = ({
   style,
   textStyle,
 }) => {
+  const pressScale = useRef(new Animated.Value(1)).current;
+  const pressOpacity = useRef(new Animated.Value(1)).current;
+
+  const handlePressIn = () => {
+    Animated.parallel([
+      Animated.spring(pressScale, {
+        toValue: 0.97,
+        useNativeDriver: true,
+        speed: 45,
+        bounciness: 0,
+      }),
+      Animated.timing(pressOpacity, {
+        toValue: 0.88,
+        duration: 80,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.parallel([
+      Animated.spring(pressScale, {
+        toValue: 1,
+        useNativeDriver: true,
+        speed: 35,
+        bounciness: 4,
+      }),
+      Animated.timing(pressOpacity, {
+        toValue: 1,
+        duration: 120,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
   const getButtonStyles = (): ViewStyle[] => {
     const list: ViewStyle[] = [styles.base];
 
@@ -51,7 +87,6 @@ export const Button: React.FC<ButtonProps> = ({
     else if (variant === 'danger') list.push(styles.danger);
 
     if (disabled || loading) list.push(styles.disabled);
-    if (style) list.push(style);
 
     return list;
   };
@@ -75,25 +110,37 @@ export const Button: React.FC<ButtonProps> = ({
   };
 
   return (
-    <TouchableOpacity
-      onPress={onPress}
-      disabled={disabled || loading}
-      activeOpacity={0.75}
-      style={getButtonStyles()}
+    <Animated.View
+      style={[
+        style,
+        {
+          opacity: pressOpacity,
+          transform: [{ scale: pressScale }],
+        },
+      ]}
     >
-      {loading ? (
-        <ActivityIndicator
-          size="small"
-          color={variant === 'primary' ? colors.textInverse : colors.primary}
-        />
-      ) : (
-        <View style={styles.contentRow}>
-          {leftIcon && <View style={styles.leftIconWrapper}>{leftIcon}</View>}
-          <Text style={getTextStyles()}>{title}</Text>
-          {rightIcon && <View style={styles.rightIconWrapper}>{rightIcon}</View>}
-        </View>
-      )}
-    </TouchableOpacity>
+      <TouchableOpacity
+        onPress={onPress}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        disabled={disabled || loading}
+        activeOpacity={0.92}
+        style={getButtonStyles()}
+      >
+        {loading ? (
+          <ActivityIndicator
+            size="small"
+            color={variant === 'primary' ? colors.textInverse : colors.primary}
+          />
+        ) : (
+          <View style={styles.contentRow}>
+            {leftIcon && <View style={styles.leftIconWrapper}>{leftIcon}</View>}
+            <Text style={getTextStyles()}>{title}</Text>
+            {rightIcon && <View style={styles.rightIconWrapper}>{rightIcon}</View>}
+          </View>
+        )}
+      </TouchableOpacity>
+    </Animated.View>
   );
 };
 

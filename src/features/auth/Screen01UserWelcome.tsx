@@ -1,18 +1,334 @@
-import React from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
-  SafeAreaView,
   StatusBar,
   TouchableOpacity,
+  Image,
   useWindowDimensions,
-} from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import Svg, { Rect, Circle, Polygon, Path, Line, G } from "react-native-svg";
-import { colors, fonts } from "../../theme/headliner";
-import { AltCrewLogo, Button } from "../../components/headliner";
+  Animated,
+  Pressable,
+  Easing,
+  ImageSourcePropType,
+  Platform,
+  ScrollView,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
+import { ONBOARDING_COLORS, ONBOARDING_FONTS } from './AuthOnboardingHeader';
+import { useReduceMotion } from './OnboardingMotion';
+
+const AltCrewWordmarkImg = require('../../../assets/altcrew_wordmark.png');
+const JoinEventsPosterImg = require('../../../assets/runner_sunrise_bg.jpg');
+const FanPoster1 = require('../../../assets/discover_poster_1.jpg');
+const FanPoster2 = require('../../../assets/host_welcome_hero.jpg');
+const FanPoster3 = require('../../../assets/discover_poster_3.jpg');
+
+export type RoleLandingChoice = 'join' | 'host';
+
+export interface Screen00RoleLandingProps {
+  initialRole?: RoleLandingChoice;
+  onBack?: () => void;
+  onContinue: (choice: RoleLandingChoice) => void;
+}
+
+export const Screen00RoleLanding: React.FC<Screen00RoleLandingProps> = ({
+  onBack,
+  onContinue,
+}) => {
+  const insets = useSafeAreaInsets();
+
+  return (
+    <View style={roleStyles.root}>
+      <StatusBar barStyle="light-content" />
+
+      {/* Top Half (flex: 1.08) — Join Events */}
+      <TouchableOpacity
+        activeOpacity={0.95}
+        onPress={() => onContinue('join')}
+        style={roleStyles.topHalf}
+        accessibilityRole="button"
+        accessibilityLabel="Join events"
+      >
+        <Image source={JoinEventsPosterImg} style={roleStyles.topBgImage} resizeMode="cover" />
+        <Svg
+          width="100%"
+          height="100%"
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+          pointerEvents="none"
+        >
+          <Defs>
+            <LinearGradient id="roleTopScrim" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0%" stopColor="#0A0A0B" stopOpacity="0.48" />
+              <Stop offset="45%" stopColor="#0A0A0B" stopOpacity="0.22" />
+              <Stop offset="100%" stopColor="#0A0A0B" stopOpacity="0.92" />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#roleTopScrim)" />
+        </Svg>
+
+        {/* Top Bar Overlay */}
+        <View style={[roleStyles.topHeaderBar, { paddingTop: Math.max(insets.top + 8, 14) }]}>
+          <TouchableOpacity
+            onPress={(e) => {
+              e?.stopPropagation?.();
+              onBack?.();
+            }}
+            activeOpacity={0.82}
+            style={roleStyles.frostedBackBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <Ionicons name="chevron-back" size={20} color="#FFFFFF" />
+          </TouchableOpacity>
+          <Text style={roleStyles.topBarTitle}>How will you use altcrew?</Text>
+          <View style={{ width: 40 }} />
+        </View>
+
+        <View style={roleStyles.halfBottomRow}>
+          <View style={roleStyles.halfCopyCol}>
+            <Text style={roleStyles.topTitle}>Join events</Text>
+            <Text style={roleStyles.topSub}>
+              Find one near you and see how many at your pace are going
+            </Text>
+          </View>
+          <View style={roleStyles.whiteCircleArrow}>
+            <Ionicons name="arrow-forward" size={22} color="#0A0A0B" />
+          </View>
+        </View>
+      </TouchableOpacity>
+
+      {/* Bottom Half (flex: 0.92) — Host Events */}
+      <TouchableOpacity
+        activeOpacity={0.95}
+        onPress={() => onContinue('host')}
+        style={[roleStyles.bottomHalf, { paddingBottom: Math.max(insets.bottom + 18, 26) }]}
+        accessibilityRole="button"
+        accessibilityLabel="Host events"
+      >
+        <View style={roleStyles.fannedCardsRow} pointerEvents="none">
+          <Image
+            source={FanPoster1}
+            style={[roleStyles.fanCard, { transform: [{ rotate: '-10deg' }, { translateY: 14 }] }]}
+            resizeMode="cover"
+          />
+          <Image
+            source={FanPoster2}
+            style={[roleStyles.fanCard, roleStyles.fanCardCenter, { transform: [{ rotate: '0deg' }] }]}
+            resizeMode="cover"
+          />
+          <Image
+            source={FanPoster3}
+            style={[roleStyles.fanCard, { transform: [{ rotate: '10deg' }, { translateY: 14 }] }]}
+            resizeMode="cover"
+          />
+        </View>
+
+        <View style={roleStyles.halfBottomRow}>
+          <View style={roleStyles.halfCopyCol}>
+            <Text style={roleStyles.bottomTitle}>Host events</Text>
+            <Text style={roleStyles.bottomSub}>
+              Post it, sell tickets and check people in
+            </Text>
+          </View>
+          <View style={roleStyles.blackCircleArrow}>
+            <Ionicons name="arrow-forward" size={22} color="#FFFFFF" />
+          </View>
+        </View>
+      </TouchableOpacity>
+    </View>
+  );
+};
+
+const roleStyles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: '#0A0A0B',
+  },
+  topHalf: {
+    flex: 1.08,
+    position: 'relative',
+    justifyContent: 'space-between',
+    backgroundColor: '#0A0A0B',
+    overflow: 'hidden',
+  },
+  topBgImage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: '100%',
+    height: '100%',
+  },
+  topHeaderBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    zIndex: 4,
+  },
+  frostedBackBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(20, 21, 26, 0.58)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topBarTitle: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 13.5,
+    color: 'rgba(255, 255, 255, 0.88)',
+  },
+  halfBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    paddingHorizontal: 22,
+    paddingBottom: 24,
+    gap: 16,
+    zIndex: 4,
+  },
+  halfCopyCol: {
+    flex: 1,
+  },
+  topTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 34,
+    lineHeight: 38,
+    color: '#FFFFFF',
+    marginBottom: 6,
+  },
+  topSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: 'rgba(255, 255, 255, 0.84)',
+  },
+  whiteCircleArrow: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomHalf: {
+    flex: 0.92,
+    backgroundColor: '#F2F1EE',
+    justifyContent: 'space-between',
+    paddingTop: 22,
+    overflow: 'hidden',
+  },
+  fannedCardsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+  },
+  fanCard: {
+    width: 92,
+    height: 122,
+    borderRadius: 16,
+    marginHorizontal: -10,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    backgroundColor: '#DCDAD3',
+  },
+  fanCardCenter: {
+    width: 102,
+    height: 134,
+    zIndex: 2,
+  },
+  bottomTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 34,
+    lineHeight: 38,
+    color: '#0A0A0B',
+    marginBottom: 6,
+  },
+  bottomSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#57585C',
+  },
+  blackCircleArrow: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#0A0A0B',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
+
+const BASE_W = 864;
+
+const SINE_STEPS = 48;
+const SINE_INPUT_RANGE = Array.from({ length: SINE_STEPS + 1 }, (_, i) => i / SINE_STEPS);
+
+function createSineWave(
+  phase: Animated.Value,
+  amplitude: number,
+  phaseOffsetRad = 0,
+  center = 0
+): Animated.AnimatedInterpolation<number> {
+  return phase.interpolate({
+    inputRange: SINE_INPUT_RANGE,
+    outputRange: SINE_INPUT_RANGE.map(
+      (t) => center + amplitude * Math.sin(2 * Math.PI * t + phaseOffsetRad)
+    ),
+  });
+}
+
+function createNativeLoop(phase: Animated.Value, durationMs: number): Animated.CompositeAnimation {
+  phase.setValue(0);
+  return Animated.loop(
+    Animated.timing(phase, {
+      toValue: 1,
+      duration: durationMs,
+      easing: Easing.linear,
+      useNativeDriver: true,
+    })
+  );
+}
+
+interface CollageCardSpec {
+  id: string;
+  column: 0 | 1 | 2;
+  source: ImageSourcePropType;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  staggerIndex: number;
+}
+
+const COLLAGE_CARDS: CollageCardSpec[] = [
+  // Column 0 (Left)
+  { id: 'c1_1', column: 0, source: require('../../../assets/welcome_cards/c1_1.jpg'), x: 0, y: 0, w: 264, h: 204, staggerIndex: 0 },
+  { id: 'c1_2', column: 0, source: require('../../../assets/welcome_cards/c1_2.jpg'), x: 0, y: 252, w: 264, h: 324, staggerIndex: 3 },
+  { id: 'c1_3', column: 0, source: require('../../../assets/welcome_cards/c1_3.jpg'), x: 0, y: 616, w: 264, h: 356, staggerIndex: 6 },
+  // Column 1 (Center)
+  { id: 'c2_1', column: 1, source: require('../../../assets/welcome_cards/c2_1.jpg'), x: 280, y: 0, w: 304, h: 342, staggerIndex: 1 },
+  { id: 'c2_2', column: 1, source: require('../../../assets/welcome_cards/c2_2.jpg'), x: 280, y: 358, w: 304, h: 376, staggerIndex: 4 },
+  { id: 'c2_3', column: 1, source: require('../../../assets/welcome_cards/c2_3.jpg'), x: 280, y: 750, w: 304, h: 292, staggerIndex: 7 },
+  // Column 2 (Right)
+  { id: 'c3_1', column: 2, source: require('../../../assets/welcome_cards/c3_1.jpg'), x: 600, y: 0, w: 264, h: 72, staggerIndex: 2 },
+  { id: 'c3_2', column: 2, source: require('../../../assets/welcome_cards/c3_2.jpg'), x: 600, y: 104, w: 264, h: 376, staggerIndex: 5 },
+  { id: 'c3_3', column: 2, source: require('../../../assets/welcome_cards/c3_3.jpg'), x: 600, y: 496, w: 264, h: 376, staggerIndex: 8 },
+];
+
+const COLUMNS: Array<0 | 1 | 2> = [0, 1, 2];
+const CARDS_BY_COLUMN: Record<0 | 1 | 2, CollageCardSpec[]> = {
+  0: COLLAGE_CARDS.filter((c) => c.column === 0),
+  1: COLLAGE_CARDS.filter((c) => c.column === 1),
+  2: COLLAGE_CARDS.filter((c) => c.column === 2),
+};
 
 export interface Screen01UserWelcomeProps {
   onGetStarted: () => void;
@@ -22,66 +338,168 @@ export interface Screen01UserWelcomeProps {
   onPrivacy?: () => void;
 }
 
-/** 16-Point Orange Starburst: FREE TO JOIN */
-const FreeToJoinStarburst: React.FC<{ size?: number }> = ({ size = 96 }) => {
-  const center = size / 2;
-  const outerR = center * 0.95;
-  const innerR = outerR * 0.82;
-  const numPoints = 16;
-  const total = numPoints * 2;
-  const pts: string[] = [];
+interface MovingCollageCardProps {
+  card: CollageCardSpec;
+  scaleFactor: number;
+  breathPhase: Animated.Value;
+  reduceMotion: boolean;
+  onPress: () => void;
+}
 
-  for (let i = 0; i < total; i++) {
-    const angle = (i * Math.PI) / numPoints;
-    const r = i % 2 === 0 ? outerR : innerR;
-    const x = center + r * Math.sin(angle);
-    const y = center - r * Math.cos(angle);
-    pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
-  }
-
-  return (
-    <View
-      style={[styles.starburstWrap, { width: size, height: size }]}
-      pointerEvents="none"
-    >
-      <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        <Polygon points={pts.join(" ")} fill={colors.orange} />
-      </Svg>
-      <View style={[StyleSheet.absoluteFill, styles.starburstTextWrap]}>
-        <Text style={styles.starburstText}>FREE TO</Text>
-        <Text style={styles.starburstText}>JOIN</Text>
-      </View>
-    </View>
-  );
-};
-
-/** Sawtooth Orange Tape Sticker: RUNS · RIDES · TREKS */
-const RunsRidesTreksTape: React.FC<{ width?: number; height?: number }> = ({
-  width = 205,
-  height = 34,
+const MovingCollageCard: React.FC<MovingCollageCardProps> = ({
+  card,
+  scaleFactor,
+  breathPhase,
+  reduceMotion,
+  onPress,
 }) => {
-  const notch = 6;
-  const w = width;
-  const h = height;
-  const step = h / 4;
-  const points = `
-    ${notch},0 ${w - notch},0
-    ${w},${step} ${w - notch},${step * 2} ${w},${step * 3} ${w - notch},${h}
-    ${notch},${h}
-    0,${step * 3} ${notch},${step * 2} 0,${step} ${notch},0
-  `
-    .trim()
-    .replace(/\s+/g, " ");
+  const enterOpacity = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+  const enterScale = useRef(new Animated.Value(reduceMotion ? 1 : 0.95)).current;
+  const enterY = useRef(new Animated.Value(reduceMotion ? 0 : 16)).current;
+  const hoverAnim = useRef(new Animated.Value(0)).current;
+  const pressAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (reduceMotion) {
+      enterOpacity.setValue(1);
+      enterScale.setValue(1);
+      enterY.setValue(0);
+      return;
+    }
+
+    const delay = card.staggerIndex * 38;
+    const enterAnim = Animated.parallel([
+      Animated.timing(enterOpacity, {
+        toValue: 1,
+        duration: 380,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(enterScale, {
+        toValue: 1,
+        duration: 420,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(enterY, {
+        toValue: 0,
+        duration: 420,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+
+    enterAnim.start();
+    return () => enterAnim.stop();
+  }, [card.staggerIndex, reduceMotion, enterOpacity, enterScale, enterY]);
+
+  const animateHover = (toValue: number) => {
+    if (reduceMotion) return;
+    Animated.timing(hoverAnim, {
+      toValue,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const animatePress = (toValue: number) => {
+    if (reduceMotion) return;
+    Animated.timing(pressAnim, {
+      toValue,
+      duration: 140,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const animNodes = useMemo(() => {
+    const phaseOffset = ((card.staggerIndex % 5) / 5) * Math.PI * 2;
+    const breathImageZoom = createSineWave(breathPhase, 0.025, phaseOffset, 1.032);
+
+    const hoverLiftY = hoverAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0, -4],
+    });
+
+    const interactiveScale = Animated.multiply(
+      hoverAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: [1, 1.025],
+      }),
+      pressAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: [1, 0.97],
+      })
+    );
+
+    const cardTranslateY = Animated.add(enterY, hoverLiftY);
+    const cardScale = Animated.multiply(enterScale, interactiveScale);
+
+    const imageZoom = Animated.add(
+      breathImageZoom,
+      Animated.add(
+        hoverAnim.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0, 0.04],
+        }),
+        pressAnim.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0, 0.025],
+        })
+      )
+    );
+
+    return { cardTranslateY, cardScale, imageZoom };
+  }, [card.staggerIndex, breathPhase, hoverAnim, pressAnim, enterY, enterScale]);
+
+  const left = card.x * scaleFactor;
+  const top = card.y * scaleFactor;
+  const cardWidth = card.w * scaleFactor;
+  const cardHeight = card.h * scaleFactor;
 
   return (
-    <View style={[styles.tapeContainer, { width, height }]}>
-      <Svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
-        <Polygon points={points} fill={colors.orange} />
-      </Svg>
-      <View style={styles.tapeTextOverlay}>
-        <Text style={styles.tapeText}>RUNS · RIDES · TREKS</Text>
-      </View>
-    </View>
+    <Animated.View
+      style={[
+        styles.cardSlot,
+        {
+          left,
+          top,
+          width: cardWidth,
+          height: cardHeight,
+          zIndex: card.column === 1 ? 3 : 2,
+          opacity: enterOpacity,
+          transform: reduceMotion
+            ? undefined
+            : [
+                { translateY: animNodes.cardTranslateY },
+                { scale: animNodes.cardScale },
+              ],
+        },
+      ]}
+    >
+      <Pressable
+        onPress={onPress}
+        onPressIn={() => animatePress(1)}
+        onPressOut={() => animatePress(0)}
+        onHoverIn={() => animateHover(1)}
+        onHoverOut={() => animateHover(0)}
+        style={styles.cardPressable}
+      >
+        <Animated.Image
+          source={card.source}
+          fadeDuration={0}
+          style={[
+            styles.cardImage,
+            !reduceMotion && { transform: [{ scale: animNodes.imageZoom }] },
+          ]}
+          resizeMode="cover"
+        />
+      </Pressable>
+    </Animated.View>
   );
 };
 
@@ -90,569 +508,465 @@ export const Screen01UserWelcome: React.FC<Screen01UserWelcomeProps> = ({
   onAlreadyHaveAccount,
   onBack,
   onTerms,
-  onPrivacy,
 }) => {
-  const { width } = useWindowDimensions();
-  const screenW = Math.min(width, 480);
-  const heroH = Math.min(320, screenW * 0.74);
-  // Shrink the display headline on narrow phones (design baseline: 390pt wide).
-  const typeScale = Math.min(1, screenW / 390);
-  const headlineLarge = {
-    fontSize: 50 * typeScale,
-    lineHeight: 52 * typeScale,
-  };
-  const headlineCrew = { fontSize: 58 * typeScale, lineHeight: 56 * typeScale };
-  const glitchLineHeight = { height: 52 * typeScale };
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const reduceMotion = useReduceMotion();
 
-  // Generate halftone dot grid for the sky
-  const skyDots: Array<{ cx: number; cy: number; r: number }> = [];
-  for (let y = 8; y < 190; y += 12) {
-    for (let x = 8; x < screenW; x += 12) {
-      const r = Math.max(0.8, 2.2 - (y / 190) * 1.1);
-      skyDots.push({ cx: x, cy: y, r });
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const col0Phase = useRef(new Animated.Value(0)).current;
+  const col1Phase = useRef(new Animated.Value(0)).current;
+  const col2Phase = useRef(new Animated.Value(0)).current;
+  const breathPhase = useRef(new Animated.Value(0)).current;
+  const exitProgress = useRef(new Animated.Value(0)).current;
+  const isExitingRef = useRef(false);
+  const exitAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  useEffect(() => {
+    return () => {
+      exitAnimRef.current?.stop();
+    };
+  }, []);
+
+  const triggerNextPage = useCallback(
+    (action: () => void) => {
+      if (isExitingRef.current) return;
+      if (reduceMotion) {
+        action();
+        return;
+      }
+      isExitingRef.current = true;
+      exitProgress.setValue(0);
+      const anim = Animated.timing(exitProgress, {
+        toValue: 1,
+        duration: 175,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      });
+      exitAnimRef.current = anim;
+      anim.start(({ finished }) => {
+        if (finished) {
+          action();
+        }
+        isExitingRef.current = false;
+      });
+    },
+    [reduceMotion, exitProgress]
+  );
+
+  // Pure native-thread continuous sine waves (zero JS sequence loop restarts, 60 FPS)
+  useEffect(() => {
+    if (reduceMotion) {
+      col0Phase.setValue(0);
+      col1Phase.setValue(0);
+      col2Phase.setValue(0);
+      breathPhase.setValue(0);
+      return;
     }
-  }
+
+    const loop0 = createNativeLoop(col0Phase, 5400);
+    const loop1 = createNativeLoop(col1Phase, 6200);
+    const loop2 = createNativeLoop(col2Phase, 5800);
+    const loopBreath = createNativeLoop(breathPhase, 7200);
+
+    loop0.start();
+    loop1.start();
+    loop2.start();
+    loopBreath.start();
+
+    return () => {
+      loop0.stop();
+      loop1.stop();
+      loop2.stop();
+      loopBreath.stop();
+    };
+  }, [reduceMotion, col0Phase, col1Phase, col2Phase, breathPhase]);
+
+  const scaleFactor = useMemo(() => width / BASE_W, [width]);
+
+  const motionNodes = useMemo(() => {
+    const col0Drift = createSineWave(col0Phase, 14, 0);
+    const col1Drift = createSineWave(col1Phase, 13, Math.PI);
+    const col2Drift = createSineWave(col2Phase, 14, 0);
+
+    const scrollParallax0 = scrollY.interpolate({
+      inputRange: [0, 200],
+      outputRange: [0, 12],
+      extrapolate: 'clamp',
+    });
+    const scrollParallax1 = scrollY.interpolate({
+      inputRange: [0, 200],
+      outputRange: [0, -8],
+      extrapolate: 'clamp',
+    });
+    const scrollParallax2 = scrollY.interpolate({
+      inputRange: [0, 200],
+      outputRange: [0, 14],
+      extrapolate: 'clamp',
+    });
+
+    const exitCol0Y = exitProgress.interpolate({ inputRange: [0, 1], outputRange: [0, -22] });
+    const exitCol1Y = exitProgress.interpolate({ inputRange: [0, 1], outputRange: [0, -34] });
+    const exitCol2Y = exitProgress.interpolate({ inputRange: [0, 1], outputRange: [0, -22] });
+    const exitCol0X = exitProgress.interpolate({ inputRange: [0, 1], outputRange: [0, -20] });
+    const exitCol2X = exitProgress.interpolate({ inputRange: [0, 1], outputRange: [0, 20] });
+    const exitColOpacity = exitProgress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
+    const exitCenterScale = exitProgress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.96] });
+
+    const exitBrandY = exitProgress.interpolate({ inputRange: [0, 1], outputRange: [0, -14] });
+    const exitBottomX = exitProgress.interpolate({ inputRange: [0, 1], outputRange: [0, -18] });
+    const exitBottomY = exitProgress.interpolate({ inputRange: [0, 1], outputRange: [0, 10] });
+
+    return {
+      colTransform: {
+        0: [
+          { translateX: exitCol0X },
+          { translateY: Animated.add(col0Drift, Animated.add(scrollParallax0, exitCol0Y)) },
+        ],
+        1: [
+          { translateY: Animated.add(col1Drift, Animated.add(scrollParallax1, exitCol1Y)) },
+          { scale: exitCenterScale },
+        ],
+        2: [
+          { translateX: exitCol2X },
+          { translateY: Animated.add(col2Drift, Animated.add(scrollParallax2, exitCol2Y)) },
+        ],
+      } as Record<0 | 1 | 2, any[]>,
+      exitColOpacity,
+      exitBrandY,
+      exitBottomX,
+      exitBottomY,
+    };
+  }, [col0Phase, col1Phase, col2Phase, scrollY, exitProgress]);
+
+  const collageHeight = Math.min(
+    Math.max(Math.round(height * 0.62), 390),
+    Math.round(width * 1.42)
+  );
+  const overlapOffset = Math.round(collageHeight * 0.25);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <View style={styles.container}>
-        {/* Top bar with AltCrew Logo & optional Back button */}
-        <View style={styles.topBar}>
-          <View style={styles.logoRow}>
-            {onBack && (
-              <TouchableOpacity
-                onPress={onBack}
-                style={styles.backBtn}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel="Go back"
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
+      <Animated.ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom + 14, 22) },
+        ]}
+        bounces={false}
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={Animated.event(
+          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+          { useNativeDriver: true }
+        )}
+      >
+        {/* Edge-to-edge Top Poster Collage (exact card sizes with smooth card-only movement) */}
+        <View style={[styles.collageWrap, { height: collageHeight }]}>
+          <Animated.View
+            style={[
+              styles.cardsStage,
+              !reduceMotion && styles.cardsStageActive,
+              !reduceMotion && { opacity: motionNodes.exitColOpacity },
+            ]}
+          >
+            {COLUMNS.map((col) => (
+              <Animated.View
+                key={`col-${col}`}
+                pointerEvents="box-none"
+                style={[
+                  StyleSheet.absoluteFill,
+                  { zIndex: col === 1 ? 3 : 2 },
+                  !reduceMotion && { transform: motionNodes.colTransform[col] },
+                ]}
               >
-                <Ionicons name="arrow-back" size={22} color={colors.cream} />
-              </TouchableOpacity>
-            )}
-            <AltCrewLogo height={24} textColor={colors.cream} />
-          </View>
-        </View>
-
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={[styles.scrollContent, { width: screenW }]}
-          bounces={false}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Halftone Hero Artwork with Moon, Mountain Peaks, Runners & Water Reflection Ripples */}
-          <View style={[styles.heroWrapper, { width: screenW, height: heroH }]}>
-            <Svg
-              width={screenW}
-              height={heroH}
-              viewBox={`0 0 ${screenW} ${heroH}`}
-            >
-              {/* Black background */}
-              <Rect
-                x="0"
-                y="0"
-                width={screenW}
-                height={heroH}
-                fill={colors.black}
-              />
-
-              {/* Dotted sky pattern */}
-              <G opacity={0.65}>
-                {skyDots.map((d, i) => (
-                  <Circle
-                    key={`s-${i}`}
-                    cx={d.cx}
-                    cy={d.cy}
-                    r={d.r}
-                    fill={colors.cream}
+                {CARDS_BY_COLUMN[col].map((card) => (
+                  <MovingCollageCard
+                    key={card.id}
+                    card={card}
+                    scaleFactor={scaleFactor}
+                    breathPhase={breathPhase}
+                    reduceMotion={reduceMotion}
+                    onPress={() => triggerNextPage(onGetStarted)}
                   />
                 ))}
-              </G>
+              </Animated.View>
+            ))}
+          </Animated.View>
 
-              {/* Large Cream Moon */}
-              <Circle
-                cx={screenW * 0.62}
-                cy={heroH * 0.44}
-                r={heroH * 0.28}
-                fill={colors.cream}
-              />
+          {/* Top subtle vignette & smooth bottom fade into #090A0D */}
+          <Svg
+            width="100%"
+            height="100%"
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          >
+            <Defs>
+              <LinearGradient id="welcomeCollageFade" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0%" stopColor="#090A0D" stopOpacity="0.36" />
+                <Stop offset="22%" stopColor="#090A0D" stopOpacity="0.05" />
+                <Stop offset="62%" stopColor="#090A0D" stopOpacity="0.14" />
+                <Stop offset="82%" stopColor="#090A0D" stopOpacity="0.68" />
+                <Stop offset="95%" stopColor="#090A0D" stopOpacity="0.96" />
+                <Stop offset="100%" stopColor="#090A0D" stopOpacity="1" />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#welcomeCollageFade)" />
+          </Svg>
 
-              {/* Left Mountain Peak (Dark Grey) */}
-              <Polygon
-                points={`0,${heroH * 0.72} ${screenW * 0.28},${heroH * 0.38} ${screenW * 0.58},${heroH * 0.72}`}
-                fill="#18191C"
-              />
-
-              {/* Right Mountain Peak */}
-              <Polygon
-                points={`${screenW * 0.38},${heroH * 0.72} ${screenW * 0.68},${heroH * 0.34} ${screenW},${heroH * 0.72}`}
-                fill="#202126"
-              />
-
-              {/* Smooth Foreground Ridge / Hill where runners move */}
-              <Path
-                d={`M 0,${heroH * 0.64} Q ${screenW * 0.35},${heroH * 0.48} ${screenW * 0.72},${heroH * 0.52} T ${screenW},${heroH * 0.66} L ${screenW},${heroH} L 0,${heroH} Z`}
-                fill={colors.black}
-              />
-
-              {/* Runner 1 (Entering from left on hill) */}
-              <G
-                transform={`translate(${screenW * 0.44}, ${heroH * 0.44}) scale(0.9)`}
-              >
-                <Circle cx="10" cy="5" r="4.5" fill={colors.black} />
-                <Path
-                  d="M 10 9 L 13 24"
-                  stroke={colors.black}
-                  strokeWidth="3.6"
-                  strokeLinecap="round"
-                />
-                <Path
-                  d="M 5 13 L 12 16 L 19 12"
-                  stroke={colors.black}
-                  strokeWidth="2.8"
-                  strokeLinecap="round"
-                />
-                <Path
-                  d="M 13 24 L 7 34 L 3 41"
-                  stroke={colors.black}
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-                <Path
-                  d="M 13 24 L 19 32 L 23 37"
-                  stroke={colors.black}
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-              </G>
-
-              {/* Runner 2 (Center Runner in stride) */}
-              <G
-                transform={`translate(${screenW * 0.56}, ${heroH * 0.41}) scale(1.05)`}
-              >
-                <Circle cx="10" cy="5" r="5" fill={colors.black} />
-                <Path
-                  d="M 10 10 L 14 26"
-                  stroke={colors.black}
-                  strokeWidth="4"
-                  strokeLinecap="round"
-                />
-                <Path
-                  d="M 3 14 L 12 18 L 21 13"
-                  stroke={colors.black}
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-                <Path
-                  d="M 14 26 L 7 36 L 2 45"
-                  stroke={colors.black}
-                  strokeWidth="3.5"
-                  strokeLinecap="round"
-                />
-                <Path
-                  d="M 14 26 L 22 34 L 27 40"
-                  stroke={colors.black}
-                  strokeWidth="3.5"
-                  strokeLinecap="round"
-                />
-              </G>
-
-              {/* Runner 3 (Leading Runner near crest) */}
-              <G
-                transform={`translate(${screenW * 0.7}, ${heroH * 0.45}) scale(0.85)`}
-              >
-                <Circle cx="10" cy="5" r="4.5" fill={colors.black} />
-                <Path
-                  d="M 10 9 L 13 24"
-                  stroke={colors.black}
-                  strokeWidth="3.6"
-                  strokeLinecap="round"
-                />
-                <Path
-                  d="M 5 13 L 12 16 L 18 12"
-                  stroke={colors.black}
-                  strokeWidth="2.8"
-                  strokeLinecap="round"
-                />
-                <Path
-                  d="M 13 24 L 9 34 L 5 41"
-                  stroke={colors.black}
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-                <Path
-                  d="M 13 24 L 19 32 L 23 37"
-                  stroke={colors.black}
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-              </G>
-
-              {/* Horizontal Water Reflection Ripples below the hill under the moon */}
-              {Array.from({ length: 16 }).map((_, r) => {
-                const y = heroH * 0.67 + r * 5.2;
-                const spread = Math.min(screenW * 0.8, 90 + r * 15);
-                const startX = screenW * 0.62 - spread / 2;
-                const count = Math.floor(spread / 10);
-                return Array.from({ length: count }).map((__, i) => (
-                  <Line
-                    key={`ripple-${r}-${i}`}
-                    x1={startX + i * 10}
-                    y1={y}
-                    x2={startX + i * 10 + Math.max(2, 6 - r * 0.2)}
-                    y2={y}
-                    stroke={colors.cream}
-                    strokeWidth={1.4}
-                    opacity={Math.max(0.2, 0.88 - r * 0.045)}
-                  />
-                ));
-              })}
-            </Svg>
-
-            {/* Orange Starburst Badge: FREE TO JOIN */}
-            <View style={styles.starburstAbsolute}>
-              <FreeToJoinStarburst size={94} />
-            </View>
-          </View>
-
-          {/* Sawtooth Tape: RUNS · RIDES · TREKS */}
-          <View style={styles.ribbonWrapper}>
-            <RunsRidesTreksTape width={205} height={34} />
-          </View>
-
-          {/* Chromatic / Glitch Display Headline: FIND YOUR CREW */}
-          <View style={styles.headlineSection}>
-            {/* Line 1: FIND YOUR with 3D chromatic effect */}
-            <View style={[styles.glitchLineWrapper, glitchLineHeight]}>
-              <Text
-                maxFontSizeMultiplier={1.1}
-                style={[
-                  styles.glitchShadowCyan,
-                  styles.headlineTextLarge,
-                  headlineLarge,
-                ]}
-              >
-                FIND YOUR
-              </Text>
-              <Text
-                maxFontSizeMultiplier={1.1}
-                style={[
-                  styles.glitchShadowRed,
-                  styles.headlineTextLarge,
-                  headlineLarge,
-                ]}
-              >
-                FIND YOUR
-              </Text>
-              <Text
-                maxFontSizeMultiplier={1.1}
-                style={[
-                  styles.headlineCream,
-                  styles.headlineTextLarge,
-                  headlineLarge,
-                ]}
-              >
-                FIND YOUR
-              </Text>
-            </View>
-
-            {/* Line 2: CREW with 3D chromatic effect */}
-            <View style={[styles.glitchLineWrapper, glitchLineHeight]}>
-              <Text
-                maxFontSizeMultiplier={1.1}
-                style={[
-                  styles.glitchShadowCyan,
-                  styles.headlineTextCrew,
-                  headlineCrew,
-                ]}
-              >
-                CREW
-              </Text>
-              <Text
-                maxFontSizeMultiplier={1.1}
-                style={[
-                  styles.glitchShadowRed,
-                  styles.headlineTextCrew,
-                  headlineCrew,
-                ]}
-              >
-                CREW
-              </Text>
-              <Text
-                maxFontSizeMultiplier={1.1}
-                style={[
-                  styles.headlineOrange,
-                  styles.headlineTextCrew,
-                  headlineCrew,
-                ]}
-              >
-                CREW
-              </Text>
-            </View>
-
-            {/* Subtitle */}
-            <Text style={styles.subtitle}>
-              Events near you, run by real crews. Pick one, show up, meet
-              people.
-            </Text>
-          </View>
-
-          {/* Action CTAs */}
-          <View style={[styles.actionsSection, { width: screenW }]}>
-            {/* Primary CTA: GET STARTED -> */}
+          {/* Optional back button when returning to Role Landing */}
+          {onBack && (
             <TouchableOpacity
-              onPress={onGetStarted}
+              onPress={onBack}
+              activeOpacity={0.8}
+              style={[styles.backBtnOverlay, { top: Math.max(insets.top + 8, 18) }]}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+            >
+              <Ionicons name="chevron-back" size={20} color={ONBOARDING_COLORS.textPrimary} />
+            </TouchableOpacity>
+          )}
+
+          {/* Centered exact altcrew wordmark over top-center card */}
+          <Animated.View
+            style={[
+              styles.brandOverlay,
+              { top: Math.max(insets.top + 20, Math.round(collageHeight * 0.115)) },
+              !reduceMotion && {
+                opacity: motionNodes.exitColOpacity,
+                transform: [{ translateY: motionNodes.exitBrandY }],
+              },
+            ]}
+            pointerEvents="none"
+          >
+            <Image
+              source={AltCrewWordmarkImg}
+              style={styles.wordmarkImage}
+              resizeMode="contain"
+            />
+          </Animated.View>
+        </View>
+
+        {/* Bottom Content anchored cleanly over faded lower collage */}
+        <Animated.View
+          style={[
+            styles.bottomSection,
+            { marginTop: -overlapOffset },
+            !reduceMotion && {
+              opacity: motionNodes.exitColOpacity,
+              transform: [
+                { translateX: motionNodes.exitBottomX },
+                { translateY: motionNodes.exitBottomY },
+              ],
+            },
+          ]}
+        >
+          <View style={styles.freeBadge}>
+            <Text style={styles.freeBadgeText}>Free to join</Text>
+          </View>
+
+          <Text style={styles.headline}>Meet the{'\n'}movement</Text>
+
+          <Text style={styles.subtitle}>
+            Events near you, run by real crews. Pick one,{'\n'}
+            show up, and see who&apos;s going before you do.
+          </Text>
+
+          <View style={styles.ctaStack}>
+            <TouchableOpacity
+              onPress={() => triggerNextPage(onGetStarted)}
               activeOpacity={0.88}
-              style={[styles.primaryPill, { width: screenW - 40 }]}
+              style={styles.primaryPill}
               accessibilityRole="button"
               accessibilityLabel="Get started"
             >
-              <Text style={styles.primaryPillText}>GET STARTED →</Text>
+              <Text style={styles.primaryPillText}>Get started</Text>
             </TouchableOpacity>
 
-            {/* Secondary CTA: I already have an account */}
             <TouchableOpacity
-              onPress={onAlreadyHaveAccount}
+              onPress={() => triggerNextPage(onAlreadyHaveAccount)}
               activeOpacity={0.85}
-              style={[styles.secondaryPill, { width: screenW - 40 }]}
+              style={styles.secondaryPill}
               accessibilityRole="button"
               accessibilityLabel="I already have an account"
             >
-              <Text style={styles.secondaryPillText}>
-                I already have an account
-              </Text>
+              <Text style={styles.secondaryPillText}>I already have an account</Text>
             </TouchableOpacity>
-
-            {/* Terms and Privacy Policy Footer */}
-            <View style={styles.termsRow}>
-              <Text style={styles.termsText}>
-                By going on you agree to the{" "}
-              </Text>
-              <TouchableOpacity onPress={onTerms} activeOpacity={0.7}>
-                <Text style={styles.termsLink}>Terms</Text>
-              </TouchableOpacity>
-              <Text style={styles.termsText}> and </Text>
-              <TouchableOpacity onPress={onPrivacy} activeOpacity={0.7}>
-                <Text style={styles.termsLink}>Privacy Policy</Text>
-              </TouchableOpacity>
-            </View>
           </View>
-        </ScrollView>
-      </View>
-    </SafeAreaView>
+
+          <View style={styles.termsRow}>
+            <Text style={styles.termsMuted}>By going on you agree to the </Text>
+            <TouchableOpacity onPress={onTerms} activeOpacity={0.75}>
+              <Text style={styles.termsLink}>Terms</Text>
+            </TouchableOpacity>
+          </View>
+        </Animated.View>
+      </Animated.ScrollView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
+  root: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
-  container: {
-    flex: 1,
-    backgroundColor: colors.black,
-    alignItems: "center",
-  },
-  topBar: {
-    width: "100%",
-    maxWidth: 480,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 6,
-    zIndex: 20,
-  },
-  logoRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  backBtn: {
-    padding: 4,
-    marginRight: 4,
-  },
-  // Stretch to the full screen width; without this the parent's
-  // alignItems:'center' shrink-wraps the ScrollView to its content.
   scroll: {
     flex: 1,
-    alignSelf: "stretch",
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
-  // Explicit width (screenW, set inline) centred in the ScrollView.
   scrollContent: {
-    alignSelf: "center",
-    paddingBottom: 28,
-    alignItems: "center",
+    flexGrow: 1,
+    justifyContent: 'space-between',
   },
-  heroWrapper: {
-    width: "100%",
-    position: "relative",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.black,
+  collageWrap: {
+    width: '100%',
+    overflow: 'hidden',
+    position: 'relative',
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
-  starburstAbsolute: {
-    position: "absolute",
-    top: 14,
-    right: 14,
-    zIndex: 15,
+  cardsStage: {
+    width: '100%',
+    height: '100%',
+    position: 'relative',
   },
-  starburstWrap: {
-    position: "relative",
-    justifyContent: "center",
-    alignItems: "center",
-    transform: [{ rotate: "-10deg" }],
+  cardsStageActive: {
+    top: -15,
   },
-  starburstTextWrap: {
-    justifyContent: "center",
-    alignItems: "center",
+  cardSlot: {
+    position: 'absolute',
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#090A0D',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.36,
+        shadowRadius: 12,
+      },
+      web: {
+        boxShadow: '0px 8px 20px rgba(0, 0, 0, 0.44)',
+      } as any,
+    }),
   },
-  starburstText: {
-    fontFamily: fonts.display,
-    fontSize: 16,
-    lineHeight: 16,
-    color: colors.black,
-    textAlign: "center",
-    letterSpacing: 0.5,
+  cardPressable: {
+    width: '100%',
+    height: '100%',
   },
-  ribbonWrapper: {
-    alignSelf: "flex-start",
-    marginLeft: 20,
-    marginTop: -16,
-    zIndex: 15,
+  cardImage: {
+    width: '100%',
+    height: '100%',
   },
-  tapeContainer: {
-    position: "relative",
-    justifyContent: "center",
-    alignItems: "center",
-    transform: [{ rotate: "-2deg" }],
+  backBtnOverlay: {
+    position: 'absolute',
+    left: 16,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(18, 19, 24, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 10,
   },
-  tapeTextOverlay: {
-    ...StyleSheet.absoluteFill,
-    justifyContent: "center",
-    alignItems: "center",
+  brandOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 10,
   },
-  tapeText: {
-    fontFamily: fonts.display,
-    fontSize: 15,
-    color: colors.black,
-    letterSpacing: 1.1,
-    textAlign: "center",
+  wordmarkImage: {
+    width: 118,
+    height: 29,
   },
-  headlineSection: {
-    width: "100%",
-    paddingHorizontal: 20,
-    marginTop: 12,
+  bottomSection: {
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    zIndex: 12,
   },
-  glitchLineWrapper: {
-    position: "relative",
-    height: 52,
-    justifyContent: "center",
+  freeBadge: {
+    backgroundColor: 'rgba(42, 44, 50, 0.88)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 999,
+    marginBottom: 12,
   },
-  glitchShadowCyan: {
-    position: "absolute",
-    left: -2,
-    top: -1,
-    color: "#00E5FF",
-    opacity: 0.85,
+  freeBadgeText: {
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 12,
+    color: '#EFEFF1',
   },
-  glitchShadowRed: {
-    position: "absolute",
-    left: 2,
-    top: 1,
-    color: "#FF0055",
-    opacity: 0.85,
-  },
-  headlineTextLarge: {
-    fontFamily: fonts.display,
-    fontSize: 50,
-    lineHeight: 52,
-    letterSpacing: 0.5,
-    textTransform: "uppercase",
-  },
-  headlineTextCrew: {
-    fontFamily: fonts.display,
-    fontSize: 58,
-    lineHeight: 56,
-    letterSpacing: 0.5,
-    textTransform: "uppercase",
-  },
-  headlineCream: {
-    color: colors.cream,
-  },
-  headlineOrange: {
-    color: colors.orange,
+  headline: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 44,
+    lineHeight: 46,
+    color: ONBOARDING_COLORS.textPrimary,
+    textAlign: 'center',
+    marginBottom: 12,
   },
   subtitle: {
-    fontFamily: fonts.text400,
-    fontSize: 14.5,
-    lineHeight: 21,
-    color: colors.cream,
-    marginTop: 12,
-    maxWidth: "92%",
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#B4B7C0',
+    textAlign: 'center',
+    marginBottom: 22,
   },
-  actionsSection: {
-    alignItems: "center",
-    justifyContent: "center",
-    alignSelf: "center",
-    marginTop: 22,
-    gap: 12,
+  ctaStack: {
+    width: '100%',
+    gap: 10,
   },
   primaryPill: {
+    width: '100%',
     height: 54,
-    backgroundColor: colors.cream,
     borderRadius: 999,
-    alignSelf: "center",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 2,
-    borderColor: colors.black,
+    backgroundColor: ONBOARDING_COLORS.pillWhite,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   primaryPillText: {
-    fontFamily: fonts.display,
-    fontSize: 19,
-    color: colors.black,
-    letterSpacing: 0.8,
-    textAlign: "center",
-    alignSelf: "center",
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: ONBOARDING_COLORS.pillWhiteText,
   },
   secondaryPill: {
-    height: 52,
-    backgroundColor: colors.black,
+    width: '100%',
+    height: 54,
     borderRadius: 999,
-    alignSelf: "center",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1.5,
-    borderColor: colors.cream,
+    backgroundColor: '#0E0F12',
+    borderWidth: 1,
+    borderColor: '#2E3038',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   secondaryPillText: {
-    fontFamily: fonts.text500,
+    fontFamily: ONBOARDING_FONTS.semibold,
     fontSize: 15,
-    color: colors.cream,
-    letterSpacing: 0.2,
-    textAlign: "center",
-    alignSelf: "center",
+    color: ONBOARDING_COLORS.textPrimary,
   },
   termsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 8,
-    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 16,
   },
-  termsText: {
-    fontFamily: fonts.text400,
+  termsMuted: {
+    fontFamily: ONBOARDING_FONTS.regular,
     fontSize: 11.5,
-    color: "#8E8E93",
+    color: '#9A9EA7',
   },
   termsLink: {
-    fontFamily: fonts.text500,
+    fontFamily: ONBOARDING_FONTS.medium,
     fontSize: 11.5,
-    color: "#8E8E93",
-    textDecorationLine: "underline",
+    color: '#D1D5DB',
+    textDecorationLine: 'underline',
   },
 });

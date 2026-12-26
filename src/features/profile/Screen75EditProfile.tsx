@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,399 +7,517 @@ import {
   TouchableOpacity,
   TextInput,
   Alert,
+  Image,
+  StatusBar,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { VectorAthleteAvatar } from '../../components/common/AltCrewGraphics';
+import * as ImagePicker from 'expo-image-picker';
+import { ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { resolveMediaUrl } from '../../services/apiClient';
+import { STONE_BG } from '../tickets/BookingConfirmationViews';
 
 export interface Screen75EditProfileProps {
   initialName?: string;
   initialPhone?: string;
+  initialInterests?: string[];
+  initialAvatarUri?: string | null;
   onBack?: () => void;
-  onSave?: (name: string, interests: string[]) => void;
+  onSave?: (name: string, interests: string[], avatarUri?: string | null) => Promise<void> | void;
   onNavigateBoard9Screen?: (screenId: string) => void;
 }
 
+const DEFAULT_INTERESTS = ['Running', 'Trekking', 'Yoga'];
+const EXTRA_INTERESTS = ['Cycling', 'Swimming', 'Trail Running'];
+
 export const Screen75EditProfile: React.FC<Screen75EditProfileProps> = ({
-  initialName = 'Riya',
-  initialPhone = '+91 98765 43210',
+  initialName = '',
+  initialPhone = '',
+  initialInterests = [],
+  initialAvatarUri = null,
   onBack,
   onSave,
   onNavigateBoard9Screen,
 }) => {
-  const [name, setName] = useState(initialName);
-  const [interests, setInterests] = useState<string[]>(['RUNNING', 'TREKKING']);
+  const [name, setName] = useState(
+    initialName ? initialName.charAt(0).toUpperCase() + initialName.slice(1).toLowerCase() : ''
+  );
+  const [phoneDigits, setPhoneDigits] = useState(
+    initialPhone ? initialPhone.replace(/^\+91\s*/, '') : ''
+  );
+  const [interests, setInterests] = useState<string[]>(initialInterests);
+  const [availableTags, setAvailableTags] = useState<string[]>(() =>
+    Array.from(new Set([...DEFAULT_INTERESTS, ...initialInterests]))
+  );
+  const [avatarUri, setAvatarUri] = useState<string | null>(initialAvatarUri || null);
+  const [imageLoadError, setImageLoadError] = useState(false);
+  const [isPickingPhoto, setIsPickingPhoto] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    setAvatarUri(initialAvatarUri || null);
+    setImageLoadError(false);
+  }, [initialAvatarUri]);
+
+  const toDataUrlFromUri = async (uri: string): Promise<string> => {
+    if (uri.startsWith('data:image/')) return uri;
+    try {
+      const resp = await fetch(uri);
+      const blob = await resp.blob();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result || ''));
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+      if (dataUrl.startsWith('data:image/')) return dataUrl;
+    } catch {}
+    return uri;
+  };
+
+  const pickViaHtmlInput = (): Promise<string | null> => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+      let settled = false;
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (!file) {
+          settled = true;
+          resolve(null);
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          settled = true;
+          resolve(typeof reader.result === 'string' ? reader.result : null);
+        };
+        reader.onerror = () => {
+          settled = true;
+          resolve(null);
+        };
+        reader.readAsDataURL(file);
+      };
+      const onFocus = () => {
+        setTimeout(() => {
+          if (!settled) resolve(null);
+        }, 500);
+      };
+      window.addEventListener('focus', onFocus, { once: true });
+      input.click();
+    });
+  };
 
   const toggleInterest = (tag: string) => {
-    if (interests.includes(tag)) {
-      setInterests(interests.filter(i => i !== tag));
-    } else {
-      setInterests([...interests, tag]);
+    setInterests((prev) =>
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
+    );
+  };
+
+  const handlePickPhoto = async () => {
+    if (isPickingPhoto) return;
+    setIsPickingPhoto(true);
+    try {
+      if (Platform.OS !== 'web') {
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('Permission needed', 'Photo library access is required to change your photo.');
+          return;
+        }
+      }
+
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: Platform.OS !== 'web',
+        aspect: [1, 1],
+        quality: 0.72,
+        base64: true,
+      });
+
+      if (!res.canceled && res.assets?.[0]) {
+        const asset = res.assets[0];
+        if (asset.base64) {
+          const mime = asset.mimeType || 'image/jpeg';
+          setImageLoadError(false);
+          setAvatarUri(`data:${mime};base64,${asset.base64}`);
+        } else if (asset.uri) {
+          const converted = await toDataUrlFromUri(asset.uri);
+          setImageLoadError(false);
+          setAvatarUri(converted);
+        }
+      }
+    } catch {
+      if (Platform.OS === 'web') {
+        const fallbackUri = await pickViaHtmlInput();
+        if (fallbackUri) {
+          setAvatarUri(fallbackUri);
+          return;
+        }
+      }
+      Alert.alert('Photo', 'Could not open your photo library.');
+    } finally {
+      setIsPickingPhoto(false);
     }
   };
 
-  const handleSave = () => {
+  const handleRemovePhoto = () => {
+    setAvatarUri('');
+  };
+
+  const handleEditInterests = () => {
+    const nextExtra = EXTRA_INTERESTS.find((item) => !availableTags.includes(item));
+    if (nextExtra) {
+      setAvailableTags((prev) => Array.from(new Set([...prev, nextExtra])));
+      setInterests((prev) => Array.from(new Set([...prev, nextExtra])));
+    } else {
+      onNavigateBoard9Screen?.('03_pick_activities');
+    }
+  };
+
+  const handleSave = async () => {
+    if (isSaving) return;
     if (onSave) {
-      onSave(name, interests);
+      setIsSaving(true);
+      try {
+        await onSave(name.trim(), interests, avatarUri);
+      } finally {
+        setIsSaving(false);
+      }
     } else if (onBack) {
       onBack();
     }
   };
 
-  const handleChangePhoto = () => {
-    Alert.alert('Change Photo', 'Select a new photo for your profile avatar.', [
-      { text: 'Take Photo' },
-      { text: 'Choose from Library' },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  };
-
-  const handleChangePhone = () => {
-    Alert.alert('Change Phone', 'A verification OTP will be sent to confirm your new phone number.', [
-      { text: 'Send Code' },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  };
+  const resolvedAvatar = resolveMediaUrl(avatarUri);
+  const avatarInitial = (name || initialName || '').trim().charAt(0).toUpperCase();
 
   return (
-    <View style={styles.container}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Header Bar */}
-        <View style={styles.headerRow}>
-          <TouchableOpacity
-            style={styles.closeBtn}
-            onPress={onBack}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="close" size={20} color="#08090C" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitleText}>EDIT PROFILE</Text>
-        </View>
+    <View style={styles.root}>
+      <StatusBar barStyle="dark-content" />
 
-        {/* --- AVATAR + CHANGE PHOTO --- */}
-        <View style={styles.avatarSection}>
-          <View style={styles.avatarWrapper}>
-            <VectorAthleteAvatar size={74} gender="female" />
-          </View>
-          <TouchableOpacity onPress={handleChangePhoto} activeOpacity={0.7}>
-            <Text style={styles.changePhotoText}>Change photo</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* --- FIELD 1: FIRST NAME --- */}
-        <View style={styles.fieldBlock}>
-          <Text style={styles.fieldLabel}>FIRST NAME</Text>
-          <TextInput
-            style={styles.textInputPill}
-            value={name}
-            onChangeText={setName}
-            placeholder="Your first name"
-            placeholderTextColor="#94A3B8"
-            autoCapitalize="words"
-          />
-        </View>
-
-        {/* --- FIELD 2: PHONE --- */}
-        <View style={styles.fieldBlock}>
-          <Text style={styles.fieldLabel}>PHONE</Text>
-          <View style={styles.phoneBox}>
-            <Text style={styles.phoneNumberText}>{initialPhone}</Text>
-            <TouchableOpacity onPress={handleChangePhone} activeOpacity={0.7}>
-              <Text style={styles.changePhoneLink}>Change</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* --- FIELD 3: WHAT MOVES YOU --- */}
-        <View style={styles.fieldBlock}>
-          <Text style={styles.fieldLabel}>WHAT MOVES YOU</Text>
-          <View style={styles.interestsRow}>
-            {['RUNNING', 'TREKKING'].map(tag => {
-              const isActive = interests.includes(tag);
-              return (
-                <TouchableOpacity
-                  key={tag}
-                  style={[styles.interestPill, isActive && styles.interestPillActive]}
-                  onPress={() => toggleInterest(tag)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={[styles.interestPillText, isActive && styles.interestPillTextActive]}>
-                    {tag}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-
-            <TouchableOpacity
-              style={styles.addInterestPill}
-              onPress={() => {
-                Alert.prompt
-                  ? Alert.prompt('Add Activity', 'Enter activity interest', (text) => {
-                      if (text) setInterests([...interests, text.toUpperCase()]);
-                    })
-                  : toggleInterest('CYCLING');
-              }}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.addInterestText}>+ ADD</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Spacer to push button down */}
-        <View style={{ flex: 1, minHeight: 40 }} />
-
-        {/* --- BOTTOM CTA: SAVE  → --- */}
-        <TouchableOpacity
-          style={styles.saveBtn}
-          onPress={handleSave}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.saveBtnText}>SAVE  →</Text>
+      <View style={styles.topHeader}>
+        <TouchableOpacity style={styles.whiteCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="chevron-back" size={18} color="#111214" />
         </TouchableOpacity>
+        <Text style={styles.headerTitle}>Edit profile</Text>
+        <View style={styles.topSpacer} />
+      </View>
 
-        {/* Board 9 Quick Switcher Strip */}
-        <View style={styles.boardSwitcherSection}>
-          <Text style={styles.boardSwitcherHeader}>BOARD 9 · SWITCH SCREEN</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.boardSwitcherScroll}>
-            {[
-              { id: '70_you_tab', label: '70 You' },
-              { id: '71_shoe_locker', label: '71 Locker' },
-              { id: '72_add_pair', label: '72 Add Pair' },
-              { id: '73_after_session_prompt', label: '73 Prompt' },
-              { id: '74_shoe_health', label: '74 Health' },
-              { id: '75_edit_profile', label: '75 Edit' },
-              { id: '76_logout', label: '76 Logout' },
-              { id: '77_delete_account', label: '77 Delete' },
-            ].map(btn => (
+      <ScrollView
+        style={styles.flexOne}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {/* Avatar & Change Photo */}
+        <View style={styles.avatarBlock}>
+          <TouchableOpacity
+            onPress={handlePickPhoto}
+            activeOpacity={0.82}
+            disabled={isPickingPhoto}
+            accessibilityRole="button"
+            accessibilityLabel="Change profile photo"
+          >
+            {resolvedAvatar && !imageLoadError ? (
+              <Image
+                source={{ uri: resolvedAvatar }}
+                style={styles.avatarCircle}
+                resizeMode="cover"
+                onError={() => setImageLoadError(true)}
+              />
+            ) : (
+              <View style={[styles.avatarCircle, styles.avatarPlaceholder]}>
+                {avatarInitial ? (
+                  <Text style={styles.avatarInitialText}>{avatarInitial}</Text>
+                ) : (
+                  <Ionicons name="person-outline" size={32} color="#6F6E6A" />
+                )}
+              </View>
+            )}
+          </TouchableOpacity>
+          <View style={styles.photoActionsRow}>
+            <TouchableOpacity onPress={handlePickPhoto} activeOpacity={0.75} disabled={isPickingPhoto}>
+              <Text style={styles.changePhotoText}>
+                {isPickingPhoto ? 'Opening photos...' : resolvedAvatar ? 'Change photo' : 'Add photo'}
+              </Text>
+            </TouchableOpacity>
+            {Boolean(resolvedAvatar) && (
+              <>
+                <Text style={styles.photoActionDot}>·</Text>
+                <TouchableOpacity onPress={handleRemovePhoto} activeOpacity={0.75}>
+                  <Text style={styles.removePhotoText}>Remove</Text>
+                </TouchableOpacity>
+              </>
+            )}
+          </View>
+        </View>
+
+        <Text style={styles.fieldLabel}>First name</Text>
+        <TextInput
+          style={styles.whiteInput}
+          value={name}
+          onChangeText={setName}
+          placeholder="First name"
+          placeholderTextColor="#9A9994"
+        />
+
+        <Text style={[styles.fieldLabel, { marginTop: 16 }]}>Phone</Text>
+        <View style={styles.phoneInputCard}>
+          <Text style={styles.phonePrefix}>+91</Text>
+          <TextInput
+            style={styles.phoneInput}
+            value={phoneDigits}
+            editable={false}
+            placeholder="Enter 10-digit number"
+            placeholderTextColor="#9A9994"
+          />
+          <TouchableOpacity
+            onPress={() =>
+              Alert.alert('Phone verification', 'OTP verification is required to switch numbers.')
+            }
+            activeOpacity={0.75}
+          >
+            <Text style={styles.changePhoneText}>Change</Text>
+          </TouchableOpacity>
+        </View>
+
+        <Text style={[styles.fieldLabel, { marginTop: 18 }]}>What moves you</Text>
+        <View style={styles.pillsWrap}>
+          {availableTags.map((tag, idx) => {
+            const active = interests.includes(tag);
+            return (
               <TouchableOpacity
-                key={btn.id}
-                style={[
-                  styles.boardChip,
-                  btn.id === '75_edit_profile' && styles.boardChipActive,
-                ]}
-                onPress={() => onNavigateBoard9Screen && onNavigateBoard9Screen(btn.id)}
-                activeOpacity={0.8}
+                key={`${tag}-${idx}`}
+                style={[styles.activityPill, active && styles.activityPillActive]}
+                onPress={() => toggleInterest(tag)}
+                activeOpacity={0.82}
               >
-                <Text
-                  style={[
-                    styles.boardChipText,
-                    btn.id === '75_edit_profile' && styles.boardChipTextActive,
-                  ]}
-                >
-                  {btn.label}
+                <Text style={[styles.activityPillText, active && styles.activityPillTextActive]}>
+                  {tag}
                 </Text>
               </TouchableOpacity>
-            ))}
-          </ScrollView>
+            );
+          })}
+
+          <TouchableOpacity
+            style={styles.activityEditPill}
+            onPress={handleEditInterests}
+            activeOpacity={0.82}
+          >
+            <Text style={styles.activityEditText}>+ Edit</Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
+
+      <View style={styles.bottomActions}>
+        <TouchableOpacity
+          style={[styles.blackPillBtn, isSaving && { opacity: 0.7 }]}
+          onPress={handleSave}
+          disabled={isSaving}
+          activeOpacity={0.88}
+        >
+          {isSaving ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Text style={styles.blackPillText}>Save</Text>
+          )}
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.deleteLinkWrap}
+          onPress={() => onNavigateBoard9Screen?.('77_delete_account')}
+          activeOpacity={0.75}
+        >
+          <Text style={styles.deleteLinkText}>Delete account</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  flexOne: {
     flex: 1,
-    backgroundColor: '#08090C',
   },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'ios' ? 14 : 18,
-    paddingBottom: 110,
-    flexGrow: 1,
+  root: {
+    flex: 1,
+    backgroundColor: STONE_BG,
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  closeBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#FFF2DC',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 14,
-  },
-  headerTitleText: {
-    fontFamily: 'Anton',
-    fontSize: 16,
-    color: '#FFF2DC',
-    letterSpacing: 0.5,
-  },
-
-  /* Avatar */
-  avatarSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  avatarWrapper: {
-    width: 78,
-    height: 78,
-    borderRadius: 39,
-    borderWidth: 2.5,
-    borderColor: '#FFF2DC',
-    overflow: 'hidden',
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#1E293B',
-    marginRight: 16,
-  },
-  changePhotoText: {
-    fontFamily: 'Anton',
-    fontSize: 14,
-    color: '#FF6B00',
-    letterSpacing: 0.4,
-  },
-
-  /* Form Fields */
-  fieldBlock: {
-    marginBottom: 20,
-  },
-  fieldLabel: {
-    fontFamily: 'Anton',
-    fontSize: 12,
-    color: '#FFF2DC',
-    letterSpacing: 0.7,
-    marginBottom: 8,
-  },
-  textInputPill: {
-    height: 48,
-    backgroundColor: '#FFF2DC',
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    fontFamily: 'Archivo',
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#08090C',
-  },
-  phoneBox: {
-    height: 48,
-    backgroundColor: '#12141A',
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: '#242938',
-    paddingHorizontal: 16,
+  topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  phoneNumberText: {
-    fontFamily: 'Archivo',
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFF2DC',
-  },
-  changePhoneLink: {
-    fontFamily: 'Anton',
-    fontSize: 13,
-    color: '#FF6B00',
-    letterSpacing: 0.4,
-  },
-
-  /* Interests */
-  interestsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-  },
-  interestPill: {
-    height: 38,
     paddingHorizontal: 18,
-    borderRadius: 19,
-    backgroundColor: '#FFF2DC',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  interestPillActive: {
-    backgroundColor: '#FF6B00',
-  },
-  interestPillText: {
-    fontFamily: 'Anton',
-    fontSize: 12,
-    color: '#08090C',
-    letterSpacing: 0.5,
-  },
-  interestPillTextActive: {
-    color: '#FFF2DC',
-  },
-  addInterestPill: {
-    height: 38,
-    paddingHorizontal: 16,
-    borderRadius: 19,
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: '#FFF2DC',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  addInterestText: {
-    fontFamily: 'Anton',
-    fontSize: 12,
-    color: '#FFF2DC',
-    letterSpacing: 0.5,
-  },
-
-  /* Save CTA */
-  saveBtn: {
-    backgroundColor: '#FFF2DC',
-    borderRadius: 24,
-    height: 50,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  saveBtnText: {
-    fontFamily: 'Anton',
-    fontSize: 16,
-    color: '#08090C',
-    letterSpacing: 0.8,
-  },
-
-  /* Board Switcher */
-  boardSwitcherSection: {
-    marginTop: 16,
     paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#1E232F',
+    paddingBottom: 10,
   },
-  boardSwitcherHeader: {
-    fontFamily: 'Anton',
-    fontSize: 11,
-    color: '#64748B',
-    letterSpacing: 0.8,
+  whiteCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  topSpacer: {
+    width: 36,
+  },
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 24,
+  },
+  avatarBlock: {
+    alignItems: 'center',
+    marginBottom: 22,
+  },
+  avatarCircle: {
+    width: 86,
+    height: 86,
+    borderRadius: 43,
+    marginBottom: 10,
+    backgroundColor: '#E5E3DC',
+  },
+  avatarPlaceholder: {
+    backgroundColor: '#E5E3DC',
+    borderWidth: 1,
+    borderColor: '#D4D2CA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarInitialText: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 30,
+    color: '#111214',
+  },
+  photoActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  photoActionDot: {
+    fontSize: 13,
+    color: '#8C8B86',
+  },
+  removePhotoText: {
+    fontSize: 13,
+    color: '#B43C3C',
+    fontFamily: ONBOARDING_FONTS.medium,
+  },
+  changePhotoText: {
+    fontSize: 13,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
+    textDecorationLine: 'underline',
+  },
+  fieldLabel: {
+    fontSize: 12.5,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.bold,
     marginBottom: 8,
   },
-  boardSwitcherScroll: {
-    gap: 6,
-    paddingBottom: 6,
+  whiteInput: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    height: 50,
+    paddingHorizontal: 14,
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.medium,
   },
-  boardChip: {
-    backgroundColor: '#181B22',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#2C3242',
+  phoneInputCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    height: 50,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
-  boardChipActive: {
-    backgroundColor: '#FF6B00',
-    borderColor: '#FF6B00',
+  phonePrefix: {
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  boardChipText: {
-    fontFamily: 'Archivo',
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#CBD5E1',
+  phoneInput: {
+    flex: 1,
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.medium,
   },
-  boardChipTextActive: {
-    color: '#FFF2DC',
+  changePhoneText: {
+    fontSize: 13,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  pillsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  activityPill: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  activityPillActive: {
+    backgroundColor: '#111214',
+  },
+  activityPillText: {
+    fontSize: 13,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.medium,
+  },
+  activityPillTextActive: {
+    color: '#FFFFFF',
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  activityEditPill: {
+    backgroundColor: '#E8E7E1',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  activityEditText: {
+    fontSize: 13,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.semibold,
+  },
+  bottomActions: {
+    paddingHorizontal: 18,
+    paddingBottom: 22,
+    gap: 12,
+  },
+  blackPillBtn: {
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#111214',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  blackPillText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  deleteLinkWrap: {
+    alignSelf: 'center',
+  },
+  deleteLinkText: {
+    fontSize: 13.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.semibold,
+    textDecorationLine: 'underline',
   },
 });

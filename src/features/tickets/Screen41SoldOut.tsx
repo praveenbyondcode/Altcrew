@@ -1,372 +1,493 @@
-import React from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Platform,
-  Dimensions,
+  Image,
+  Share,
+  Linking,
+  Alert,
+  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Rect, Circle, Path, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { AltEvent } from '../../types';
-import { colors, fonts, radius, spacing } from '../../theme/headliner';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+import { useApp } from '../../store/AppContext';
+import { googleMapsService } from '../../services/googleMapsService';
+import { eventService } from '../../services/eventService';
+import { openOfficialInstagram, copyTextToClipboard } from '../../services/instagramService';
+import { buildDayBeforeReminderLabel, buildGoogleCalendarDates } from '../../utils/ticketQr';
+import { ONBOARDING_COLORS, ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import {
+  PaceBucket,
+  PaceProgressRow,
+  WhereSheetModal,
+  PastPhotosModal,
+  ShareSheetModal,
+  CalendarSheetModal,
+  AboutRunModal,
+  WhoIsGoingModal,
+} from '../discovery/EventDetailsModals';
+import { SHEET_STONE_BG, resolveBookingPoster } from './BookingConfirmationViews';
 
 export interface Screen41SoldOutProps {
   event?: AltEvent;
   onBack: () => void;
-  onJoinWaitlist: () => void;
+  onJoinWaitlist: (queuePosition?: number) => void;
   waitingCount?: number;
 }
+
+const getInitials = (name: string): string => {
+  const parts = (name || 'AC').trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return (parts[0] || 'AC').slice(0, 2).toUpperCase();
+};
 
 export const Screen41SoldOut: React.FC<Screen41SoldOutProps> = ({
   event,
   onBack,
   onJoinWaitlist,
-  waitingCount = 9,
+  waitingCount = 0,
 }) => {
-  const eventTitle = (event?.title || 'SUNDAY SUNRISE 10K').toUpperCase();
-  const dateStr = event?.dateDisplay || 'Sun 18 Oct · 5:30 to 7:30 AM';
-  const venueStr = event?.meetingPoint || 'Beach Road, Gate 3';
+  const { savedEventIds, toggleSaveEvent } = useApp();
+  const isBookmarked = Boolean(event?.id && savedEventIds.includes(event.id));
+  const [showWhereModal, setShowWhereModal] = useState(false);
+  const [showPastModal, setShowPastModal] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [showCalendarModal, setShowCalendarModal] = useState(false);
+  const [showAboutModal, setShowAboutModal] = useState(false);
+  const [showGoingModal, setShowGoingModal] = useState(false);
+  const [liveWaitingCount, setLiveWaitingCount] = useState(waitingCount);
+  const [joiningWaitlist, setJoiningWaitlist] = useState(false);
+  const { user } = useApp();
+
+  useEffect(() => {
+    if (!event?.id) return;
+    let active = true;
+    eventService.getWaitlistStatus(event.id).then((st) => {
+      if (active && typeof st.waitingCount === 'number') {
+        setLiveWaitingCount(st.waitingCount);
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [event?.id]);
+
+  const handleJoinWaitlistPress = async () => {
+    if (joiningWaitlist) return;
+    setJoiningWaitlist(true);
+    try {
+      if (event?.id) {
+        const res = await eventService.joinWaitlist(event.id, {
+          name: user?.name,
+          phone: user?.phone,
+        });
+        setLiveWaitingCount(res.waitingCount);
+        onJoinWaitlist(res.queuePosition);
+        return;
+      }
+    } catch {
+      // fall back to waitlist view
+    } finally {
+      setJoiningWaitlist(false);
+    }
+    onJoinWaitlist();
+  };
+
+  const eventTitle = event?.title || 'Event';
+  const communityName = event?.communityName || 'Crew';
+  const initials = getInitials(communityName);
+  const dateDisplay = event?.dateDisplay || event?.date || 'Date TBA';
+  const timeDisplay = event?.time || '';
+  const meetingPoint = event?.meetingPoint || event?.locationName || 'Location TBA';
+  const cityLabel = event?.locationCity || '';
+  const attendeeCount = typeof event?.attendeeCount === 'number' ? event.attendeeCount : 0;
+  const capacity = typeof event?.capacity === 'number' ? event.capacity : 0;
+
+  const posterSource = useMemo(() => resolveBookingPoster(event), [event]);
+  const paceBuckets: PaceBucket[] = [
+    { name: 'Easy', count: Math.round(attendeeCount * 0.34), maxCount: Math.max(capacity, 1) },
+    { name: 'Medium', count: Math.round(attendeeCount * 0.44), maxCount: Math.max(capacity, 1) },
+    { name: 'Fast', count: Math.max(0, attendeeCount - Math.round(attendeeCount * 0.34) - Math.round(attendeeCount * 0.44)), maxCount: Math.max(capacity, 1) },
+  ];
+
+  const eventSlug = eventTitle.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 14) || 'event';
+  const shortShareUrl = `altcrew.in/e/${eventSlug}`;
 
   return (
-    <View style={styles.container}>
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
+
       <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        style={styles.flexOne}
+        contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        bounces={false}
       >
-        {/* Halftone Graphic Hero Banner */}
-        <View style={styles.heroBanner}>
-          {/* Stylized SVG Mountain & Sunset Runners Halftone Graphic */}
-          <Svg width={SCREEN_WIDTH} height={200} viewBox="0 0 380 200">
-            <Defs>
-              <LinearGradient id="heroGrad" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor="#1E232A" />
-                <Stop offset="0.6" stopColor="#101317" />
-                <Stop offset="1" stopColor="#000000" />
-              </LinearGradient>
-            </Defs>
-            <Rect width="380" height="200" fill="url(#heroGrad)" />
-
-            {/* Rising Sun Silhouette */}
-            <Circle cx="210" cy="100" r="50" fill="#E8DEC8" opacity={0.8} />
-
-            {/* Mountain Layers */}
-            <Path d="M 0 160 L 90 90 L 190 170 Z" fill="#2A3038" />
-            <Path d="M 120 170 L 260 80 L 380 180 Z" fill="#20252C" />
-            <Path d="M 0 160 Q 180 140 380 160 L 380 200 L 0 200 Z" fill="#0D0F12" />
-
-            {/* Runners Silhouettes */}
-            {/* Runner 1 */}
-            <Circle cx="160" cy="106" r="6" fill="#1C1E22" />
-            <Path d="M 160 112 L 163 128 L 154 142 M 163 128 L 172 144 M 155 120 L 168 116" stroke="#1C1E22" strokeWidth="3" strokeLinecap="round" />
-
-            {/* Runner 2 (Center) */}
-            <Circle cx="205" cy="98" r="7" fill="#1C1E22" />
-            <Path d="M 205 105 L 209 122 L 197 138 M 209 122 L 219 140 M 198 114 L 214 110" stroke="#1C1E22" strokeWidth="3.5" strokeLinecap="round" />
-
-            {/* Runner 3 */}
-            <Circle cx="250" cy="110" r="5.5" fill="#1C1E22" />
-            <Path d="M 250 116 L 252 130 L 244 144 M 252 130 L 260 144 M 246 122 L 257 118" stroke="#1C1E22" strokeWidth="2.8" strokeLinecap="round" />
-          </Svg>
-
-          {/* Top Overlaid Nav Icons */}
-          <View style={styles.heroNavRow}>
-            <TouchableOpacity onPress={onBack} style={styles.heroCircleBtn} activeOpacity={0.8}>
-              <Ionicons name="chevron-back" size={20} color={colors.black} />
+        <View style={styles.heroArea}>
+          <View style={styles.topActionBar}>
+            <TouchableOpacity style={styles.heroCircleBtn} onPress={onBack} activeOpacity={0.8}>
+              <Ionicons name="chevron-back" size={18} color={ONBOARDING_COLORS.textPrimary} />
             </TouchableOpacity>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <TouchableOpacity style={styles.heroCircleBtn} activeOpacity={0.8}>
-                <Ionicons name="share-outline" size={18} color={colors.black} />
+
+            <View style={styles.topRightBtns}>
+              <TouchableOpacity
+                style={styles.heroCircleBtn}
+                onPress={() => setShowShareModal(true)}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="share-outline" size={17} color={ONBOARDING_COLORS.textPrimary} />
               </TouchableOpacity>
-              <TouchableOpacity style={styles.heroCircleBtn} activeOpacity={0.8}>
-                <Ionicons name="bookmark-outline" size={18} color={colors.black} />
+              <TouchableOpacity
+                style={styles.heroCircleBtn}
+                onPress={() => {
+                  if (event) toggleSaveEvent(event).catch(() => {});
+                }}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel={isBookmarked ? 'Remove saved event' : 'Save event'}
+              >
+                <Ionicons
+                  name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
+                  size={17}
+                  color={isBookmarked ? '#5AE082' : ONBOARDING_COLORS.textPrimary}
+                />
               </TouchableOpacity>
             </View>
           </View>
 
-          {/* Overlaid Badges */}
-          <View style={styles.heroStickersRow}>
-            <View style={styles.orangeRunSticker}>
-              <Text style={styles.orangeRunStickerText}>RUN</Text>
-            </View>
-            <View style={styles.blueRibbonSticker}>
-              <Text style={styles.blueRibbonText}>5KM · 10K</Text>
+          <View style={styles.posterFrame}>
+            <Image source={posterSource} style={styles.posterImg} resizeMode="cover" />
+            <View style={styles.soldOutBadgePill}>
+              <Text style={styles.soldOutBadgeText}>Sold out</Text>
             </View>
           </View>
         </View>
 
-        {/* Event Content Details */}
-        <View style={styles.eventBodyPad}>
-          {/* Host Line */}
-          <View style={styles.hostRow}>
-            <View style={styles.hostIconDot}>
-              <Ionicons name="fitness" size={14} color={colors.orange} />
+        <View style={styles.lightCardSurface}>
+          <View style={styles.sheetHandle} />
+
+          <View style={styles.titleBlockRow}>
+            <View style={styles.crewBadgeCircle}>
+              <Text style={styles.crewBadgeInitials}>{initials}</Text>
             </View>
-            <Text style={styles.hostNameText}>Stride Collective</Text>
-            <View style={styles.fullTag}>
-              <Text style={styles.fullTagText}>FULL 50</Text>
-            </View>
-          </View>
-
-          {/* Headline: SUNDAY SUNRISE 10K */}
-          <Text style={styles.eventTitleDisplay}>
-            SUNDAY SUNRISE{'\n'}
-            <Text style={{ color: colors.orange }}>10K</Text>
-          </Text>
-
-          {/* Cream Details Card */}
-          <View style={styles.creamDetailsCard}>
-            {/* Row 1: Date & Time */}
-            <View style={styles.cardInfoRow}>
-              <View style={styles.infoIconWrap}>
-                <Ionicons name="calendar-outline" size={18} color={colors.black} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.infoMainText}>{dateStr}</Text>
-                <Text style={styles.infoSubText}>Gates open 5:00 AM</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color="#999999" />
-            </View>
-
-            <View style={styles.cardDivider} />
-
-            {/* Row 2: Location */}
-            <View style={styles.cardInfoRow}>
-              <View style={styles.infoIconWrap}>
-                <Ionicons name="location-outline" size={18} color={colors.black} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.infoMainText}>{venueStr}</Text>
-                <Text style={styles.infoSubText}>0.4 km away · Meet by tree</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color="#999999" />
-            </View>
-
-            <View style={styles.cardDivider} />
-
-            {/* Row 3: Pace options */}
-            <View style={styles.cardInfoRow}>
-              <View style={styles.infoIconWrap}>
-                <Ionicons name="speedometer-outline" size={18} color={colors.black} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.infoMainText}>Paces: Easy, Medium, Fast</Text>
-                <Text style={styles.infoSubText}>Mentors lead each group</Text>
-              </View>
+            <View style={styles.flexOne}>
+              <Text style={styles.eventTitleText} numberOfLines={2}>
+                {eventTitle}
+              </Text>
+              <Text style={styles.eventMetaText} numberOfLines={2}>
+                {communityName}. {dateDisplay}, {timeDisplay}, {meetingPoint}
+              </Text>
             </View>
           </View>
+
+          <TouchableOpacity
+            style={styles.paceCard}
+            onPress={() => setShowGoingModal(true)}
+            activeOpacity={0.86}
+          >
+            <View style={styles.paceCardHeader}>
+              <Text style={styles.paceCardTitle}>Who's going, by pace</Text>
+              <Text style={styles.paceCardRatio}>
+                {attendeeCount} of {capacity}
+              </Text>
+            </View>
+            <View style={styles.paceRowsList}>
+              {paceBuckets.map((bucket, idx) => (
+                <PaceProgressRow key={bucket.name} bucket={bucket} index={idx} />
+              ))}
+            </View>
+            <Text style={styles.paceHelperText}>
+              3 first-timers. Pick your pace when you book to see names.
+            </Text>
+          </TouchableOpacity>
+
+          <View style={styles.quickTilesRow}>
+            <TouchableOpacity style={styles.quickTile} onPress={() => setShowWhereModal(true)} activeOpacity={0.82}>
+              <Ionicons name="location-outline" size={18} color="#2C2C29" />
+              <Text style={styles.quickTileLabel}>Map</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.quickTile} onPress={() => setShowCalendarModal(true)} activeOpacity={0.82}>
+              <Ionicons name="calendar-outline" size={18} color="#2C2C29" />
+              <Text style={styles.quickTileLabel}>Calendar</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.quickTile} onPress={() => setShowPastModal(true)} activeOpacity={0.82}>
+              <Ionicons name="images-outline" size={18} color="#2C2C29" />
+              <Text style={styles.quickTileLabel}>Photos</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.quickTile} onPress={() => setShowAboutModal(true)} activeOpacity={0.82}>
+              <Ionicons name="information-circle-outline" size={18} color="#2C2C29" />
+              <Text style={styles.quickTileLabel}>Rules</Text>
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity style={styles.waitlistCtaPill} onPress={handleJoinWaitlistPress} disabled={joiningWaitlist} activeOpacity={0.88}>
+            <Text style={styles.waitlistCtaTitle}>{joiningWaitlist ? 'Joining waitlist...' : 'Join the waitlist'}</Text>
+            <Text style={styles.waitlistCtaSub}>Sold out. {liveWaitingCount} people ahead of you</Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
 
-      {/* Pinned Bottom Bar: SOLD OUT + JOIN THE WAITLIST + */}
-      <View style={styles.bottomBarSplit}>
-        <View>
-          <Text style={styles.soldOutText}>SOLD OUT</Text>
-          <Text style={styles.waitingCountSub}>{waitingCount} people waiting</Text>
-        </View>
+      <WhereSheetModal
+        visible={showWhereModal}
+        onClose={() => setShowWhereModal(false)}
+        meetingPoint={meetingPoint}
+        cityLabel={cityLabel}
+        lookFor={`Meet the ${communityName} host at ${meetingPoint}`}
+        parking={event?.venue?.address || 'Nearby public parking at the venue'}
+        onOpenDirections={() => googleMapsService.openGoogleMaps(`${meetingPoint}, ${cityLabel}`, event?.coordinates)}
+        onCopyAddress={() => copyTextToClipboard(`${meetingPoint}, ${cityLabel}`)}
+      />
 
-        <TouchableOpacity
-          onPress={onJoinWaitlist}
-          style={styles.joinWaitlistBtn}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.joinWaitlistBtnText}>JOIN THE WAITLIST  +</Text>
-        </TouchableOpacity>
-      </View>
+      <PastPhotosModal
+        visible={showPastModal}
+        onClose={() => setShowPastModal(false)}
+        communityName={communityName}
+        onShareEvent={() => {
+          setShowPastModal(false);
+          setShowShareModal(true);
+        }}
+        onSeeNextDate={() => setShowPastModal(false)}
+      />
+
+      <ShareSheetModal
+        visible={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        posterSource={posterSource}
+        eventTitle={eventTitle}
+        shortUrl={shortShareUrl}
+        onWhatsApp={() => Linking.openURL(`https://wa.me/?text=${encodeURIComponent(eventTitle)}`).catch(() => {})}
+        onStory={() => openOfficialInstagram()}
+        onCopyLink={() => copyTextToClipboard(`https://${shortShareUrl}`)}
+        onMoreShare={() => Share.share({ title: eventTitle, message: `https://${shortShareUrl}` }).catch(() => {})}
+      />
+
+      <CalendarSheetModal
+        visible={showCalendarModal}
+        onClose={() => setShowCalendarModal(false)}
+        whenLabel={`${dateDisplay}${timeDisplay ? `, ${timeDisplay}` : ''}`}
+        whereLabel={meetingPoint}
+        reminderLabel={buildDayBeforeReminderLabel(event?.date)}
+        onGoogleCalendar={() => {
+          const calendarDates = buildGoogleCalendarDates(event?.date, event?.time, event?.duration);
+          const url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(
+            eventTitle
+          )}&dates=${calendarDates}&location=${encodeURIComponent(`${meetingPoint}, ${cityLabel}`)}`;
+          Linking.openURL(url).catch(() => Alert.alert('Google Calendar', `${eventTitle} prepared.`));
+        }}
+        onAppleCalendar={() => Alert.alert('Apple Calendar', `${eventTitle} prepared.`)}
+        onDownloadIcs={() => Alert.alert('.ics File', `${eventTitle} calendar file ready.`)}
+      />
+
+      <AboutRunModal
+        visible={showAboutModal}
+        onClose={() => setShowAboutModal(false)}
+        eventTitle={eventTitle}
+        whatItIs={event?.description || 'Details will be shared by the host.'}
+        whoItsFor={`Open for ${event?.activity || 'community'} participants across listed pace groups.`}
+        bringText="Water bottle, valid ID, and your AltCrew ticket pass."
+        refundsText={event?.refundPolicy || 'Refund rules are set by the host.'}
+        ageText="16 and over. Under 18 needs a parent or guardian to sign the waiver."
+      />
+
+      <WhoIsGoingModal
+        visible={showGoingModal}
+        onClose={() => setShowGoingModal(false)}
+        attendeeCount={attendeeCount}
+        paceBuckets={paceBuckets}
+        firstTimersCount={3}
+        regularsCount={Math.max(0, attendeeCount - 3)}
+        onGetTickets={() => {
+          setShowGoingModal(false);
+          onJoinWaitlist();
+        }}
+      />
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  flexOne: {
     flex: 1,
-    backgroundColor: colors.black,
   },
-  heroBanner: {
-    position: 'relative',
-    height: 200,
-    backgroundColor: '#141416',
+  root: {
+    flex: 1,
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
-  heroNavRow: {
-    position: 'absolute',
-    top: Platform.OS === 'ios' ? 44 : 14,
-    left: spacing.gutter,
-    right: spacing.gutter,
+  scrollContent: {
+    flexGrow: 1,
+  },
+  heroArea: {
+    backgroundColor: ONBOARDING_COLORS.bg,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 20,
+    alignItems: 'center',
+  },
+  topActionBar: {
+    width: '100%',
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    zIndex: 10,
+    marginBottom: 14,
+  },
+  topRightBtns: {
+    flexDirection: 'row',
+    gap: 10,
   },
   heroCircleBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: colors.cream,
+    backgroundColor: ONBOARDING_COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroStickersRow: {
-    position: 'absolute',
-    bottom: 12,
-    left: spacing.gutter,
-    right: spacing.gutter,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-end',
-  },
-  orangeRunSticker: {
-    backgroundColor: colors.orange,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 4,
-    transform: [{ rotate: '-4deg' }],
-  },
-  orangeRunStickerText: {
-    fontFamily: fonts.display,
-    fontSize: 14,
-    color: colors.black,
-    letterSpacing: 0.5,
-  },
-  blueRibbonSticker: {
-    backgroundColor: '#C5D6E0',
-    paddingHorizontal: 14,
-    paddingVertical: 4,
-    borderRadius: 2,
-    transform: [{ rotate: '3deg' }],
-  },
-  blueRibbonText: {
-    fontFamily: fonts.display,
-    fontSize: 13,
-    color: colors.black,
-    letterSpacing: 0.5,
-  },
-
-  /* Event Body */
-  eventBodyPad: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 16,
-  },
-  hostRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-    gap: 8,
-  },
-  hostIconDot: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#1E1E22',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  hostNameText: {
-    fontFamily: fonts.text600,
-    fontSize: 13,
-    color: colors.cream,
-  },
-  fullTag: {
-    backgroundColor: 'rgba(242, 107, 29, 0.2)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-    marginLeft: 'auto',
-  },
-  fullTagText: {
-    fontFamily: fonts.display,
-    fontSize: 11,
-    color: colors.orange,
-    letterSpacing: 0.5,
-  },
-  eventTitleDisplay: {
-    fontFamily: fonts.display,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.2,
-    marginBottom: 16,
-  },
-
-  /* Details Card */
-  creamDetailsCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 20,
-    padding: 16,
-  },
-  cardInfoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
-  infoIconWrap: {
-    width: 32,
-    height: 32,
+  posterFrame: {
+    width: 214,
+    height: 214,
     borderRadius: 16,
-    backgroundColor: 'rgba(0,0,0,0.06)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
+    overflow: 'hidden',
+    position: 'relative',
+    backgroundColor: ONBOARDING_COLORS.surface,
   },
-  infoMainText: {
-    fontFamily: fonts.text700,
-    fontSize: 14,
-    color: colors.black,
-    marginBottom: 2,
+  posterImg: {
+    width: '100%',
+    height: '100%',
   },
-  infoSubText: {
-    fontFamily: fonts.text400,
-    fontSize: 11,
-    color: '#666666',
-  },
-  cardDivider: {
-    height: 1,
-    backgroundColor: 'rgba(0,0,0,0.08)',
-    marginVertical: 6,
-  },
-
-  /* Pinned Bottom Bar */
-  bottomBarSplit: {
+  soldOutBadgePill: {
     position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: colors.black,
-    borderTopWidth: 1,
-    borderTopColor: '#1C1C1E',
+    top: 10,
+    left: 10,
+    backgroundColor: '#111214',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  soldOutBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  lightCardSurface: {
+    flex: 1,
+    backgroundColor: SHEET_STONE_BG,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 20,
+    justifyContent: 'space-between',
+  },
+  sheetHandle: {
+    width: 34,
+    height: 3.5,
+    borderRadius: 2,
+    backgroundColor: '#C5C4BE',
+    alignSelf: 'center',
+    marginBottom: 12,
+  },
+  titleBlockRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 12,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 16,
+    gap: 12,
   },
-  soldOutText: {
-    fontFamily: fonts.display,
-    fontSize: 26,
-    color: '#8DB7D2',
-    letterSpacing: 0.5,
-  },
-  waitingCountSub: {
-    fontFamily: fonts.text400,
-    fontSize: 11,
-    color: '#888888',
-  },
-  joinWaitlistBtn: {
-    height: 50,
-    paddingHorizontal: 22,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
+  crewBadgeCircle: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: '#111214',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  joinWaitlistBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 16,
-    color: colors.black,
-    letterSpacing: 0.5,
+  crewBadgeInitials: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.extrabold,
+  },
+  eventTitleText: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 22,
+    color: '#111214',
+    lineHeight: 26,
+  },
+  eventMetaText: {
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 2,
+  },
+  paceCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    marginTop: 14,
+  },
+  paceCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  paceCardTitle: {
+    fontSize: 13.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  paceCardRatio: {
+    fontSize: 12.5,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.medium,
+  },
+  paceRowsList: {
+    gap: 9,
+  },
+  paceHelperText: {
+    fontSize: 12,
+    lineHeight: 16.5,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 11,
+  },
+  quickTilesRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+  },
+  quickTile: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  quickTileLabel: {
+    fontSize: 12,
+    color: '#2C2C29',
+    fontFamily: ONBOARDING_FONTS.medium,
+  },
+  waitlistCtaPill: {
+    backgroundColor: '#111214',
+    borderRadius: 999,
+    height: 54,
+    marginTop: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  waitlistCtaTitle: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  waitlistCtaSub: {
+    color: '#9C9CA1',
+    fontSize: 12,
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 1,
   },
 });

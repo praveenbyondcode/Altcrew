@@ -1,4 +1,3 @@
-export * from './Screen01Welcome';
 export * from './Screen02Phone';
 export * from './Screen03Code';
 export * from './Screen04Name';
@@ -7,6 +6,7 @@ export * from './Screen06Activities';
 export * from './Screen07Location';
 export * from './Screen02WelcomeBack';
 export * from './Screen08Offline';
+export * from './Screen08Notifications';
 export * from './Screen02SignIn';
 export * from './Screen03PickActivities';
 export * from './Screen01UserWelcome';

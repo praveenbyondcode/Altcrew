@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,14 +8,13 @@ import {
   ScrollView,
   TouchableOpacity,
   Modal,
+  Pressable,
   TextInput,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  fonts,
-  spacing,
-} from '../../theme/headliner';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG } from '../../features/tickets/BookingConfirmationViews';
 
 export interface ScheduleItem {
   id: string;
@@ -25,22 +24,68 @@ export interface ScheduleItem {
 
 export interface HostEventScheduleScreenProps {
   initialSchedule?: ScheduleItem[];
+  eventStartTime?: string;
+  eventDuration?: string;
   onBack: () => void;
   onSave?: (schedule: ScheduleItem[]) => void;
 }
 
-const DEFAULT_SCHEDULE_ITEMS: ScheduleItem[] = [];
+const parseTimeMinutes = (raw?: string): number | null => {
+  if (!raw) return null;
+  const match = raw.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+  if (!match) return null;
+  let hours = parseInt(match[1], 10);
+  const mins = parseInt(match[2], 10);
+  const period = match[3]?.toUpperCase();
+  if (Number.isNaN(hours) || Number.isNaN(mins) || mins < 0 || mins > 59) return null;
+  if (period === 'PM' && hours < 12) hours += 12;
+  if (period === 'AM' && hours === 12) hours = 0;
+  if (!period && (hours < 0 || hours > 23)) return null;
+  return hours * 60 + mins;
+};
+
+const parseDurationMinutes = (raw?: string): number => {
+  const upper = (raw || '2 HR').toUpperCase();
+  if (upper.includes('HALF')) return 240;
+  const num = parseFloat(upper);
+  if (!Number.isNaN(num) && num > 0) return Math.round(num * 60);
+  return 120;
+};
 
 export const HostEventScheduleScreen: React.FC<HostEventScheduleScreenProps> = ({
-  initialSchedule = DEFAULT_SCHEDULE_ITEMS,
+  initialSchedule = [],
+  eventStartTime,
+  eventDuration,
   onBack,
   onSave,
 }) => {
-  const [schedule, setSchedule] = useState<ScheduleItem[]>(initialSchedule);
+  const [schedule, setSchedule] = useState<ScheduleItem[]>(initialSchedule || []);
   const [editingItem, setEditingItem] = useState<ScheduleItem | null>(null);
   const [editTime, setEditTime] = useState('');
   const [editTitle, setEditTitle] = useState('');
   const [isNewItem, setIsNewItem] = useState(false);
+
+  const initialKey = JSON.stringify(initialSchedule || []);
+  const syncedKeyRef = useRef(initialKey);
+
+  useEffect(() => {
+    if (syncedKeyRef.current !== initialKey) {
+      syncedKeyRef.current = initialKey;
+      setSchedule(initialSchedule || []);
+    }
+  }, [initialKey, initialSchedule]);
+
+  const startMins = parseTimeMinutes(eventStartTime);
+  const endMins = startMins !== null ? startMins + parseDurationMinutes(eventDuration) : null;
+
+  const isOutOfEventWindow = (timeStr: string): boolean => {
+    const mins = parseTimeMinutes(timeStr);
+    if (mins === null) return true;
+    if (startMins === null || endMins === null) return false;
+    // Allow 30 minutes early arrival window before official start
+    const adjusted = mins < startMins - 180 && endMins > 24 * 60 ? mins + 24 * 60 : mins;
+    return adjusted < startMins - 30 || adjusted > endMins;
+  };
 
   const handleOpenAdd = () => {
     setIsNewItem(true);
@@ -62,56 +107,44 @@ export const HostEventScheduleScreen: React.FC<HostEventScheduleScreenProps> = (
 
   const handleSaveEdit = () => {
     if (!editingItem) return;
-    const finalTitle = editTitle.trim() || 'Activity point';
-    const finalTime = editTime.trim() || 'TBD';
-
+    const cleanTime = editTime.trim();
+    const cleanTitle = editTitle.trim();
+    if (!cleanTime || parseTimeMinutes(cleanTime) === null) {
+      Alert.alert('Invalid time', 'Enter a valid time like 6:00 AM or 18:30.');
+      return;
+    }
+    if (!cleanTitle) {
+      Alert.alert('Missing description', 'Enter what happens at this time.');
+      return;
+    }
+    const updated = { ...editingItem, time: cleanTime, title: cleanTitle };
     if (isNewItem) {
-      setSchedule((prev) => [
-        ...prev,
-        {
-          id: editingItem.id,
-          time: finalTime,
-          title: finalTitle,
-        },
-      ]);
+      setSchedule((prev) => [...prev, updated]);
     } else {
-      setSchedule((prev) =>
-        prev.map((it) =>
-          it.id === editingItem.id
-            ? { ...it, time: finalTime, title: finalTitle }
-            : it
-        )
-      );
+      setSchedule((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
     }
     setEditingItem(null);
   };
 
-  const handleDeleteItem = (id: string) => {
-    setSchedule((prev) => prev.filter((it) => it.id !== id));
-  };
-
-  const handleSaveAll = () => {
-    if (onSave) {
-      onSave(schedule);
-    } else {
-      onBack();
-    }
+  const handleDelete = () => {
+    if (!editingItem) return;
+    setSchedule((prev) => prev.filter((it) => it.id !== editingItem.id));
+    setEditingItem(null);
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="dark-content" />
       <View style={styles.container}>
-        {/* Top Header with Circular Cream Back Button */}
-        <View style={styles.headerRow}>
+        <View style={styles.topHeader}>
           <TouchableOpacity
             onPress={onBack}
-            activeOpacity={0.8}
+            activeOpacity={0.82}
+            style={styles.backCircleBtn}
             accessibilityRole="button"
-            accessibilityLabel="Go back"
-            style={styles.backBtnCircle}
+            accessibilityLabel="Back"
           >
-            <Ionicons name="chevron-back" size={24} color={colors.black} />
+            <Ionicons name="chevron-back" size={20} color="#111214" />
           </TouchableOpacity>
         </View>
 
@@ -120,146 +153,121 @@ export const HostEventScheduleScreen: React.FC<HostEventScheduleScreenProps> = (
           bounces={false}
           showsVerticalScrollIndicator={false}
         >
-          {/* Main Title & Subtitle */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleOrange}>SCHEDULE</Text>
-            <Text style={styles.subtitle}>
-              So people know when to arrive and when they'll be done.
-            </Text>
-          </View>
+          <Text style={styles.heading}>Schedule</Text>
+          <Text style={styles.subtitle}>
+            So people know when to arrive and when they&apos;ll be done.
+          </Text>
 
-          {/* Schedule List Card */}
-          <View style={styles.scheduleCard}>
-            {schedule.length === 0 ? (
-              <View style={{ paddingVertical: 24, paddingHorizontal: 16, alignItems: 'center' }}>
-                <Text style={{ fontFamily: fonts.text400, fontSize: 13, color: colors.labelOnCream, textAlign: 'center' }}>
-                  No schedule points added yet.{'\n'}Tap "+ Add a line" below to schedule your event.
-                </Text>
-              </View>
-            ) : (
-              schedule.map((item, index) => {
-              const isLast = index === schedule.length - 1;
+          {/* Stacked White Timeline Cards */}
+          {schedule.length === 0 ? (
+            <View style={styles.itemCard}>
+              <Text style={styles.itemTitle}>No schedule lines added yet</Text>
+            </View>
+          ) : (
+            schedule.map((item) => {
+              const outOfRange = isOutOfEventWindow(item.time);
               return (
-                <View key={item.id}>
-                  <View style={styles.scheduleRow}>
-                    {/* Time Column (Pressable to Edit) */}
-                    <TouchableOpacity
-                      onPress={() => handleOpenEdit(item)}
-                      activeOpacity={0.7}
-                      style={styles.timeTouch}
-                    >
-                      <Text style={styles.timeText}>{item.time}</Text>
-                    </TouchableOpacity>
-
-                    {/* Title Column (Pressable to Edit) */}
-                    <TouchableOpacity
-                      onPress={() => handleOpenEdit(item)}
-                      activeOpacity={0.7}
-                      style={styles.titleTouch}
-                    >
-                      <Text style={styles.itemTitle}>{item.title}</Text>
-                    </TouchableOpacity>
-
-                    {/* Delete Icon */}
-                    <TouchableOpacity
-                      onPress={() => handleDeleteItem(item.id)}
-                      activeOpacity={0.7}
-                      style={styles.deleteTouch}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Delete ${item.title}`}
-                    >
-                      <Ionicons name="close" size={20} color={colors.black} />
-                    </TouchableOpacity>
+                <View key={item.id} style={styles.itemCard}>
+                  <View style={{ width: 74, marginRight: 10 }}>
+                    <Text style={styles.itemTime}>{item.time}</Text>
+                    {outOfRange && (
+                      <Text style={{ fontSize: 10, color: '#B45309', fontFamily: ONBOARDING_FONTS.semibold, marginTop: 2 }}>
+                        Outside hours
+                      </Text>
+                    )}
                   </View>
-
-                  {/* Dashed Separator between rows */}
-                  {!isLast && <View style={styles.dashedDivider} />}
+                  <Text style={styles.itemTitle} numberOfLines={2}>
+                    {item.title}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => handleOpenEdit(item)}
+                    activeOpacity={0.8}
+                    style={styles.dotsBtn}
+                    accessibilityLabel={`Edit ${item.title}`}
+                  >
+                    <Ionicons name="ellipsis-horizontal" size={16} color="#111214" />
+                  </TouchableOpacity>
                 </View>
               );
             })
           )}
-          </View>
 
-          {/* "+ Add a line" Button */}
-          <TouchableOpacity
-            onPress={handleOpenAdd}
-            activeOpacity={0.8}
-            style={styles.addLineBtn}
-          >
-            <Text style={styles.addLineBtnText}>+ Add a line</Text>
+          <TouchableOpacity onPress={handleOpenAdd} activeOpacity={0.86} style={styles.addBtn}>
+            <Ionicons name="add" size={18} color="#111214" />
+            <Text style={styles.addBtnText}>Add a line</Text>
           </TouchableOpacity>
 
-          {/* Times Warning Note */}
-          <Text style={styles.warningNote}>
-            Times outside the event's start and end show a warning so you can fix them.
+          <Text style={styles.helperCaption}>
+            Times outside the event&apos;s start and end get a warning so you can fix them.
           </Text>
         </ScrollView>
 
-        {/* Bottom CTA Button: SAVE SCHEDULE */}
-        <View style={styles.bottomSection}>
+        <View style={styles.bottomBar}>
           <TouchableOpacity
-            style={styles.saveBtn}
-            onPress={handleSaveAll}
-            activeOpacity={0.85}
+            onPress={() => {
+              if (onSave) onSave(schedule);
+              else onBack();
+            }}
+            activeOpacity={0.88}
+            style={styles.blackPillBtn}
           >
-            <Text style={styles.saveBtnText}>SAVE SCHEDULE</Text>
+            <Text style={styles.blackPillText}>Save schedule</Text>
           </TouchableOpacity>
         </View>
+      </View>
 
-        {/* Modal: Add / Edit Line */}
-        <Modal
-          visible={Boolean(editingItem)}
-          animationType="slide"
-          transparent={true}
-          onRequestClose={() => setEditingItem(null)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View style={styles.modalContainer}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>
-                  {isNewItem ? 'ADD SCHEDULE LINE' : 'EDIT SCHEDULE LINE'}
-                </Text>
-                <TouchableOpacity
-                  onPress={() => setEditingItem(null)}
-                  style={styles.modalCloseCircle}
-                >
-                  <Ionicons name="close" size={20} color={colors.black} />
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.modalInputGroup}>
-                <Text style={styles.modalLabel}>TIME</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  value={editTime}
-                  onChangeText={setEditTime}
-                  placeholder="e.g. 6:30 AM"
-                  placeholderTextColor="#888"
-                />
-              </View>
-
-              <View style={styles.modalInputGroup}>
-                <Text style={styles.modalLabel}>MILESTONE OR ACTIVITY</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  value={editTitle}
-                  onChangeText={setEditTitle}
-                  placeholder="e.g. Warm up, Summit photo, Coffee"
-                  placeholderTextColor="#888"
-                />
-              </View>
-
+      {/* Edit/Add Line Modal */}
+      <Modal
+        visible={Boolean(editingItem)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEditingItem(null)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setEditingItem(null)}>
+          <Pressable style={styles.sheetCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.handleBar} />
+            <View style={styles.sheetHeaderRow}>
+              <Text style={styles.sheetTitle}>
+                {isNewItem ? 'Add schedule line' : 'Edit schedule line'}
+              </Text>
               <TouchableOpacity
-                style={styles.modalSaveBtn}
-                onPress={handleSaveEdit}
-                activeOpacity={0.85}
+                onPress={() => setEditingItem(null)}
+                style={styles.closeCircleBtn}
               >
-                <Text style={styles.modalSaveBtnText}>CONFIRM LINE</Text>
+                <Ionicons name="close" size={18} color="#111214" />
               </TouchableOpacity>
             </View>
-          </View>
-        </Modal>
-      </View>
+
+            <Text style={styles.modalLabel}>Time</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={editTime}
+              onChangeText={setEditTime}
+              placeholder="e.g. 5:10 AM"
+              placeholderTextColor="#9A9994"
+            />
+
+            <Text style={styles.modalLabel}>What happens</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={editTitle}
+              onChangeText={setEditTitle}
+              placeholder="e.g. Start walking"
+              placeholderTextColor="#9A9994"
+            />
+
+            <TouchableOpacity onPress={handleSaveEdit} activeOpacity={0.88} style={styles.modalSaveBtn}>
+              <Text style={styles.blackPillText}>Save</Text>
+            </TouchableOpacity>
+
+            {!isNewItem && (
+              <TouchableOpacity onPress={handleDelete} style={styles.deleteBtn}>
+                <Text style={styles.deleteText}>Delete line</Text>
+              </TouchableOpacity>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -267,217 +275,188 @@ export const HostEventScheduleScreen: React.FC<HostEventScheduleScreenProps> = (
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: STONE_BG,
   },
-  headerRow: {
-    paddingHorizontal: 20,
+  topHeader: {
+    paddingHorizontal: 18,
     paddingTop: 12,
-    paddingBottom: 8,
+    paddingBottom: 6,
   },
-  backBtnCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.cream,
+  backCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#08090C',
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingTop: 8,
+    paddingTop: 14,
     paddingBottom: 24,
   },
-  headlineContainer: {
-    marginTop: 8,
-    marginBottom: 24,
-  },
-  titleOrange: {
-    fontFamily: fonts.display,
-    fontSize: 54,
-    lineHeight: 52,
-    color: colors.orange,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: '#111214',
   },
   subtitle: {
-    fontFamily: fonts.text400,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.mutedOnBlack,
-    marginTop: 8,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#6D6C67',
+    marginTop: 6,
+    marginBottom: 18,
   },
-  scheduleCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 18,
-    borderWidth: 2.5,
-    borderColor: '#08090C',
-    paddingVertical: 6,
-    paddingHorizontal: 16,
-    marginBottom: 16,
-  },
-  scheduleRow: {
+  itemCard: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    paddingHorizontal: 16,
     paddingVertical: 14,
+    marginBottom: 8,
   },
-  timeTouch: {
-    minWidth: 88,
-  },
-  timeText: {
-    fontFamily: fonts.display,
-    fontSize: 22,
-    lineHeight: 24,
-    color: colors.black,
-    letterSpacing: 0.3,
-  },
-  titleTouch: {
-    flex: 1,
-    paddingHorizontal: 8,
+  itemTime: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 13.5,
+    color: '#111214',
+    width: 74,
   },
   itemTitle: {
-    fontFamily: fonts.text700,
-    fontSize: 15,
-    lineHeight: 20,
-    color: colors.black,
-    fontWeight: '700',
-  },
-  deleteTouch: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dashedDivider: {
-    borderBottomWidth: 1.5,
-    borderBottomColor: 'rgba(0,0,0,0.14)',
-    borderStyle: 'dashed',
-  },
-  addLineBtn: {
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: '#08090C',
-    borderWidth: 1.5,
-    borderColor: colors.cream,
-    borderStyle: 'dashed',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  addLineBtnText: {
-    fontFamily: fonts.text700,
-    fontSize: 15,
-    color: colors.cream,
-    fontWeight: '700',
-  },
-  warningNote: {
-    fontFamily: fonts.text400,
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#9CA3AF',
-    marginBottom: 20,
-  },
-  bottomSection: {
-    paddingHorizontal: 20,
-    paddingBottom: 24,
-    paddingTop: 8,
-  },
-  saveBtn: {
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: colors.cream,
-    borderWidth: 2.5,
-    borderColor: '#08090C',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 22,
-    color: '#08090C',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-  },
-  modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.85)',
-    justifyContent: 'center',
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14,
+    color: '#111214',
+    paddingRight: 10,
+  },
+  dotsBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: '#ECEBE6',
     alignItems: 'center',
-    padding: 20,
+    justifyContent: 'center',
   },
-  modalContainer: {
-    backgroundColor: colors.cream,
-    borderRadius: 20,
-    borderWidth: 3,
-    borderColor: '#08090C',
-    padding: 20,
-    maxWidth: 440,
-    width: '100%',
+  addBtn: {
+    height: 48,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 4,
   },
-  modalHeader: {
+  addBtnText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#111214',
+  },
+  helperCaption: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#7A7974',
+    marginTop: 14,
+  },
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 22,
+  },
+  blackPillBtn: {
+    height: 56,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  blackPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15.5,
+    color: '#FFFFFF',
+  },
+
+  /* Modal */
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.48)',
+    justifyContent: 'flex-end',
+  },
+  sheetCard: {
+    backgroundColor: STONE_BG,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 28,
+  },
+  handleBar: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#C4C2BA',
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  sheetHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 14,
   },
-  modalTitle: {
-    fontFamily: fonts.display,
-    fontSize: 20,
-    color: colors.black,
-    letterSpacing: 0.4,
+  sheetTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 22,
+    color: '#111214',
   },
-  modalCloseCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#08090C',
+  closeCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalInputGroup: {
-    marginBottom: 14,
-  },
   modalLabel: {
-    fontFamily: fonts.text700,
-    fontSize: 12,
-    color: colors.black,
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 12.5,
+    color: '#6D6C67',
+    marginTop: 10,
     marginBottom: 6,
-    fontWeight: '700',
-    letterSpacing: 0.4,
   },
   modalInput: {
     backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#08090C',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 15,
-    color: colors.black,
-    fontFamily: fonts.text400,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 48,
+    fontFamily: ONBOARDING_FONTS.medium,
+    fontSize: 14.5,
+    color: '#111214',
   },
   modalSaveBtn: {
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.orange,
-    borderWidth: 2,
-    borderColor: '#08090C',
+    height: 52,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 8,
+    marginTop: 18,
   },
-  modalSaveBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    color: colors.black,
-    letterSpacing: 0.6,
+  deleteBtn: {
+    alignSelf: 'center',
+    paddingVertical: 12,
+  },
+  deleteText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 13.5,
+    color: '#B9382C',
+    textDecorationLine: 'underline',
   },
 });

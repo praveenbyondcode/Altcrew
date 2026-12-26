@@ -5,13 +5,18 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Platform,
   TextInput,
+  Image,
+  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AltEvent } from '../../types';
 import { useApp } from '../../store/AppContext';
-import { colors, fonts, radius, spacing } from '../../theme/headliner';
+import { ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { STONE_BG } from './BookingConfirmationViews';
+import { formatIndianMobileDisplay, validateIndianMobile } from '../../utils/phoneValidation';
+
+const WelcomeCollageImg = require('../../../assets/welcome_collage.jpg');
 
 export interface Screen44WhoIsComingProps {
   event?: AltEvent;
@@ -22,103 +27,101 @@ export interface Screen44WhoIsComingProps {
 }
 
 export const Screen44WhoIsComing: React.FC<Screen44WhoIsComingProps> = ({
-  event,
   totalPrice = 0,
   ticketQuantity = 2,
   onBack,
   onContinue,
 }) => {
   const { user } = useApp();
-  const [guestName, setGuestName] = useState('Rahul');
-  const [guestPhone, setGuestPhone] = useState('+91 99667 88211');
+  const [guestName, setGuestName] = useState('');
+  const [guestPhoneDigits, setGuestPhoneDigits] = useState('');
 
-  const handleContinue = () => {
-    onContinue({ name: guestName, phone: guestPhone });
-  };
+  const firstName = (user?.name || 'You').trim().split(/\s+/)[0];
+  const displayTotal = totalPrice;
+  const phoneCheck = validateIndianMobile(guestPhoneDigits);
+  const canContinue = guestName.trim().length > 0 && phoneCheck.valid;
 
   return (
-    <View style={styles.container}>
-      {/* Top Header */}
+    <View style={styles.root}>
+      <StatusBar barStyle="dark-content" />
+
       <View style={styles.topHeader}>
-        <TouchableOpacity onPress={onBack} style={styles.circleBtn} activeOpacity={0.8}>
-          <Ionicons name="chevron-back" size={20} color={colors.black} />
+        <TouchableOpacity style={styles.whiteCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="chevron-back" size={18} color="#111214" />
         </TouchableOpacity>
-        <Text style={styles.topMiniLabel}>{ticketQuantity} TICKETS · ₹{totalPrice}</Text>
+        <Text style={styles.topCenterLabel}>
+          {ticketQuantity} tickets, ₹{displayTotal}
+        </Text>
+        <View style={styles.topSpacer} />
       </View>
 
       <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={styles.scrollPad}
+        style={styles.flexOne}
+        contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
-        {/* Display Title: WHO'S COMING WITH YOU? */}
-        <Text style={styles.displayHeadline}>
-          WHO'S COMING{'\n'}
-          <Text style={{ color: colors.orange }}>WITH YOU?</Text>
-        </Text>
+        <Text style={styles.heading}>Who's coming with you?</Text>
 
-        {/* Card 1: TICKET 1 (Primary User) */}
-        <View style={styles.primaryTicketCard}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.ticketNumHeading}>TICKET 1</Text>
-            <Text style={styles.primaryUserName}>{user?.name || 'Priya Sharma'} (You)</Text>
-          </View>
-          <View style={styles.checkCircle}>
-            <Ionicons name="checkmark" size={16} color={colors.black} />
+        {/* Ticket 1 Card */}
+        <View style={styles.whiteCard}>
+          <Text style={styles.cardTicketLabel}>Ticket 1</Text>
+          <View style={styles.ticket1Row}>
+            <Image source={WelcomeCollageImg} style={styles.avatarCircle} />
+            <View style={styles.flexOne}>
+              <Text style={styles.ticket1Name}>{firstName} (you)</Text>
+              <Text style={styles.ticket1Meta}>Medium. Waiver signed</Text>
+            </View>
+            <Ionicons name="checkmark" size={18} color="#111214" />
           </View>
         </View>
 
-        {/* Card 2: TICKET 2 (Guest Runner) */}
-        <View style={styles.guestTicketCard}>
-          <Text style={styles.guestTicketHeading}>TICKET 2</Text>
+        {/* Ticket 2 Card */}
+        <View style={styles.whiteCard}>
+          <Text style={styles.cardTicketLabel}>Ticket 2</Text>
 
-          {/* First Name Input */}
-          <Text style={styles.inputFieldLabel}>FIRST NAME</Text>
+          <Text style={styles.fieldLabel}>First name</Text>
           <TextInput
-            style={styles.textInputBox}
+            style={styles.borderedInput}
             value={guestName}
             onChangeText={setGuestName}
-            placeholder="e.g. Rahul"
-            placeholderTextColor="#888888"
+            placeholder="Friend's first name"
+            placeholderTextColor="#9A9994"
           />
 
-          {/* WhatsApp Number Input */}
-          <Text style={styles.inputFieldLabel}>WHATSAPP NUMBER</Text>
-          <TextInput
-            style={styles.textInputBox}
-            value={guestPhone}
-            onChangeText={setGuestPhone}
-            placeholder="+91 99667 88211"
-            placeholderTextColor="#888888"
-            keyboardType="phone-pad"
-          />
+          <Text style={[styles.fieldLabel, { marginTop: 12 }]}>WhatsApp number</Text>
+          <View style={styles.borderedPhoneBox}>
+            <Text style={styles.phonePrefix}>+91</Text>
+            <TextInput
+              style={styles.phoneInput}
+              value={guestPhoneDigits}
+              onChangeText={(text) => setGuestPhoneDigits(formatIndianMobileDisplay(text))}
+              keyboardType="phone-pad"
+              placeholder="Enter 10-digit number"
+              placeholderTextColor="#9A9994"
+              maxLength={14}
+            />
+          </View>
         </View>
 
-        {/* Bullets */}
-        <View style={styles.bulletsWrap}>
-          <View style={styles.bulletRow}>
-            <Ionicons name="link-outline" size={16} color={colors.orange} style={{ marginRight: 8, marginTop: 1 }} />
-            <Text style={styles.bulletText}>
-              {guestName || 'Rahul'} gets a WhatsApp link to pick his pace and sign his own waiver.
-            </Text>
-          </View>
-          <View style={styles.bulletRow}>
-            <Ionicons name="shield-checkmark-outline" size={16} color={colors.orange} style={{ marginRight: 8, marginTop: 1 }} />
-            <Text style={styles.bulletText}>
-              His ticket works once he signs. You can resend this link from your ticket.
-            </Text>
-          </View>
-        </View>
+        <Text style={styles.helperFootnote}>
+          {guestName.trim() || 'Your friend'} gets a WhatsApp link to pick their pace and sign their own waiver. Their ticket works once they sign.
+        </Text>
       </ScrollView>
 
-      {/* Bottom Bar: CONTINUE → */}
       <View style={styles.bottomBar}>
         <TouchableOpacity
-          onPress={handleContinue}
-          style={styles.creamPillBtn}
-          activeOpacity={0.85}
+          style={[styles.blackPillBtn, !canContinue && { opacity: 0.45 }]}
+          disabled={!canContinue}
+          onPress={() =>
+            onContinue({
+              name: guestName.trim(),
+              phone: `+91 ${guestPhoneDigits.trim()}`,
+            })
+          }
+          activeOpacity={0.88}
         >
-          <Text style={styles.creamPillBtnText}>CONTINUE  →</Text>
+          <Text style={styles.blackPillText}>Continue</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -126,150 +129,139 @@ export const Screen44WhoIsComing: React.FC<Screen44WhoIsComingProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: {
+  flexOne: {
     flex: 1,
-    backgroundColor: colors.black,
+  },
+  root: {
+    flex: 1,
+    backgroundColor: STONE_BG,
   },
   topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.gutter,
-    paddingTop: Platform.OS === 'ios' ? 44 : 14,
-    paddingBottom: 8,
-    gap: 12,
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 10,
   },
-  circleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
+  whiteCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  topMiniLabel: {
-    fontFamily: fonts.display,
-    fontSize: 13,
-    color: colors.mutedOnBlack,
-    letterSpacing: 0.5,
+  topCenterLabel: {
+    fontSize: 14,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  scrollPad: {
-    paddingHorizontal: spacing.gutter,
+  topSpacer: {
+    width: 36,
+  },
+  scrollContent: {
+    paddingHorizontal: 18,
     paddingTop: 8,
     paddingBottom: 24,
   },
-  displayHeadline: {
-    fontFamily: fonts.display,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.2,
-    marginTop: 8,
-    marginBottom: 18,
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 28,
+    color: '#111214',
+    marginBottom: 16,
   },
-
-  /* Primary Ticket Card */
-  primaryTicketCard: {
-    backgroundColor: colors.cream,
+  whiteCard: {
+    backgroundColor: '#FFFFFF',
     borderRadius: 18,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    padding: 15,
+    marginBottom: 12,
+  },
+  cardTicketLabel: {
+    fontSize: 12.5,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.semibold,
+    marginBottom: 10,
+  },
+  ticket1Row: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
+    gap: 12,
   },
-  ticketNumHeading: {
-    fontFamily: fonts.display,
-    fontSize: 14,
-    color: colors.black,
-    letterSpacing: 0.5,
-    marginBottom: 2,
+  avatarCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
   },
-  primaryUserName: {
-    fontFamily: fonts.text600,
-    fontSize: 13,
-    color: '#333333',
+  ticket1Name: {
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  checkCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: 'rgba(0,0,0,0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  ticket1Meta: {
+    fontSize: 12.5,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 1,
   },
-
-  /* Guest Ticket Card */
-  guestTicketCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 20,
-    padding: 16,
-    marginBottom: 18,
-  },
-  guestTicketHeading: {
-    fontFamily: fonts.display,
-    fontSize: 16,
-    color: colors.black,
-    letterSpacing: 0.5,
-    marginBottom: 12,
-  },
-  inputFieldLabel: {
-    fontFamily: fonts.display,
-    fontSize: 11,
-    color: '#666666',
-    letterSpacing: 0.5,
+  fieldLabel: {
+    fontSize: 12.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
     marginBottom: 6,
   },
-  textInputBox: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.12)',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontFamily: fonts.text600,
-    fontSize: 14,
-    color: colors.black,
-    marginBottom: 12,
+  borderedInput: {
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E5E4DF',
+    paddingHorizontal: 12,
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.medium,
   },
-
-  /* Bullets */
-  bulletsWrap: {
-    gap: 12,
-    paddingHorizontal: 4,
-  },
-  bulletRow: {
+  borderedPhoneBox: {
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E5E4DF',
+    paddingHorizontal: 12,
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    gap: 10,
   },
-  bulletText: {
-    fontFamily: fonts.text400,
+  phonePrefix: {
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  phoneInput: {
+    flex: 1,
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.medium,
+  },
+  helperFootnote: {
     fontSize: 12,
     lineHeight: 17,
-    color: '#999999',
-    flex: 1,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 2,
   },
-
-  /* Bottom Actions */
   bottomBar: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 16,
-    backgroundColor: colors.black,
-    borderTopWidth: 1,
-    borderTopColor: '#1C1C1E',
+    paddingHorizontal: 18,
+    paddingBottom: 22,
   },
-  creamPillBtn: {
+  blackPillBtn: {
     height: 52,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
+    borderRadius: 26,
+    backgroundColor: '#111214',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  creamPillBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 17,
-    color: colors.black,
-    letterSpacing: 0.5,
+  blackPillText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
 });

@@ -5,22 +5,101 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Platform,
+  StatusBar,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AltEvent, Ticket } from '../../types';
-import { colors, fonts, radius, spacing } from '../../theme/headliner';
+import { ticketService } from '../../services/ticketService';
+import { extractDateParts, parseTimeParts } from '../../utils/ticketQr';
+import { ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { STONE_BG } from './BookingConfirmationViews';
+
+function evaluateRefundPolicy(
+  policy: string | undefined,
+  eventDate: string | undefined,
+  eventTime: string | undefined,
+  ticketPrice: number
+): { eligible: boolean; label: string; refundAmount: number; note: string } {
+  const raw = (policy || '').trim();
+  const lower = raw.toLowerCase();
+
+  if (ticketPrice <= 0) {
+    return {
+      eligible: false,
+      label: 'Free ticket',
+      refundAmount: 0,
+      note: 'Your spot will be released for someone else.',
+    };
+  }
+
+  if (lower.includes('no refund') || lower.includes('non-refundable') || lower === 'no_refunds') {
+    return {
+      eligible: false,
+      label: 'No refund (per host policy)',
+      refundAmount: 0,
+      note: 'This ticket is non-refundable. You can still pass it to a friend instead.',
+    };
+  }
+
+  const cutoffHours = lower.includes('3 day') || lower.includes('72 hour')
+    ? 72
+    : lower.includes('24 hour') || lower.includes('1 day') || lower.includes('day before')
+    ? 24
+    : null;
+
+  if (cutoffHours !== null && eventDate) {
+    const { year, month, day } = extractDateParts(eventDate);
+    const { hours, minutes } = parseTimeParts(eventTime || '06:00 AM');
+    const startMs = new Date(year, month, day, hours, minutes, 0, 0).getTime();
+    if (!Number.isNaN(startMs)) {
+      const cutoffMs = startMs - cutoffHours * 60 * 60 * 1000;
+      if (Date.now() > cutoffMs) {
+        return {
+          eligible: false,
+          label: `Past ${cutoffHours === 72 ? '3-day' : '24-hour'} cutoff`,
+          refundAmount: 0,
+          note: `The ${cutoffHours === 72 ? '3-day' : '24-hour'} refund window has passed. You can still pass your ticket to a friend.`,
+        };
+      }
+      return {
+        eligible: true,
+        label: `₹${ticketPrice}, full refund`,
+        refundAmount: ticketPrice,
+        note: 'Back to the same UPI or card in 5 to 7 days.',
+      };
+    }
+  }
+
+  if (raw && !lower.includes('full refund')) {
+    return {
+      eligible: false,
+      label: 'Per host custom policy',
+      refundAmount: 0,
+      note: `Host policy applies: "${raw}". Refunds for custom policies are reviewed by the host.`,
+    };
+  }
+
+  return {
+    eligible: true,
+    label: `₹${ticketPrice}, the full amount`,
+    refundAmount: ticketPrice,
+    note: 'Back to the same UPI or card in 5 to 7 days.',
+  };
+}
 
 export interface Screen48CancelRefundProps {
   ticket?: Ticket;
   event?: AltEvent;
   onBack: () => void;
-  onCancelSuccess?: (ticketId: string) => void;
+  onCancelSuccess?: (ticketId: string, reason?: string) => Promise<void> | void;
   onKeepTicket: () => void;
   onBackToTickets: () => void;
   onFindAnotherEvent: () => void;
   initialStep?: 'form' | 'confirmed';
 }
+
+const CANCEL_REASONS = ["Can't make it", 'Feeling unwell', 'Plans changed', 'Other'];
 
 export const Screen48CancelRefund: React.FC<Screen48CancelRefundProps> = ({
   ticket,
@@ -33,366 +112,317 @@ export const Screen48CancelRefund: React.FC<Screen48CancelRefundProps> = ({
   initialStep = 'form',
 }) => {
   const [step, setStep] = useState<'form' | 'confirmed'>(initialStep);
-  const [selectedReason, setSelectedReason] = useState<string>("CAN'T MAKE IT");
+  const [selectedReason, setSelectedReason] = useState<string>('Plans changed');
+  const [isCancelling, setIsCancelling] = useState(false);
 
-  const ticketPrice = ticket?.price || 299;
+  const ticketPrice = ticket?.price ?? 0;
   const ticketType = ticket?.ticketTypeName || 'General';
+  const refundInfo = evaluateRefundPolicy(
+    event?.refundPolicy,
+    event?.date || ticket?.eventDate,
+    event?.time || ticket?.eventTime,
+    ticketPrice
+  );
 
-  const reasons = ["CAN'T MAKE IT", 'PLANS CHANGED', 'INJURED', 'OTHER'];
-
-  const handleConfirmCancel = () => {
-    if (onCancelSuccess && ticket?.id) {
-      onCancelSuccess(ticket.id);
+  const handleConfirmCancel = async () => {
+    if (isCancelling) return;
+    if (!ticket?.id) {
+      Alert.alert('No ticket selected', 'Go back to Tickets and pick a ticket to cancel.');
+      return;
     }
-    setStep('confirmed');
+    setIsCancelling(true);
+    try {
+      if (onCancelSuccess) {
+        await onCancelSuccess(ticket.id, selectedReason);
+      } else {
+        await ticketService.cancelTicket(ticket.id, selectedReason);
+      }
+      setStep('confirmed');
+    } catch (err: any) {
+      Alert.alert('Cancellation Failed', err?.message || 'Unable to cancel your ticket right now.');
+    } finally {
+      setIsCancelling(false);
+    }
   };
 
+  if (step === 'confirmed') {
+    return (
+      <View style={styles.root}>
+        <StatusBar barStyle="dark-content" />
+
+        <View style={styles.topBar}>
+          <TouchableOpacity style={styles.whiteCircleBtn} onPress={onBackToTickets} activeOpacity={0.8}>
+            <Ionicons name="close" size={18} color="#111214" />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.confirmedCenter}>
+          <View style={styles.confirmedCheckCircle}>
+            <Ionicons name="checkmark" size={24} color="#FFFFFF" />
+          </View>
+          <Text style={styles.confirmedTitle}>Ticket cancelled</Text>
+          <Text style={styles.confirmedSub}>
+            {refundInfo.eligible && refundInfo.refundAmount > 0
+              ? `₹${refundInfo.refundAmount} refund has been initiated to your original payment method (5 to 7 days). Your spot was released.`
+              : ticketPrice > 0
+              ? `Your ticket was cancelled and your spot released. ${refundInfo.note}`
+              : 'Your spot has been released to the waitlist.'}
+          </Text>
+        </View>
+
+        <View style={styles.bottomActions}>
+          <TouchableOpacity style={styles.blackPillBtn} onPress={onFindAnotherEvent} activeOpacity={0.88}>
+            <Text style={styles.blackPillText}>Find another event</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.underlineWrap} onPress={onBackToTickets} activeOpacity={0.75}>
+            <Text style={styles.underlineText}>Back to Tickets</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
   return (
-    <View style={styles.container}>
-      {step === 'form' ? (
-        /* ============================================================ */
-        /* SCREEN 48: CANCEL AND GET A REFUND?                          */
-        /* ============================================================ */
-        <View style={styles.screenInner}>
-          {/* Top Header */}
-          <View style={styles.topHeader}>
-            <TouchableOpacity onPress={onBack} style={styles.circleBtn} activeOpacity={0.8}>
-              <Ionicons name="chevron-back" size={20} color={colors.black} />
-            </TouchableOpacity>
+    <View style={styles.root}>
+      <StatusBar barStyle="dark-content" />
+
+      <View style={styles.topBar}>
+        <TouchableOpacity style={styles.whiteCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="chevron-back" size={18} color="#111214" />
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView
+        style={styles.flexOne}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.heading}>Cancel and get a refund?</Text>
+
+        <View style={styles.summaryCard}>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryKey}>Ticket</Text>
+            <Text style={styles.summaryVal}>
+              {ticketType}, ₹{ticketPrice}
+            </Text>
           </View>
-
-          <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={styles.scrollPad}
-            showsVerticalScrollIndicator={false}
-          >
-            {/* Display Title: CANCEL AND GET A REFUND? */}
-            <Text style={styles.displayHeadline}>
-              CANCEL AND GET A{'\n'}
-              <Text style={{ color: colors.orange }}>REFUND?</Text>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryKey}>Refund</Text>
+            <Text style={styles.summaryVal}>{refundInfo.label}</Text>
+          </View>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryKey}>Refund policy</Text>
+            <Text style={[styles.summaryVal, { flex: 1, textAlign: 'right', marginLeft: 12 }]}>
+              {event?.refundPolicy || 'Set by host'}
             </Text>
-
-            {/* Cream Refund Card */}
-            <View style={styles.creamRefundCard}>
-              <View style={styles.refundRow}>
-                <Text style={styles.refundRowLabel}>Ticket</Text>
-                <Text style={styles.refundRowVal}>{ticketType} · ₹{ticketPrice}</Text>
-              </View>
-
-              <View style={styles.refundRow}>
-                <Text style={styles.refundRowLabel}>Refund</Text>
-                <Text style={styles.refundRowVal}>₹{ticketPrice}, the full amount</Text>
-              </View>
-
-              <View style={styles.refundRow}>
-                <Text style={styles.refundRowLabel}>Refund to card/UPI</Text>
-                <Text style={styles.refundRowVal}>Netbanking / UPI</Text>
-              </View>
-
-              <View style={styles.cardDivider} />
-
-              <Text style={styles.refundSubNotice}>
-                Direct to the account it came from in 3 to 7 days.
-              </Text>
-            </View>
-
-            {/* Section: WHY? OPTIONAL, HELPS US GROW */}
-            <Text style={styles.sectionHeading}>WHY? OPTIONAL, HELPS US GROW</Text>
-            <View style={styles.chipsRow}>
-              {reasons.map((r) => {
-                const isSelected = selectedReason === r;
-                return (
-                  <TouchableOpacity
-                    key={r}
-                    onPress={() => setSelectedReason(r)}
-                    style={[styles.reasonChip, isSelected && styles.reasonChipSelected]}
-                    activeOpacity={0.8}
-                  >
-                    <Text
-                      style={[
-                        styles.reasonChipText,
-                        isSelected && styles.reasonChipTextSelected,
-                      ]}
-                    >
-                      {r}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            {/* Transfer Hint Text */}
-            <Text style={styles.transferHintText}>
-              Just so you know: You can also pass it to a friend instead. Their waiver even auto-clears.
-            </Text>
-          </ScrollView>
-
-          {/* Bottom Actions */}
-          <View style={styles.bottomBar}>
-            <TouchableOpacity
-              onPress={handleConfirmCancel}
-              style={styles.cancelTicketBtn}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.cancelTicketBtnText}>CANCEL MY TICKET</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={onKeepTicket}
-              style={styles.keepTicketTouch}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.keepTicketText}>Keep my ticket</Text>
-            </TouchableOpacity>
           </View>
         </View>
-      ) : (
-        /* ============================================================ */
-        /* SCREEN 48b: TICKET CANCELLED                                 */
-        /* ============================================================ */
-        <View style={styles.screenInner}>
-          <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={styles.scrollPadConfirmed}
-            showsVerticalScrollIndicator={false}
-          >
-            {/* Big Green Circle with Black Checkmark */}
-            <View style={styles.successIconWrap}>
-              <View style={styles.successCircle}>
-                <Ionicons name="checkmark" size={42} color={colors.black} />
-              </View>
-            </View>
 
-            {/* Display Title: TICKET CANCELLED */}
-            <Text style={styles.displayHeadlineCentered}>
-              TICKET{'\n'}
-              <Text style={{ color: colors.orange }}>CANCELLED</Text>
-            </Text>
+        <Text style={styles.noteText}>{refundInfo.note}</Text>
 
-            {/* Subtext */}
-            <Text style={styles.cancelledSubtext}>
-              ₹{ticketPrice} is on its way back to your Google Pay UPI. It takes 3 to 7 days. Your spot went to the next person on the waitlist.
-            </Text>
-          </ScrollView>
-
-          {/* Bottom Actions */}
-          <View style={styles.bottomBar}>
-            <TouchableOpacity
-              onPress={onBackToTickets}
-              style={styles.creamPillBtn}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.creamPillBtnText}>BACK TO TICKETS  →</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={onFindAnotherEvent}
-              style={styles.keepTicketTouch}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.keepTicketText}>Find another event</Text>
-            </TouchableOpacity>
-          </View>
+        <Text style={styles.reasonLabel}>Why? (optional, helps the host)</Text>
+        <View style={styles.reasonsWrap}>
+          {CANCEL_REASONS.map((reason) => {
+            const active = selectedReason === reason;
+            return (
+              <TouchableOpacity
+                key={reason}
+                style={[styles.reasonPill, active && styles.reasonPillActive]}
+                onPress={() => setSelectedReason(reason)}
+                activeOpacity={0.82}
+              >
+                <Text style={[styles.reasonPillText, active && styles.reasonPillTextActive]}>
+                  {reason}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
-      )}
+      </ScrollView>
+
+      <View style={styles.bottomActions}>
+        <TouchableOpacity
+          style={[styles.redPillBtn, isCancelling && { opacity: 0.7 }]}
+          onPress={handleConfirmCancel}
+          disabled={isCancelling}
+          activeOpacity={0.88}
+        >
+          <Text style={styles.redPillText}>
+            {isCancelling
+              ? 'Cancelling...'
+              : refundInfo.eligible && refundInfo.refundAmount > 0
+              ? `Cancel ticket and refund ₹${refundInfo.refundAmount}`
+              : 'Cancel ticket (no refund)'}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.underlineWrap} onPress={onKeepTicket} activeOpacity={0.75}>
+          <Text style={styles.underlineText}>Keep my ticket</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.black,
-  },
-  screenInner: {
+  flexOne: {
     flex: 1,
   },
-  topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.gutter,
-    paddingTop: Platform.OS === 'ios' ? 44 : 14,
-    paddingBottom: 8,
+  root: {
+    flex: 1,
+    backgroundColor: STONE_BG,
   },
-  circleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
+  topBar: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 6,
+  },
+  whiteCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrollPad: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingTop: 14,
     paddingBottom: 24,
   },
-  scrollPadConfirmed: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 40,
-    paddingBottom: 24,
-    alignItems: 'center',
-  },
-  displayHeadline: {
-    fontFamily: fonts.display,
-    fontSize: 42,
-    lineHeight: 44,
-    color: colors.cream,
-    letterSpacing: 0.2,
-    marginTop: 8,
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 28,
+    color: '#111214',
+    lineHeight: 33,
     marginBottom: 16,
   },
-  displayHeadlineCentered: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.cream,
-    letterSpacing: 0.2,
-    textAlign: 'center',
-    marginBottom: 16,
-  },
-  successIconWrap: {
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  successCircle: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    backgroundColor: '#22C55E',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelledSubtext: {
-    fontFamily: fonts.text400,
-    fontSize: 13.5,
-    lineHeight: 19,
-    color: '#999999',
-    textAlign: 'center',
-    paddingHorizontal: 16,
-  },
-
-  /* Cream Refund Card */
-  creamRefundCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 20,
+  summaryCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
     padding: 16,
-    marginBottom: 24,
+    gap: 11,
   },
-  refundRow: {
+  summaryRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 5,
+    justifyContent: 'space-between',
   },
-  refundRowLabel: {
-    fontFamily: fonts.text400,
-    fontSize: 12.5,
-    color: '#666666',
-  },
-  refundRowVal: {
-    fontFamily: fonts.text700,
+  summaryKey: {
     fontSize: 13,
-    color: colors.black,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
   },
-  cardDivider: {
-    height: 1,
-    backgroundColor: 'rgba(0,0,0,0.08)',
-    marginVertical: 8,
+  summaryVal: {
+    fontSize: 13,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  refundSubNotice: {
-    fontFamily: fonts.text400,
-    fontSize: 11.5,
-    color: '#666666',
-  },
-
-  /* Reason Chips */
-  sectionHeading: {
-    fontFamily: fonts.display,
+  noteText: {
     fontSize: 12,
-    color: '#888888',
-    letterSpacing: 0.5,
-    marginBottom: 10,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 10,
+    marginBottom: 22,
   },
-  chipsRow: {
+  reasonLabel: {
+    fontSize: 13,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
+    marginBottom: 12,
+  },
+  reasonsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 20,
   },
-  reasonChip: {
+  reasonPill: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: '#333333',
-    backgroundColor: 'transparent',
+    paddingVertical: 10,
   },
-  reasonChipSelected: {
-    backgroundColor: colors.cream,
-    borderColor: colors.cream,
+  reasonPillActive: {
+    backgroundColor: '#111214',
   },
-  reasonChipText: {
-    fontFamily: fonts.display,
-    fontSize: 12,
-    color: colors.cream,
-    letterSpacing: 0.4,
+  reasonPillText: {
+    fontSize: 13,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.medium,
   },
-  reasonChipTextSelected: {
-    color: colors.black,
-  },
-  transferHintText: {
-    fontFamily: fonts.text400,
-    fontSize: 12,
-    lineHeight: 17,
-    color: '#888888',
-    paddingHorizontal: 4,
+  reasonPillTextActive: {
+    color: '#FFFFFF',
+    fontFamily: ONBOARDING_FONTS.bold,
   },
 
-  /* Bottom Actions */
-  bottomBar: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 16,
-    backgroundColor: colors.black,
-    borderTopWidth: 1,
-    borderTopColor: '#1C1C1E',
+  // Confirmed Screen (48b)
+  confirmedCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 28,
+  },
+  confirmedCheckCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#111214',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 18,
+  },
+  confirmedTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 28,
+    color: '#111214',
+    textAlign: 'center',
+  },
+  confirmedSub: {
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+
+  bottomActions: {
+    paddingHorizontal: 18,
+    paddingBottom: 22,
     gap: 12,
   },
-  cancelTicketBtn: {
+  redPillBtn: {
     height: 52,
-    borderRadius: radius.pill,
-    backgroundColor: '#EF4444',
+    borderRadius: 26,
+    backgroundColor: '#B32B23',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cancelTicketBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 17,
-    color: colors.black,
-    letterSpacing: 0.5,
+  redPillText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  creamPillBtn: {
+  blackPillBtn: {
     height: 52,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
+    borderRadius: 26,
+    backgroundColor: '#111214',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  creamPillBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 17,
-    color: colors.black,
-    letterSpacing: 0.5,
+  blackPillText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  keepTicketTouch: {
+  underlineWrap: {
     alignSelf: 'center',
-    paddingVertical: 4,
   },
-  keepTicketText: {
-    fontFamily: fonts.text500,
-    fontSize: 12,
-    color: '#888888',
+  underlineText: {
+    color: '#111214',
+    fontSize: 13.5,
+    fontFamily: ONBOARDING_FONTS.semibold,
     textDecorationLine: 'underline',
   },
 });

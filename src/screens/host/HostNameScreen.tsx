@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -11,518 +11,725 @@ import {
   Platform,
   Image,
   Modal,
-  TouchableWithoutFeedback,
+  Pressable,
   Alert,
+  Animated,
+  Easing,
 } from 'react-native';
-import { Feather, Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  StepHeader,
-  Button,
-} from '../../components/headliner';
+import { HOST_COLORS, HOST_FONTS } from './hostDesign';
+import { HostFadeScreen, HostTopHeader, HostPillButton, HostErrorLine } from './HostUI';
 
 export interface HostNameScreenProps {
   initialName?: string;
+  initialPhotoUri?: string | null;
   onBack: () => void;
-  onNext: (name: string, photoUri?: string | null) => void;
+  onNext: (
+    name: string,
+    photoUri?: string | null,
+    extra?: { dateOfBirth?: string; email?: string }
+  ) => void;
+}
+
+type PassStep = 'name' | 'dob' | 'email' | 'photo';
+
+const EMAIL_TYPOS: Record<string, string> = {
+  'gmial.com': 'gmail.com',
+  'gmai.com': 'gmail.com',
+  'gmail.co': 'gmail.com',
+  'yaho.com': 'yahoo.com',
+  'outlok.com': 'outlook.com',
+  'hotnail.com': 'hotmail.com',
+};
+
+function getEmailTypoSuggestion(email: string): string | null {
+  const parts = email.trim().toLowerCase().split('@');
+  if (parts.length !== 2) return null;
+  const fixed = EMAIL_TYPOS[parts[1]];
+  return fixed ? `${parts[0]}@${fixed}` : null;
+}
+
+function isAtLeast18(dob: string): { valid: boolean; error?: string } {
+  const digits = dob.replace(/\D/g, '');
+  if (digits.length !== 8) return { valid: false };
+  const dd = parseInt(digits.slice(0, 2), 10);
+  const mm = parseInt(digits.slice(2, 4), 10);
+  const yyyy = parseInt(digits.slice(4, 8), 10);
+  if (dd < 1 || dd > 31 || mm < 1 || mm > 12 || yyyy < 1920 || yyyy > 2026) {
+    return { valid: false, error: 'Enter a valid date (DD MM YYYY).' };
+  }
+  const birth = new Date(yyyy, mm - 1, dd);
+  const today = new Date();
+  let age = today.getFullYear() - birth.getFullYear();
+  const mDiff = today.getMonth() - birth.getMonth();
+  if (mDiff < 0 || (mDiff === 0 && today.getDate() < birth.getDate())) {
+    age -= 1;
+  }
+  if (age < 18) {
+    return { valid: false, error: 'Hosts must be at least 18 years old.' };
+  }
+  return { valid: true };
+}
+
+function formatDobDisplay(raw: string): string {
+  const d = raw.replace(/\D/g, '').slice(0, 8);
+  if (d.length <= 2) return d;
+  if (d.length <= 4) return `${d.slice(0, 2)} ${d.slice(2)}`;
+  return `${d.slice(0, 2)} ${d.slice(2, 4)} ${d.slice(4)}`;
 }
 
 export const HostNameScreen: React.FC<HostNameScreenProps> = ({
   initialName = '',
+  initialPhotoUri = null,
   onBack,
   onNext,
 }) => {
+  const [step, setStep] = useState<PassStep>('name');
   const [name, setName] = useState(initialName);
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [dob, setDob] = useState('');
+  const [email, setEmail] = useState('');
+  const [photoUri, setPhotoUri] = useState<string | null>(initialPhotoUri || null);
   const [showPhotoSheet, setShowPhotoSheet] = useState(false);
 
-  // Take photo with camera (Option 1)
+  const flipAnim = useRef(new Animated.Value(0)).current; // 0 = front, 1 = back
+
+  const flipTo = (target: 0 | 1) => {
+    Animated.timing(flipAnim, {
+      toValue: target,
+      duration: 420,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const goToStep = (nextStep: PassStep) => {
+    const targetBack = nextStep === 'dob' || nextStep === 'email';
+    flipTo(targetBack ? 1 : 0);
+    setStep(nextStep);
+  };
+
+  const handleBack = () => {
+    if (step === 'photo') goToStep('email');
+    else if (step === 'email') goToStep('dob');
+    else if (step === 'dob') goToStep('name');
+    else onBack();
+  };
+
+  const dobCheck = isAtLeast18(dob);
+  const typoSuggestion = getEmailTypoSuggestion(email);
+
+  const frontRotate = flipAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '180deg'],
+  });
+  const backRotate = flipAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['180deg', '360deg'],
+  });
+  const frontOpacity = flipAnim.interpolate({
+    inputRange: [0, 0.49, 0.5, 1],
+    outputRange: [1, 1, 0, 0],
+  });
+  const backOpacity = flipAnim.interpolate({
+    inputRange: [0, 0.49, 0.5, 1],
+    outputRange: [0, 0, 1, 1],
+  });
+
   const handleTakePhoto = async () => {
     setShowPhotoSheet(false);
     try {
       if (Platform.OS !== 'web') {
         const { status } = await ImagePicker.requestCameraPermissionsAsync();
         if (status !== 'granted') {
-          Alert.alert(
-            'Camera Access Required',
-            "If you said no to camera or photo access before, you can enable it in your device's Settings.",
-            [{ text: 'OK' }]
-          );
+          Alert.alert('Camera access required', 'Enable camera permission to take your host photo.');
           return;
         }
       }
-
       const result = await ImagePicker.launchCameraAsync({
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.8,
+        quality: 0.72,
+        base64: true,
       });
-
-      if (!result.canceled && result.assets && result.assets[0].uri) {
-        setPhotoUri(result.assets[0].uri);
+      if (!result.canceled && result.assets?.[0]?.uri) {
+        const asset = result.assets[0];
+        setPhotoUri(asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri);
       }
-    } catch {
-      setPhotoUri('https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300');
-    }
+    } catch {}
   };
 
-  // Choose from gallery (Option 2)
-  const handleChooseFromGallery = async () => {
+  const handleChooseGallery = async () => {
     setShowPhotoSheet(false);
     try {
       if (Platform.OS !== 'web') {
         const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (status !== 'granted') {
-          Alert.alert(
-            'Photo Access Required',
-            "If you said no to photo access before, you can enable it in your device's Settings.",
-            [{ text: 'OK' }]
-          );
+          Alert.alert('Photo access required', 'Enable photo library permission to choose a photo.');
           return;
         }
       }
-
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.8,
+        quality: 0.72,
+        base64: true,
       });
-
-      if (!result.canceled && result.assets && result.assets[0].uri) {
-        setPhotoUri(result.assets[0].uri);
+      if (!result.canceled && result.assets?.[0]?.uri) {
+        const asset = result.assets[0];
+        setPhotoUri(asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri);
       }
-    } catch {
-      setPhotoUri('https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300');
+    } catch {}
+  };
+
+  const handlePrimaryPress = () => {
+    if (step === 'name') {
+      if (!name.trim()) return;
+      goToStep('dob');
+    } else if (step === 'dob') {
+      if (!dobCheck.valid) return;
+      goToStep('email');
+    } else if (step === 'email') {
+      goToStep('photo');
+    } else {
+      const dobDigits = dob.replace(/\D/g, '');
+      const isoDob =
+        dobDigits.length === 8
+          ? `${dobDigits.slice(4, 8)}-${dobDigits.slice(2, 4)}-${dobDigits.slice(0, 2)}`
+          : undefined;
+      const cleanEmail = email.trim().toLowerCase() || undefined;
+      onNext(name.trim(), photoUri, { dateOfBirth: isoDob, email: cleanEmail });
     }
   };
 
-  const isComplete = name.trim().length > 0;
+  const primaryDisabled =
+    (step === 'name' && !name.trim()) || (step === 'dob' && !dobCheck.valid);
+
+  const primaryLabel =
+    step === 'photo' ? 'Continue' : step === 'email' ? (email.trim() ? 'Continue' : 'Skip email') : 'Continue';
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <KeyboardAvoidingView
-        style={styles.keyboardContainer}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <StepHeader currentStep={3} totalSteps={4} onBack={onBack} />
+    <HostFadeScreen style={styles.root}>
+      <StatusBar barStyle="light-content" />
 
-        <View style={styles.content}>
-          {/* Headline */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.headlineCream}>WHAT'S YOUR</Text>
-            <Text style={styles.headlineOrange}>NAME?</Text>
-            <Text style={styles.subtitle}>
-              People will see this name on your events.
-            </Text>
-          </View>
+      <SafeAreaView style={styles.flexOne}>
+        <KeyboardAvoidingView
+          style={styles.flexOne}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          {/* Hanging lanyard strap behind header */}
+          <View style={styles.lanyardStrap} pointerEvents="none" />
 
-          {/* Input Section */}
-          <View style={styles.inputSection}>
-            <Text style={styles.fieldLabel}>FIRST NAME</Text>
+          <HostTopHeader
+            currentStep={3}
+            totalSteps={4}
+            onBack={handleBack}
+            rightText={step === 'email' || step === 'photo' ? 'Skip' : undefined}
+            onRightPress={
+              step === 'email'
+                ? () => goToStep('photo')
+                : step === 'photo'
+                ? () => onNext(name.trim(), photoUri)
+                : undefined
+            }
+          />
 
-            <TextInput
-              value={name}
-              onChangeText={(text) => setName(text.toUpperCase())}
-              placeholder="YOUR NAME"
-              placeholderTextColor={colors.dimOnBlack}
-              style={styles.nameInput}
-              autoFocus={true}
-              autoCapitalize="characters"
-            />
+          <View style={styles.content}>
+            {/* 3D Flipping Lanyard Host Pass */}
+            <View style={styles.passStage}>
+              {/* FRONT FACE */}
+              <Animated.View
+                style={[
+                  styles.passCard,
+                  styles.passFront,
+                  {
+                    opacity: frontOpacity,
+                    transform: [{ perspective: 900 }, { rotateY: frontRotate }],
+                  },
+                ]}
+                pointerEvents={step === 'name' || step === 'photo' ? 'auto' : 'none'}
+              >
+                <View style={styles.passSlot} />
+                <View style={styles.passTopMeta}>
+                  <Text style={styles.passBrand}>altcrew</Text>
+                  <Text style={styles.passRole}>HOST</Text>
+                </View>
 
-            <View style={styles.underline} />
-          </View>
+                <TouchableOpacity
+                  onPress={() => setShowPhotoSheet(true)}
+                  activeOpacity={0.85}
+                  style={styles.avatarRing}
+                >
+                  {photoUri ? (
+                    <Image source={{ uri: photoUri }} style={styles.avatarImg} />
+                  ) : (
+                    <View style={styles.avatarPlaceholder}>
+                      <Ionicons name="camera-outline" size={24} color={HOST_COLORS.greyOnPaper} />
+                    </View>
+                  )}
+                </TouchableOpacity>
 
-          {/* Add Photo Card (Triggers 4b Bottom Sheet) */}
-          <TouchableOpacity
-            style={styles.photoCard}
-            onPress={() => setShowPhotoSheet(true)}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Add your profile photo"
-          >
-            <View style={styles.photoIconCircle}>
-              {photoUri ? (
-                <Image source={{ uri: photoUri }} style={styles.photoThumb} />
-              ) : (
-                <Feather name="user" size={24} color={colors.black} />
+                <Text style={styles.passName} numberOfLines={2}>
+                  {name.trim() || 'Your name'}
+                </Text>
+                <Text style={styles.passHint}>
+                  {step === 'photo' ? 'Tap photo to add or change' : 'Front of your host pass'}
+                </Text>
+              </Animated.View>
+
+              {/* BACK FACE */}
+              <Animated.View
+                style={[
+                  styles.passCard,
+                  styles.passBack,
+                  {
+                    opacity: backOpacity,
+                    transform: [{ perspective: 900 }, { rotateY: backRotate }],
+                  },
+                ]}
+                pointerEvents={step === 'dob' || step === 'email' ? 'auto' : 'none'}
+              >
+                <View style={styles.passSlotDark} />
+                <View style={styles.lockNoteRow}>
+                  <Ionicons name="lock-closed" size={13} color={HOST_COLORS.grey} />
+                  <Text style={styles.lockNoteText}>Back of your pass · Private</Text>
+                </View>
+
+                <View style={styles.backField}>
+                  <Text style={styles.backLabel}>BORN</Text>
+                  <Text style={[styles.backValue, step === 'dob' && styles.backValueActive]}>
+                    {dob ? formatDobDisplay(dob) : 'DD MM YYYY'}
+                  </Text>
+                </View>
+
+                <View style={styles.backDivider} />
+
+                <View style={styles.backField}>
+                  <Text style={styles.backLabel}>EMAIL</Text>
+                  <Text
+                    style={[styles.backValue, step === 'email' && styles.backValueActive]}
+                    numberOfLines={1}
+                  >
+                    {email.trim() || 'you@email.com'}
+                  </Text>
+                </View>
+              </Animated.View>
+            </View>
+
+            {/* Step Inputs */}
+            <View style={styles.inputSection}>
+              {step === 'name' && (
+                <>
+                  <Text style={styles.heading}>What&apos;s your name?</Text>
+                  <Text style={styles.subtitle}>People see it on every event you host.</Text>
+                  <TextInput
+                    value={name}
+                    onChangeText={setName}
+                    placeholder="First name"
+                    placeholderTextColor={HOST_COLORS.greyDim}
+                    style={styles.darkInput}
+                    autoCapitalize="words"
+                    autoFocus={Platform.OS !== 'web'}
+                  />
+                </>
+              )}
+
+              {step === 'dob' && (
+                <>
+                  <Text style={styles.heading}>When were you born?</Text>
+                  <Text style={styles.subtitle}>Hosts must be 18 or older to run events.</Text>
+                  <TextInput
+                    value={formatDobDisplay(dob)}
+                    onChangeText={(t) => setDob(t.replace(/\D/g, '').slice(0, 8))}
+                    placeholder="DD MM YYYY"
+                    placeholderTextColor={HOST_COLORS.greyDim}
+                    keyboardType="number-pad"
+                    maxLength={10}
+                    style={styles.darkInput}
+                    autoFocus={Platform.OS !== 'web'}
+                  />
+                  {dobCheck.valid ? (
+                    <View style={styles.validRow}>
+                      <Ionicons name="checkmark-circle" size={16} color={HOST_COLORS.success} />
+                      <Text style={styles.validText}>Thanks, all good</Text>
+                    </View>
+                  ) : (
+                    <HostErrorLine message={dobCheck.error} />
+                  )}
+                </>
+              )}
+
+              {step === 'email' && (
+                <>
+                  <Text style={styles.heading}>Your email</Text>
+                  <Text style={styles.subtitle}>Payout slips and important event notices only.</Text>
+                  <TextInput
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="you@email.com"
+                    placeholderTextColor={HOST_COLORS.greyDim}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    style={styles.darkInput}
+                    autoFocus={Platform.OS !== 'web'}
+                  />
+                  {typoSuggestion ? (
+                    <TouchableOpacity
+                      onPress={() => setEmail(typoSuggestion)}
+                      style={styles.typoRow}
+                    >
+                      <Text style={styles.typoText}>
+                        Did you mean <Text style={styles.typoBold}>{typoSuggestion}</Text>?
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </>
+              )}
+
+              {step === 'photo' && (
+                <>
+                  <Text style={styles.heading}>Add your photo</Text>
+                  <Text style={styles.subtitle}>
+                    Optional. Helps guests spot you on event morning.
+                  </Text>
+                  <HostPillButton
+                    label={photoUri ? 'Change photo' : 'Add a photo'}
+                    variant="card"
+                    leftIcon="camera-outline"
+                    onPress={() => setShowPhotoSheet(true)}
+                    style={{ marginTop: 14 }}
+                  />
+                </>
               )}
             </View>
+          </View>
 
-            <View style={styles.photoTextCol}>
-              <Text style={styles.photoTitle}>Add your photo</Text>
-              <Text style={styles.photoSub}>
-                Optional. Helps people spot you on event day.
-              </Text>
-            </View>
-
-            <View style={styles.addBtnCol}>
-              <Text style={styles.addText}>ADD</Text>
-              <View style={styles.addUnderline} />
-            </View>
-          </TouchableOpacity>
-
-          {/* Spacer */}
-          <View style={styles.flexSpacer} />
-
-          {/* Bottom Action */}
-          <View style={styles.bottomSection}>
-            <Button
-              label="NEXT"
-              arrow={true}
-              variant="cream"
-              disabled={!isComplete}
-              onPress={() => onNext(name.trim(), photoUri)}
-              style={styles.nextBtn}
+          <View style={styles.bottomBar}>
+            <HostPillButton
+              label={primaryLabel}
+              variant="paper"
+              disabled={primaryDisabled}
+              onPress={handlePrimaryPress}
             />
           </View>
-        </View>
-      </KeyboardAvoidingView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
 
-      {/* 4B: ADD A PHOTO BOTTOM SHEET MODAL */}
+      {/* Photo picker sheet */}
       <Modal
         visible={showPhotoSheet}
-        transparent={true}
-        animationType="fade"
+        transparent
+        animationType="slide"
         onRequestClose={() => setShowPhotoSheet(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <TouchableWithoutFeedback onPress={() => setShowPhotoSheet(false)}>
-            <View style={styles.backdropDismissArea} />
-          </TouchableWithoutFeedback>
-
+        <View style={styles.sheetOverlay}>
+          <Pressable style={{ flex: 1 }} onPress={() => setShowPhotoSheet(false)} />
           <View style={styles.sheetContainer}>
-            {/* Top Handle Pill */}
-            <View style={styles.sheetHandle} />
-
-            {/* Header: ADD A PHOTO + Circular Black Close Button */}
+            <View style={styles.dragHandle} />
             <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>ADD A PHOTO</Text>
+              <Text style={styles.sheetTitle}>Add a photo</Text>
               <TouchableOpacity
+                style={styles.sheetCloseBtn}
                 onPress={() => setShowPhotoSheet(false)}
                 activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="Close add photo modal"
-                style={styles.sheetCloseBtn}
               >
-                <Ionicons name="close" size={20} color={colors.cream} />
+                <Ionicons name="close" size={18} color={HOST_COLORS.paper} />
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.sheetSubtitle}>
-              A clear photo of your face works best.
-            </Text>
-
-            {/* Options List */}
-            <View style={styles.optionsList}>
-              {/* Option 1: Take a photo */}
+            <View style={styles.sheetCard}>
               <TouchableOpacity
+                style={styles.sheetRow}
                 onPress={handleTakePhoto}
-                activeOpacity={0.7}
-                style={styles.optionRow}
-                accessibilityRole="button"
-                accessibilityLabel="Take a photo"
+                activeOpacity={0.78}
               >
-                <View style={styles.optionIconCircle}>
-                  <Feather name="user" size={20} color={colors.cream} />
-                </View>
-                <View style={styles.optionTextCol}>
-                  <Text style={styles.optionTitle}>Take a photo</Text>
-                  <Text style={styles.optionDesc}>Opens your camera</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.black} />
+                <Ionicons name="camera-outline" size={20} color={HOST_COLORS.paper} />
+                <Text style={styles.sheetRowText}>Take a photo</Text>
+                <Ionicons name="chevron-forward" size={16} color={HOST_COLORS.greyDim} />
               </TouchableOpacity>
-
-              {/* Option 2: Choose from gallery */}
+              <View style={styles.sheetDivider} />
               <TouchableOpacity
-                onPress={handleChooseFromGallery}
-                activeOpacity={0.7}
-                style={[styles.optionRow, styles.optionRowLast]}
-                accessibilityRole="button"
-                accessibilityLabel="Choose from gallery"
+                style={styles.sheetRow}
+                onPress={handleChooseGallery}
+                activeOpacity={0.78}
               >
-                <View style={styles.optionIconCircle}>
-                  <Feather name="download" size={18} color={colors.cream} />
-                </View>
-                <View style={styles.optionTextCol}>
-                  <Text style={styles.optionTitle}>Choose from gallery</Text>
-                  <Text style={styles.optionDesc}>Pick one you already have</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.black} />
+                <Ionicons name="images-outline" size={20} color={HOST_COLORS.paper} />
+                <Text style={styles.sheetRowText}>Choose from gallery</Text>
+                <Ionicons name="chevron-forward" size={16} color={HOST_COLORS.greyDim} />
               </TouchableOpacity>
             </View>
-
-            {/* Permission Helper Note */}
-            <Text style={styles.sheetNote}>
-              If you said no to camera or photo access before, we'll show you how to turn it on in Settings.
-            </Text>
-
-            {/* Not now Button */}
-            <TouchableOpacity
-              onPress={() => setShowPhotoSheet(false)}
-              activeOpacity={0.85}
-              style={styles.notNowBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Not now"
-            >
-              <Text style={styles.notNowText}>Not now</Text>
-            </TouchableOpacity>
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </HostFadeScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
+  root: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: HOST_COLORS.black,
   },
-  keyboardContainer: {
+  flexOne: {
     flex: 1,
+  },
+  lanyardStrap: {
+    position: 'absolute',
+    top: 0,
+    alignSelf: 'center',
+    width: 28,
+    height: 76,
+    backgroundColor: '#191C22',
+    borderBottomLeftRadius: 6,
+    borderBottomRightRadius: 6,
   },
   content: {
     flex: 1,
-    paddingHorizontal: spacing.gutter,
-    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 12,
   },
-  headlineContainer: {
-    marginTop: 8,
-  },
-  headlineCream: {
-    fontFamily: typography.posterLg.fontFamily,
-    fontSize: 44,
-    lineHeight: 44,
-    letterSpacing: 0.2,
-    textTransform: 'uppercase',
-    color: colors.cream,
-  },
-  headlineOrange: {
-    fontFamily: typography.posterLg.fontFamily,
-    fontSize: 44,
-    lineHeight: 44,
-    letterSpacing: 0.2,
-    textTransform: 'uppercase',
-    color: colors.orange,
-  },
-  subtitle: {
-    ...typography.body,
-    color: colors.mutedOnBlack,
-    marginTop: 10,
-  },
-  inputSection: {
-    marginTop: 48,
-  },
-  fieldLabel: {
-    ...typography.chip,
-    color: colors.dimOnBlack,
-    fontSize: 14,
-    marginBottom: 8,
-    letterSpacing: 0.6,
-  },
-  nameInput: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 42,
-    lineHeight: 46,
-    color: colors.cream,
-    padding: 0,
-    letterSpacing: 0.4,
-  },
-  underline: {
-    height: 2,
-    backgroundColor: colors.cream,
-    marginTop: 8,
-  },
-  photoCard: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    padding: 16,
-    flexDirection: 'row',
+  passStage: {
+    height: 230,
     alignItems: 'center',
-    marginTop: 36,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
+    justifyContent: 'center',
+    marginBottom: 24,
   },
-  photoIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: colors.black,
+  passCard: {
+    position: 'absolute',
+    width: '100%',
+    maxWidth: 300,
+    height: 224,
+    borderRadius: 24,
+    padding: 18,
+    backfaceVisibility: 'hidden',
+  },
+  passFront: {
+    backgroundColor: HOST_COLORS.paper,
+    alignItems: 'center',
+  },
+  passBack: {
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: HOST_COLORS.cardBorder,
+    justifyContent: 'center',
+  },
+  passSlot: {
+    width: 44,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: HOST_COLORS.black,
+    marginBottom: 12,
+  },
+  passSlotDark: {
+    position: 'absolute',
+    top: 14,
+    alignSelf: 'center',
+    width: 44,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: HOST_COLORS.black,
+  },
+  passTopMeta: {
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  passBrand: {
+    fontFamily: HOST_FONTS.extrabold,
+    fontSize: 13,
+    color: HOST_COLORS.black,
+  },
+  passRole: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 10.5,
+    letterSpacing: 1.1,
+    color: HOST_COLORS.greyOnPaper,
+  },
+  avatarRing: {
+    width: 74,
+    height: 74,
+    borderRadius: 37,
+    backgroundColor: HOST_COLORS.paperAlt,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+    marginBottom: 10,
   },
-  photoThumb: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.pill,
+  avatarImg: {
+    width: 74,
+    height: 74,
   },
-  photoTextCol: {
-    flex: 1,
-    marginLeft: 14,
-    marginRight: 8,
-  },
-  photoTitle: {
-    ...typography.bodyStrong,
-    color: colors.black,
-    fontSize: 16,
-    marginBottom: 2,
-  },
-  photoSub: {
-    ...typography.meta,
-    color: colors.labelOnCream,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  addBtnCol: {
+  avatarPlaceholder: {
+    width: 74,
+    height: 74,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  addText: {
-    ...typography.button,
-    fontSize: 15,
-    lineHeight: 16,
-    color: colors.black,
+  passName: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 26,
+    color: HOST_COLORS.black,
+    textAlign: 'center',
   },
-  addUnderline: {
-    height: 1.5,
-    width: '100%',
-    backgroundColor: colors.black,
-    marginTop: 1,
+  passHint: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 11.5,
+    color: HOST_COLORS.greyOnPaper,
+    marginTop: 2,
   },
-  flexSpacer: {
+  lockNoteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 18,
+  },
+  lockNoteText: {
+    fontFamily: HOST_FONTS.medium,
+    fontSize: 12,
+    color: HOST_COLORS.grey,
+  },
+  backField: {
+    paddingVertical: 6,
+  },
+  backLabel: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 10,
+    letterSpacing: 1.2,
+    color: HOST_COLORS.greyDim,
+  },
+  backValue: {
+    fontFamily: HOST_FONTS.bold,
+    fontSize: 17,
+    color: HOST_COLORS.grey,
+    marginTop: 4,
+  },
+  backValueActive: {
+    color: HOST_COLORS.paper,
+  },
+  backDivider: {
+    height: 1,
+    backgroundColor: HOST_COLORS.dividerOnDark,
+    marginVertical: 10,
+  },
+  inputSection: {
     flex: 1,
   },
-  bottomSection: {
-    paddingBottom: 24,
+  heading: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 30,
+    color: HOST_COLORS.paper,
+    lineHeight: 34,
   },
-  nextBtn: {
-    marginBottom: 8,
+  subtitle: {
+    fontSize: 13.5,
+    color: HOST_COLORS.grey,
+    fontFamily: HOST_FONTS.regular,
+    marginTop: 6,
+    marginBottom: 18,
   },
-
-  /* 4B: Bottom Sheet Modal Styles */
-  modalBackdrop: {
+  darkInput: {
+    backgroundColor: HOST_COLORS.card,
+    borderWidth: 1,
+    borderColor: HOST_COLORS.cardBorder,
+    borderRadius: 16,
+    height: 54,
+    paddingHorizontal: 16,
+    fontSize: 16,
+    color: HOST_COLORS.paper,
+    fontFamily: HOST_FONTS.semibold,
+  },
+  validRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
+  },
+  validText: {
+    fontFamily: HOST_FONTS.semibold,
+    fontSize: 13,
+    color: HOST_COLORS.success,
+  },
+  typoRow: {
+    marginTop: 10,
+  },
+  typoText: {
+    fontFamily: HOST_FONTS.regular,
+    fontSize: 13,
+    color: HOST_COLORS.grey,
+  },
+  typoBold: {
+    fontFamily: HOST_FONTS.bold,
+    color: HOST_COLORS.paper,
+    textDecorationLine: 'underline',
+  },
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingBottom: 22,
+  },
+  sheetOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'flex-end',
   },
-  backdropDismissArea: {
-    flex: 1,
-  },
   sheetContainer: {
-    backgroundColor: colors.cream,
-    borderTopLeftRadius: radius.sheet,
-    borderTopRightRadius: radius.sheet,
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 12,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
+    backgroundColor: '#141518',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 28,
   },
-  sheetHandle: {
-    width: 44,
+  dragHandle: {
+    width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: colors.blueGrey,
+    backgroundColor: '#3A3B40',
     alignSelf: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   sheetHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    justifyContent: 'space-between',
+    marginBottom: 14,
   },
   sheetTitle: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 30,
-    lineHeight: 32,
-    color: colors.black,
-    letterSpacing: 0.2,
-    textTransform: 'uppercase',
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 24,
+    color: HOST_COLORS.paper,
   },
   sheetCloseBtn: {
     width: 36,
     height: 36,
-    borderRadius: radius.pill,
-    backgroundColor: colors.black,
+    borderRadius: 18,
+    backgroundColor: HOST_COLORS.card,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetSubtitle: {
-    ...typography.body,
-    fontSize: 14,
-    lineHeight: 18,
-    color: colors.black,
-    marginBottom: 20,
+  sheetCard: {
+    backgroundColor: HOST_COLORS.card,
+    borderRadius: 18,
+    overflow: 'hidden',
   },
-  optionsList: {
-    marginBottom: 6,
-  },
-  optionRow: {
+  sheetRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0, 0, 0, 0.08)',
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    gap: 12,
   },
-  optionRowLast: {
-    borderBottomWidth: 0,
-  },
-  optionIconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.pill,
-    backgroundColor: colors.black,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-  },
-  optionTextCol: {
+  sheetRowText: {
     flex: 1,
+    fontSize: 14.5,
+    color: HOST_COLORS.paper,
+    fontFamily: HOST_FONTS.bold,
   },
-  optionTitle: {
-    ...typography.bodyStrong,
-    fontSize: 16,
-    lineHeight: 20,
-    color: colors.black,
-  },
-  optionDesc: {
-    ...typography.meta,
-    fontSize: 13,
-    lineHeight: 17,
-    color: colors.labelOnCream,
-    marginTop: 2,
-  },
-  sheetNote: {
-    ...typography.caption,
-    fontSize: 12,
-    lineHeight: 16,
-    color: colors.labelOnCream,
-    marginVertical: 18,
-  },
-  notNowBtn: {
-    height: 54,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
-    borderWidth: borders.standard,
-    borderColor: colors.black,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notNowText: {
-    ...typography.bodyStrong,
-    fontSize: 16,
-    color: colors.black,
+  sheetDivider: {
+    height: 1,
+    backgroundColor: HOST_COLORS.dividerOnDark,
+    marginLeft: 48,
   },
 });

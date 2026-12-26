@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Modal as RNModal,
   View,
@@ -7,9 +7,11 @@ import {
   TouchableOpacity,
   TouchableWithoutFeedback,
   ScrollView,
+  Animated,
 } from 'react-native';
 import { colors, borderRadius } from '../../theme';
 import { Ionicons } from '@expo/vector-icons';
+import { MOTION_EASE } from './Motion';
 
 interface ModalProps {
   visible: boolean;
@@ -25,17 +27,55 @@ export const Modal: React.FC<ModalProps> = ({
   title,
   children,
 }) => {
+  const backdropOpacity = useRef(new Animated.Value(0)).current;
+  const cardScale = useRef(new Animated.Value(0.92)).current;
+  const cardTranslateY = useRef(new Animated.Value(18)).current;
+
+  useEffect(() => {
+    if (!visible) return;
+    backdropOpacity.setValue(0);
+    cardScale.setValue(0.92);
+    cardTranslateY.setValue(18);
+    Animated.parallel([
+      Animated.timing(backdropOpacity, {
+        toValue: 1,
+        duration: 200,
+        easing: MOTION_EASE,
+        useNativeDriver: true,
+      }),
+      Animated.spring(cardScale, {
+        toValue: 1,
+        friction: 8,
+        tension: 110,
+        useNativeDriver: true,
+      }),
+      Animated.timing(cardTranslateY, {
+        toValue: 0,
+        duration: 240,
+        easing: MOTION_EASE,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [backdropOpacity, cardScale, cardTranslateY, visible]);
+
   return (
     <RNModal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType="none"
       onRequestClose={onClose}
     >
       <TouchableWithoutFeedback onPress={onClose}>
-        <View style={styles.overlay}>
+        <Animated.View style={[styles.overlay, { opacity: backdropOpacity }]}>
           <TouchableWithoutFeedback>
-            <View style={styles.card}>
+            <Animated.View
+              style={[
+                styles.card,
+                {
+                  transform: [{ translateY: cardTranslateY }, { scale: cardScale }],
+                },
+              ]}
+            >
               <View style={styles.header}>
                 {title ? <Text style={styles.title}>{title}</Text> : <View />}
                 <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
@@ -48,9 +88,9 @@ export const Modal: React.FC<ModalProps> = ({
               >
                 {children}
               </ScrollView>
-            </View>
+            </Animated.View>
           </TouchableWithoutFeedback>
-        </View>
+        </Animated.View>
       </TouchableWithoutFeedback>
     </RNModal>
   );
@@ -59,7 +99,7 @@ export const Modal: React.FC<ModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(5, 7, 10, 0.75)',
+    backgroundColor: 'rgba(5, 7, 10, 0.78)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,

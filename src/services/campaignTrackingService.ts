@@ -34,10 +34,8 @@ export interface EventCampaignReport {
 
 const STORAGE_KEY_PREFIX = '@altcrew_campaign_stats_';
 
-// Initial baseline mock data generator for an event
-const createDefaultStats = (eventId: string, eventTitle: string): CampaignChannelStats[] => {
-  const isFeatured = eventId === 'ev_1' || eventId === '1';
-
+// Initial empty stats generator for an event (no fake baseline numbers)
+const createDefaultStats = (_eventId: string, eventTitle: string): CampaignChannelStats[] => {
   return [
     {
       channel: 'ig_story',
@@ -46,10 +44,10 @@ const createDefaultStats = (eventId: string, eventTitle: string): CampaignChanne
       iconName: 'logo-instagram',
       iconColor: '#E1306C',
       url: buildPublicRsvpUrl(eventTitle, 'ig_story'),
-      views: isFeatured ? 342 : 124,
-      rsvps: isFeatured ? 68 : 28,
-      conversionRate: isFeatured ? 19.9 : 22.6,
-      lastActive: '12m ago',
+      views: 0,
+      rsvps: 0,
+      conversionRate: 0,
+      lastActive: 'No activity yet',
     },
     {
       channel: 'ig_bio',
@@ -58,22 +56,22 @@ const createDefaultStats = (eventId: string, eventTitle: string): CampaignChanne
       iconName: 'link-outline',
       iconColor: '#C13584',
       url: buildPublicRsvpUrl(eventTitle, 'ig_bio'),
-      views: isFeatured ? 188 : 74,
-      rsvps: isFeatured ? 42 : 18,
-      conversionRate: isFeatured ? 22.3 : 24.3,
-      lastActive: '2h ago',
+      views: 0,
+      rsvps: 0,
+      conversionRate: 0,
+      lastActive: 'No activity yet',
     },
     {
       channel: 'ig_reel',
       label: 'Instagram Reel',
-      subLabel: 'Route preview & athlete hype reel',
+      subLabel: 'Route preview & event reel',
       iconName: 'videocam-outline',
       iconColor: '#833AB4',
       url: buildPublicRsvpUrl(eventTitle, 'ig_reel'),
-      views: isFeatured ? 512 : 190,
-      rsvps: isFeatured ? 74 : 31,
-      conversionRate: isFeatured ? 14.5 : 16.3,
-      lastActive: '45m ago',
+      views: 0,
+      rsvps: 0,
+      conversionRate: 0,
+      lastActive: 'No activity yet',
     },
     {
       channel: 'whatsapp',
@@ -82,10 +80,10 @@ const createDefaultStats = (eventId: string, eventTitle: string): CampaignChanne
       iconName: 'logo-whatsapp',
       iconColor: '#25D366',
       url: buildPublicRsvpUrl(eventTitle, 'whatsapp'),
-      views: isFeatured ? 114 : 52,
-      rsvps: isFeatured ? 53 : 24,
-      conversionRate: isFeatured ? 46.5 : 46.2,
-      lastActive: '5m ago',
+      views: 0,
+      rsvps: 0,
+      conversionRate: 0,
+      lastActive: 'No activity yet',
     },
     {
       channel: 'altcrew_feature',
@@ -94,10 +92,10 @@ const createDefaultStats = (eventId: string, eventTitle: string): CampaignChanne
       iconName: 'flame-outline',
       iconColor: '#FF5500',
       url: buildPublicRsvpUrl(eventTitle, 'altcrew_feature'),
-      views: isFeatured ? 640 : 210,
-      rsvps: isFeatured ? 98 : 39,
-      conversionRate: isFeatured ? 15.3 : 18.6,
-      lastActive: 'Just now',
+      views: 0,
+      rsvps: 0,
+      conversionRate: 0,
+      lastActive: 'No activity yet',
     },
   ];
 };

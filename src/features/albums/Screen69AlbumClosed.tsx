@@ -4,13 +4,10 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
-  Dimensions,
+  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { SawtoothRibbonSticker } from '../../components/common/AltCrewGraphics';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+import { ONBOARDING_COLORS, ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
 
 export interface Screen69AlbumClosedProps {
   eventTitle?: string;
@@ -20,195 +17,125 @@ export interface Screen69AlbumClosedProps {
   onMoreFromCrew?: () => void;
 }
 
-/**
- * Screen 69: Album Closed (That's a wrap)
- * Displayed 24 hours after session completion when all photos have expired.
- */
 export const Screen69AlbumClosed: React.FC<Screen69AlbumClosedProps> = ({
-  eventTitle = 'SUNDAY SUNRISE 10K',
-  crewName = 'Stride Collective',
+  eventTitle = 'Event',
   onBack,
   onFindNextEvent,
-  onMoreFromCrew,
 }) => {
   return (
-    <View style={styles.container}>
-      {/* Top Header Bar */}
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
+
       <View style={styles.topBar}>
-        <TouchableOpacity
-          onPress={onBack}
-          style={styles.circleBackBtn}
-          activeOpacity={0.8}
-          accessibilityLabel="Back"
-        >
-          <Ionicons name="chevron-back" size={20} color="#08090C" />
+        <TouchableOpacity style={styles.darkCircleBtn} onPress={onBack} activeOpacity={0.8}>
+          <Ionicons name="chevron-back" size={18} color={ONBOARDING_COLORS.textPrimary} />
         </TouchableOpacity>
-
-        <Text style={styles.eventTitleHeader} numberOfLines={1}>
-          {eventTitle.toUpperCase()}
+        <Text style={styles.headerTitle} numberOfLines={1}>
+          {eventTitle}
         </Text>
-
-        <View style={{ width: 38 }} />
+        <View style={styles.topSpacer} />
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        bounces={false}
-      >
-        {/* Dark Framed Container with Pink Sawtooth Ribbon Sticker */}
-        <View style={styles.ribbonFrame}>
-          <SawtoothRibbonSticker
-            text="ALBUM CLOSED"
-            color="#FF94A8"
-            textColor="#08090C"
-            width={180}
-            height={34}
-            fontSize={13}
-            rotation="-2deg"
-          />
+      <View style={styles.centerEmpty}>
+        <View style={styles.clockBadgeCircle}>
+          <Ionicons name="time-outline" size={24} color={ONBOARDING_COLORS.textPrimary} />
         </View>
-
-        {/* Headline: THAT'S A WRAP */}
-        <View style={styles.headlineWrap}>
-          <Text style={styles.headlineCream}>THAT'S A </Text>
-          <Text style={styles.headlineOrange}>WRAP</Text>
-        </View>
-
-        {/* Subtext Explanation */}
-        <Text style={styles.descriptionText}>
-          The Flash Album closed 24 hours after the session. All photos have expired from the vault. Any photos you saved to your phone are yours to keep.
+        <Text style={styles.heading}>This album has closed</Text>
+        <Text style={styles.subtitle}>
+          The flash album closed 24 hours after the start, for everyone. The photos are gone from altcrew. Anything you saved is yours to keep.
         </Text>
+      </View>
 
-        {/* Button 1: FIND YOUR NEXT EVENT → */}
+      <View style={styles.bottomBar}>
         <TouchableOpacity
+          style={styles.whitePillBtn}
           onPress={onFindNextEvent}
-          style={styles.findNextEventBtn}
           activeOpacity={0.88}
         >
-          <Text style={styles.findNextEventBtnText}>FIND YOUR NEXT EVENT  →</Text>
+          <Text style={styles.whitePillText}>Find your next event</Text>
         </TouchableOpacity>
-
-        {/* Button 2: More from Stride Collective */}
-        <TouchableOpacity
-          onPress={onMoreFromCrew || onBack}
-          style={styles.moreCrewBtn}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.moreCrewBtnText}>More from {crewName}</Text>
-        </TouchableOpacity>
-      </ScrollView>
+      </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: '#08090C',
+    backgroundColor: ONBOARDING_COLORS.bg,
+    justifyContent: 'space-between',
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 52,
+    paddingHorizontal: 18,
+    paddingTop: 12,
     paddingBottom: 14,
   },
-  circleBackBtn: {
+  darkCircleBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: '#FFF2DC',
+    backgroundColor: ONBOARDING_COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerTitle: {
+    color: ONBOARDING_COLORS.textPrimary,
+    fontSize: 14.5,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  topSpacer: {
+    width: 38,
+  },
+  centerEmpty: {
+    flex: 1,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  eventTitleHeader: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 15,
-    color: '#FFF2DC',
-    letterSpacing: 0.6,
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 40,
-    alignItems: 'center',
-  },
-  ribbonFrame: {
-    width: '100%',
-    height: 220,
-    borderRadius: 20,
-    backgroundColor: '#000000',
-    borderWidth: 1.5,
-    borderColor: '#1E2028',
     justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 28,
+    paddingHorizontal: 28,
   },
-  headlineWrap: {
-    flexDirection: 'row',
+  clockBadgeCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: ONBOARDING_COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 18,
   },
-  headlineCream: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 42,
-    color: '#FFF2DC',
-    letterSpacing: 0.5,
-  },
-  headlineOrange: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 42,
-    color: '#FF6B00',
-    letterSpacing: 0.5,
-  },
-  descriptionText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 12.5,
-    color: '#A1A1AA',
-    lineHeight: 18,
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 27,
+    color: ONBOARDING_COLORS.textPrimary,
     textAlign: 'center',
-    marginBottom: 32,
-    paddingHorizontal: 6,
   },
-  findNextEventBtn: {
-    width: '100%',
+  subtitle: {
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: ONBOARDING_COLORS.textSecondary,
+    fontFamily: ONBOARDING_FONTS.regular,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  bottomBar: {
+    paddingHorizontal: 18,
+    paddingBottom: 22,
+  },
+  whitePillBtn: {
     height: 52,
-    backgroundColor: '#FFF2DC',
     borderRadius: 26,
-    justifyContent: 'center',
+    backgroundColor: ONBOARDING_COLORS.pillWhite,
     alignItems: 'center',
-    marginBottom: 12,
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
+    justifyContent: 'center',
   },
-  findNextEventBtnText: {
-    fontFamily: 'Anton_400Regular',
+  whitePillText: {
+    color: ONBOARDING_COLORS.pillWhiteText,
     fontSize: 15,
-    color: '#08090C',
-    letterSpacing: 0.8,
-  },
-  moreCrewBtn: {
-    width: '100%',
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 1.2,
-    borderColor: '#333338',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  moreCrewBtnText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 12.5,
-    color: '#FFF2DC',
-    letterSpacing: 0.3,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
 });

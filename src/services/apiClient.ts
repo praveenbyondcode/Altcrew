@@ -3,7 +3,7 @@ import Constants from "expo-constants";
 import { storage } from "./storage";
 
 // Current active LAN IP address for backend server
-const DEV_LAN_BACKEND = "https://api.35.200.180.13.sslip.io/api/";
+const DEV_LAN_BACKEND = "https://api.35.200.180.13.sslip.io";
 
 /**
  * Dynamically resolves the backend API URL:
@@ -13,9 +13,14 @@ const DEV_LAN_BACKEND = "https://api.35.200.180.13.sslip.io/api/";
  * 4. Mobile native packager scriptURL hostname if available
  * 5. Current local network IP (10.241.87.25:4000)
  */
+const normalizeBackendUrl = (rawUrl: string): string => {
+  const trimmed = rawUrl.trim().replace(/\/+$/, "");
+  return trimmed.replace(/^(https?:\/\/[^/:]+):+(\d+)(.*)$/i, "$1:$2$3");
+};
+
 export const getDevBackendUrl = (): string => {
   if (process.env.EXPO_PUBLIC_API_URL) {
-    return process.env.EXPO_PUBLIC_API_URL;
+    return normalizeBackendUrl(process.env.EXPO_PUBLIC_API_URL);
   }
   if (Platform.OS === "web" && typeof window !== "undefined") {
     if (
@@ -25,7 +30,7 @@ export const getDevBackendUrl = (): string => {
       return "http://localhost:4000";
     }
     if (window.location.hostname) {
-      return `http://${window.location.hostname}:4000`;
+      return normalizeBackendUrl(`http://${window.location.hostname}:4000`);
     }
     return "http://localhost:4000";
   }
@@ -38,9 +43,9 @@ export const getDevBackendUrl = (): string => {
       (Constants as any)?.manifest2?.extra?.expoGo?.debuggerHost ||
       (Constants as any)?.manifest?.debuggerHost;
     if (hostUri) {
-      const host = hostUri.split(":")[0];
+      const host = String(hostUri).split(":")[0].trim().replace(/:+$/, "");
       if (host && host !== "localhost" && host !== "127.0.0.1") {
-        return `http://${host}:4000`;
+        return normalizeBackendUrl(`http://${host}:4000`);
       }
     }
   } catch (e) {
@@ -53,23 +58,79 @@ export const getDevBackendUrl = (): string => {
       ?.scriptURL;
     if (scriptURL) {
       const match = scriptURL.match(/^https?:\/\/([^/:]+)/);
-      if (
-        match &&
-        match[1] &&
-        match[1] !== "localhost" &&
-        match[1] !== "127.0.0.1"
-      ) {
-        return `http://${match[1]}:4000`;
+      const host = match?.[1]?.trim().replace(/:+$/, "");
+      if (host && host !== "localhost" && host !== "127.0.0.1") {
+        return normalizeBackendUrl(`http://${host}:4000`);
       }
     }
   } catch {}
 
   // 3. Fallback to current verified LAN IP
-  return DEV_LAN_BACKEND;
+  return normalizeBackendUrl(DEV_LAN_BACKEND);
 };
 
 export const HAS_REMOTE_BACKEND = true;
 export const API_BASE_URL = DEV_LAN_BACKEND;
+
+const COVER_THEME_POSTERS: Record<string, any> = {
+  orange: require("../../assets/discover_poster_1.jpg"),
+  cobalt: require("../../assets/discover_poster_2.jpg"),
+  green: require("../../assets/discover_poster_3.jpg"),
+  pink: require("../../assets/welcome_collage.jpg"),
+  gray: require("../../assets/host_welcome_hero.jpg"),
+};
+
+/**
+ * Resolves stored media paths (e.g. `/uploads/photos/...`) against the active backend URL.
+ */
+export const resolveMediaUrl = (uri?: string | null): string | undefined => {
+  if (!uri || typeof uri !== "string") return undefined;
+  const trimmed = uri.trim();
+  if (!trimmed || trimmed.startsWith("theme:")) return undefined;
+  if (trimmed.startsWith("storage://")) {
+    return `${getDevBackendUrl()}/uploads/${trimmed.slice("storage://".length)}`;
+  }
+  const minioLanMatch = trimmed.match(/^https?:\/\/(?:192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.\d+\.\d+\.\d+|localhost|127\.0\.0\.1|minio):9000\/[^/]+\/(photos\/[^?]+)/i);
+  if (minioLanMatch?.[1]) {
+    return `${getDevBackendUrl()}/uploads/${minioLanMatch[1]}`;
+  }
+  const staleBackendUploadMatch = trimmed.match(/^https?:\/\/(?:192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.\d+\.\d+\.\d+|localhost|127\.0\.0\.1|api\.35\.200\.180\.13\.sslip\.io)(?::\d+)?(\/uploads\/.+)$/i);
+  if (staleBackendUploadMatch?.[1]) {
+    return `${getDevBackendUrl()}${staleBackendUploadMatch[1]}`;
+  }
+  if (trimmed.startsWith("/uploads/")) {
+    return `${getDevBackendUrl()}${trimmed}`;
+  }
+  if (trimmed.startsWith("uploads/")) {
+    return `${getDevBackendUrl()}/${trimmed}`;
+  }
+  return trimmed;
+};
+
+/**
+ * Resolves an event poster source supporting uploaded URLs/base64, bundled `theme:<id>` covers, and fallback assets.
+ */
+export const resolveEventCoverSource = (
+  coverImage?: string | null,
+  fallback?: any,
+  coverTheme?: string | null,
+): any => {
+  if (coverImage && typeof coverImage === "string") {
+    const trimmed = coverImage.trim();
+    if (trimmed.startsWith("theme:")) {
+      const key = trimmed.slice(6).trim().toLowerCase();
+      if (COVER_THEME_POSTERS[key]) return COVER_THEME_POSTERS[key];
+    } else {
+      const resolved = resolveMediaUrl(trimmed);
+      if (resolved) return { uri: resolved };
+    }
+  }
+  if (coverTheme && typeof coverTheme === "string") {
+    const key = coverTheme.trim().toLowerCase();
+    if (COVER_THEME_POSTERS[key]) return COVER_THEME_POSTERS[key];
+  }
+  return fallback;
+};
 
 export const TOKEN_STORAGE_KEYS = {
   ACCESS_TOKEN: "@altcrew_access_token",
@@ -110,7 +171,8 @@ export class ApiClient {
   private static consecutiveFailures = 0;
   private static lastFailureTime = 0;
   private static readonly MAX_FAILURES_BEFORE_DEBOUNCE = 3;
-  private static readonly DEBOUNCE_COOLDOWN_MS = 2000; // 2s cooldown after 3 consecutive failures
+  private static readonly DEBOUNCE_COOLDOWN_MS = 8000; // 8s cooldown (> 5s timeout) after 3 consecutive failures
+  private static refreshPromise: Promise<boolean> | null = null;
 
   static async getAccessToken(): Promise<string | null> {
     return await storage.getItem<string | null>(
@@ -173,7 +235,7 @@ export class ApiClient {
       );
     }
 
-    // Only apply a brief 4s debounce if there have been 3+ consecutive failures
+    // Apply an 8s debounce after 3+ consecutive failures to avoid timeout floods
     if (
       this.consecutiveFailures >= this.MAX_FAILURES_BEFORE_DEBOUNCE &&
       Date.now() - this.lastFailureTime < this.DEBOUNCE_COOLDOWN_MS
@@ -252,8 +314,19 @@ export class ApiClient {
           const refreshed = await this.tryRefreshToken();
           if (refreshed) {
             const newAccessToken = await this.getAccessToken();
-            headers["Authorization"] = `Bearer ${newAccessToken}`;
-            const retryRes = await fetch(url, { ...options, headers });
+            if (newAccessToken && newAccessToken.trim()) {
+              headers["Authorization"] = `Bearer ${newAccessToken.trim()}`;
+            } else {
+              delete headers["Authorization"];
+            }
+            const retryController = new AbortController();
+            const retryTimeoutId = setTimeout(() => retryController.abort(), timeoutMs);
+            let retryRes: Response;
+            try {
+              retryRes = await fetch(url, { ...options, headers, signal: retryController.signal });
+            } finally {
+              clearTimeout(retryTimeoutId);
+            }
             const retryText = await retryRes.text();
             let retryData: any;
             try {
@@ -364,32 +437,53 @@ export class ApiClient {
   }
 
   private static async tryRefreshToken(): Promise<boolean> {
-    const refreshToken = await this.getRefreshToken();
+    if (this.refreshPromise) {
+      return this.refreshPromise;
+    }
 
-    try {
-      const baseUrl = getDevBackendUrl();
-      const response = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken }),
-      });
-
-      if (!response.ok) {
-        await this.clearTokens();
+    const work = (async () => {
+      const refreshToken = await this.getRefreshToken();
+      if (!refreshToken || !refreshToken.trim()) {
         return false;
       }
 
-      const json = await response.json();
-      if (json.success && json.data?.tokens) {
-        await this.saveTokens(
-          json.data.tokens.accessToken,
-          json.data.tokens.refreshToken,
-        );
-        return true;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), ApiClient.DEFAULT_TIMEOUT_MS);
+      try {
+        const baseUrl = getDevBackendUrl();
+        const response = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refreshToken }),
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          await this.clearTokens();
+          return false;
+        }
+
+        const json = await response.json();
+        if (json.success && json.data?.tokens) {
+          await this.saveTokens(
+            json.data.tokens.accessToken,
+            json.data.tokens.refreshToken,
+          );
+          return true;
+        }
+        return false;
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timeoutId);
       }
-      return false;
-    } catch {
-      return false;
+    })();
+
+    this.refreshPromise = work;
+    try {
+      return await work;
+    } finally {
+      this.refreshPromise = null;
     }
   }
 }

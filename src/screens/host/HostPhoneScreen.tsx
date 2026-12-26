@@ -9,24 +9,22 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   Platform,
-  TouchableOpacity,
+  Image,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
+import { HOST_COLORS, HOST_FONTS } from './hostDesign';
+import { HostFadeScreen, HostTopHeader, HostPillButton, HostErrorLine } from './HostUI';
 import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  StepHeader,
-  Button,
-} from '../../components/headliner';
+  extractIndianMobileDigits,
+  formatIndianMobileDisplay,
+  validateIndianMobile,
+} from '../../utils/phoneValidation';
+
+const HeroPhoto = require('../../../assets/host_welcome_hero.jpg');
 
 export interface HostPhoneScreenProps {
   onBack: () => void;
-  onSendCode: (phone: string) => void;
+  onSendCode: (phone: string) => void | Promise<void>;
   initialPhone?: string;
   isLoginMode?: boolean;
 }
@@ -37,244 +35,199 @@ export const HostPhoneScreen: React.FC<HostPhoneScreenProps> = ({
   initialPhone = '',
   isLoginMode = false,
 }) => {
-  const [phone, setPhone] = useState(initialPhone);
+  const [phone, setPhone] = useState(() => extractIndianMobileDigits(initialPhone));
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
 
-  const cleanPhone = phone.replace(/\D/g, '').slice(0, 10);
-  const isComplete = cleanPhone.length === 10;
+  const phoneCheck = validateIndianMobile(phone);
+  const isComplete = phoneCheck.valid && /^[6-9]\d{9}$/.test(phone);
+  const formattedPhone = formatIndianMobileDisplay(phone);
 
-  // Format 10 digits as "XXXXX XXXXX"
-  const formattedPhone =
-    cleanPhone.length > 5
-      ? `${cleanPhone.slice(0, 5)} ${cleanPhone.slice(5)}`
-      : cleanPhone;
-
-  const handleTextChange = (text: string) => {
-    const raw = text.replace(/\D/g, '').slice(0, 10);
+  const handleChangeText = (text: string) => {
+    const raw = extractIndianMobileDigits(text);
     setPhone(raw);
+    if (errorMessage) {
+      setErrorMessage(null);
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (sending) return;
+    if (!/^[6-9]\d{9}$/.test(phone) || !phoneCheck.valid) {
+      setErrorMessage(
+        phoneCheck.error || 'Enter a valid 10-digit Indian mobile number starting with 6–9.'
+      );
+      return;
+    }
+    setErrorMessage(null);
+    setSending(true);
+    try {
+      await onSendCode(`+91 ${phoneCheck.display}`);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Could not send code right now. Please try again.');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <KeyboardAvoidingView
-        style={styles.keyboardContainer}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <StepHeader currentStep={1} totalSteps={isLoginMode ? 2 : 4} onBack={onBack} />
+    <HostFadeScreen style={styles.root}>
+      <StatusBar barStyle="light-content" />
 
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          bounces={false}
-          showsVerticalScrollIndicator={false}
+      {/* Top dark hero scrim */}
+      <View style={styles.heroWrap} pointerEvents="none">
+        <Image source={HeroPhoto} style={styles.heroImg} resizeMode="cover" />
+        <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
+          <Defs>
+            <LinearGradient id="hostPhoneScrim" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0%" stopColor="#0A0A0B" stopOpacity="0.45" />
+              <Stop offset="65%" stopColor="#0A0A0B" stopOpacity="0.88" />
+              <Stop offset="100%" stopColor="#0A0A0B" stopOpacity="1" />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="100%" height="100%" fill="url(#hostPhoneScrim)" />
+        </Svg>
+      </View>
+
+      <SafeAreaView style={styles.flexOne}>
+        <KeyboardAvoidingView
+          style={styles.flexOne}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <View style={styles.content}>
-            {/* Headline */}
-            <View style={styles.headlineContainer}>
-              {isLoginMode ? (
-                <>
-                  <Text style={styles.headlineCream}>HOST PORTAL</Text>
-                  <Text style={styles.headlineOrange}>LOGIN</Text>
-                  <Text style={styles.subtitle}>
-                    Enter your mobile number to access your crew and events. We'll send a 6-digit code.
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <Text style={styles.headlineCream}>ENTER YOUR</Text>
-                  <Text style={styles.headlineOrange}>PHONE NUMBER</Text>
-                  <Text style={styles.subtitle}>
-                    We'll send you a 6-digit code by SMS. No password needed.
-                  </Text>
-                </>
-              )}
-            </View>
+          <HostTopHeader currentStep={1} totalSteps={4} onBack={onBack} />
 
-            {/* Input Section */}
-            <View style={styles.inputSection}>
-              <Text style={styles.fieldLabel}>MOBILE NUMBER</Text>
+          <ScrollView
+            style={styles.flexOne}
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            bounces={false}
+          >
+            <Text style={styles.heading}>
+              {isLoginMode ? 'Welcome back' : 'Your phone number'}
+            </Text>
+            <Text style={styles.subtitle}>
+              We&apos;ll text you a 6-digit code to {isLoginMode ? 'log in.' : 'start hosting.'}
+            </Text>
 
-              <View style={styles.phoneRow}>
-                <Text style={styles.countryCode}>+91</Text>
-                <TextInput
-                  value={formattedPhone}
-                  onChangeText={handleTextChange}
-                  keyboardType="phone-pad"
-                  returnKeyType="done"
-                  onSubmitEditing={() => {
-                    if (isComplete) {
-                      onSendCode(cleanPhone);
-                    }
-                  }}
-                  placeholder={isLoginMode ? '95152 33587' : '98765 43210'}
-                  placeholderTextColor={colors.dimOnBlack}
-                  style={styles.phoneInput}
-                  autoFocus={true}
-                  maxLength={11} // including space
-                />
-
-                {isComplete ? (
-                  <View style={styles.checkCircle}>
-                    <Ionicons name="checkmark" size={16} color={colors.black} />
-                  </View>
-                ) : null}
-              </View>
-
-              <View style={styles.underline} />
-
-              <Text style={styles.helperText}>
-                {isLoginMode
-                  ? 'Your crew, live events, memberships, and payouts load automatically.'
-                  : 'Already have an account? This logs you in.'}
-              </Text>
-            </View>
-
-            {/* Spacer */}
-            <View style={styles.flexSpacer} />
-
-            {/* Bottom Action */}
-            <View style={styles.bottomSection}>
-              <Button
-                label={isLoginMode ? 'SEND LOGIN CODE' : 'SEND CODE'}
-                arrow={true}
-                variant="cream"
-                disabled={!isComplete}
-                onPress={() => onSendCode(cleanPhone)}
-                style={styles.sendBtn}
+            <View style={[styles.inputRow, errorMessage ? styles.inputRowError : null]}>
+              <Text style={styles.countryPrefix}>+91</Text>
+              <TextInput
+                style={styles.phoneInput}
+                value={formattedPhone}
+                onChangeText={handleChangeText}
+                keyboardType="phone-pad"
+                placeholder="00000 00000"
+                placeholderTextColor={HOST_COLORS.greyDim}
+                maxLength={14}
+                autoFocus={Platform.OS !== 'web'}
               />
-
-              <Text style={styles.legalText}>
-                By continuing, you agree to our terms and privacy policy.
-              </Text>
             </View>
+
+            <HostErrorLine message={errorMessage} />
+
+            {!errorMessage && (
+              <Text style={styles.helperText}>
+                Only guests who book your events can see your contact details.
+              </Text>
+            )}
+          </ScrollView>
+
+          <View style={styles.bottomBar}>
+            <HostPillButton
+              label="Send code"
+              variant="paper"
+              loading={sending}
+              disabled={!isComplete}
+              onPress={handleSubmit}
+            />
+
+            <Text style={styles.legalText}>
+              By going on you agree to the terms and privacy policy.
+            </Text>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </HostFadeScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
+  root: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: HOST_COLORS.black,
   },
-  keyboardContainer: {
+  flexOne: {
     flex: 1,
+  },
+  heroWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 240,
+  },
+  heroImg: {
+    width: '100%',
+    height: '100%',
+    opacity: 0.65,
   },
   scrollContent: {
-    flexGrow: 1,
+    paddingHorizontal: 22,
+    paddingTop: 58,
+    paddingBottom: 24,
   },
-  content: {
-    flex: 1,
-    paddingHorizontal: spacing.gutter,
-    justifyContent: 'space-between',
-  },
-  headlineContainer: {
-    marginTop: 8,
-  },
-  headlineCream: {
-    fontFamily: typography.posterLg.fontFamily,
-    fontSize: 44,
-    lineHeight: 44,
-    letterSpacing: 0.2,
-    textTransform: 'uppercase',
-    color: colors.cream,
-  },
-  headlineOrange: {
-    fontFamily: typography.posterLg.fontFamily,
-    fontSize: 44,
-    lineHeight: 44,
-    letterSpacing: 0.2,
-    textTransform: 'uppercase',
-    color: colors.orange,
+  heading: {
+    fontFamily: HOST_FONTS.heading,
+    fontSize: 34,
+    color: HOST_COLORS.paper,
+    lineHeight: 38,
   },
   subtitle: {
-    ...typography.body,
-    color: colors.mutedOnBlack,
-    marginTop: 10,
-    maxWidth: 320,
-  },
-  inputSection: {
-    marginTop: 32,
-  },
-  fieldLabel: {
-    ...typography.chip,
-    color: colors.dimOnBlack,
     fontSize: 14,
-    marginBottom: 8,
-    letterSpacing: 0.6,
+    color: HOST_COLORS.grey,
+    fontFamily: HOST_FONTS.regular,
+    marginTop: 6,
+    marginBottom: 28,
   },
-  phoneRow: {
+  inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 48,
+    borderBottomWidth: 1.5,
+    borderBottomColor: HOST_COLORS.dividerOnDark,
+    paddingVertical: 10,
+    gap: 12,
   },
-  countryCode: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 38,
-    lineHeight: 46,
-    color: colors.labelOnCream,
-    marginRight: 10,
-    includeFontPadding: false,
-    textAlignVertical: 'center',
-    height: 48,
+  inputRowError: {
+    borderBottomColor: HOST_COLORS.errorOnBlack,
+  },
+  countryPrefix: {
+    fontSize: 28,
+    color: HOST_COLORS.grey,
+    fontFamily: HOST_FONTS.bold,
   },
   phoneInput: {
     flex: 1,
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 38,
-    lineHeight: 46,
-    color: colors.cream,
-    paddingVertical: 0,
-    paddingHorizontal: 0,
-    margin: 0,
-    height: 48,
-    letterSpacing: 0.4,
-    includeFontPadding: false,
-    textAlignVertical: 'center',
-    ...(Platform.OS === 'web'
-      ? ({
-          outlineStyle: 'none',
-          outlineWidth: 0,
-          borderStyle: 'none',
-          borderWidth: 0,
-        } as any)
-      : {}),
-  },
-  checkCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.pill,
-    backgroundColor: colors.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
-  },
-  underline: {
-    height: 2,
-    backgroundColor: colors.cream,
-    marginTop: 4,
+    fontSize: 28,
+    color: HOST_COLORS.paper,
+    fontFamily: HOST_FONTS.bold,
+    letterSpacing: 0.8,
   },
   helperText: {
-    ...typography.meta,
-    color: colors.mutedOnBlack,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: HOST_COLORS.greyDim,
+    fontFamily: HOST_FONTS.regular,
     marginTop: 12,
   },
-  flexSpacer: {
-    flex: 1,
-    minHeight: 24,
-  },
-  bottomSection: {
-    paddingBottom: 24,
-    paddingTop: 16,
-  },
-  sendBtn: {
-    marginBottom: 14,
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingBottom: 22,
   },
   legalText: {
-    ...typography.caption,
-    color: colors.dimOnBlack,
+    fontSize: 11.5,
+    color: HOST_COLORS.greyDim,
+    fontFamily: HOST_FONTS.regular,
     textAlign: 'center',
+    marginTop: 12,
   },
 });

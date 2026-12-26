@@ -45,7 +45,7 @@ export const DevGalleryScreen: React.FC<{ onClose?: () => void }> = ({ onClose }
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="light-content" />
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Header */}
         <View style={styles.galleryHeader}>
@@ -69,7 +69,7 @@ export const DevGalleryScreen: React.FC<{ onClose?: () => void }> = ({ onClose }
           <View style={[styles.rowItem, { gap: 16, marginTop: 12 }]}>
             <Ribbon text="HOST MODE" />
             <Stamp text="FILLED IN" />
-            <Sticker text="STICKER -4°" />
+            <Sticker text="STICKER -4Â°" />
           </View>
           <View style={[styles.rowItem, { marginTop: 16 }]}>
             <Starburst text="FREE TO&#10;START" size={100} />
@@ -149,9 +149,9 @@ export const DevGalleryScreen: React.FC<{ onClose?: () => void }> = ({ onClose }
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>7. CARDS & LIST GROUP</Text>
           <EventCard
-            title="SUNDAY MORNING TRAIL RUN"
-            date="SUN 24 OCT • 6:00 AM"
-            location="Cubbon Park, Bengaluru"
+            title="COMMUNITY SESSION"
+            date="DATE & TIME"
+            location="Meeting point"
             price="FREE"
             posterColor="cobalt"
           />

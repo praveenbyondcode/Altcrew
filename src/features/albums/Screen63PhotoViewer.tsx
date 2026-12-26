@@ -6,653 +6,483 @@ import {
   TouchableOpacity,
   Modal,
   Alert,
-  Dimensions,
+  Image,
+  ImageSourcePropType,
+  StatusBar,
+  Pressable,
+  Share,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Rect, Circle, Path, Line, G } from 'react-native-svg';
+import { ONBOARDING_COLORS, ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+import { SHEET_STONE_BG } from '../tickets/BookingConfirmationViews';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+const DiscoverPoster1 = require('../../../assets/discover_poster_1.jpg');
+const DiscoverPoster2 = require('../../../assets/discover_poster_2.jpg');
+const WelcomeCollageImg = require('../../../assets/welcome_collage.jpg');
 
 export interface Screen63PhotoViewerProps {
-  isOwnPhoto?: boolean; // When true, renders Screen 63m & 66d (Your photo & Delete option)
+  isOwnPhoto?: boolean;
   uploaderName?: string;
   uploadTime?: string;
+  photoSource?: ImageSourcePropType;
   onClose: () => void;
-  onOpenInstagramShare?: () => void; // Opens Screen 64
-  onAskToRemove?: () => void; // Opens Screen 67
+  onOpenInstagramShare?: () => void;
+  onAskToRemove?: () => void;
   onDeletePhoto?: () => void;
 }
 
-/**
- * Screen 63: Full-Bleed Photo Viewer (Someone's Photo)
- * Screen 63m: Full-Bleed Photo Viewer (Your Photo)
- * Screen 66: More Options Sheet (Save raw / Ask to remove)
- * Screen 66d: Delete This Photo? Sheet (for your own photo)
- */
 export const Screen63PhotoViewer: React.FC<Screen63PhotoViewerProps> = ({
-  isOwnPhoto: initialIsOwnPhoto = false,
-  uploaderName: initialUploaderName = 'Priya',
-  uploadTime: initialUploadTime = 'TODAY 07:42 AM',
+  isOwnPhoto = false,
+  uploaderName: initialUploaderName = 'Attendee',
+  uploadTime: initialUploadTime = '',
+  photoSource,
   onClose,
   onOpenInstagramShare,
   onAskToRemove,
   onDeletePhoto,
 }) => {
-  const [isOwnPhoto, setIsOwnPhoto] = useState<boolean>(initialIsOwnPhoto);
-  const [moreModalVisible, setMoreModalVisible] = useState<boolean>(false);
-  const [deleteModalVisible, setDeleteModalVisible] = useState<boolean>(false);
+  const [moreModalVisible, setMoreModalVisible] = useState(false);
+  const [deleteModalVisible, setDeleteModalVisible] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
 
   const uploaderName = isOwnPhoto ? 'You' : initialUploaderName;
-  const uploadTime = isOwnPhoto ? 'TODAY 07:55 AM' : initialUploadTime;
+  const subLabel = initialUploadTime || (isOwnPhoto ? 'Uploaded by you' : 'Flash album photo');
 
-  const handleSave = () => {
-    Alert.alert('Saved to Camera Roll', 'Photo saved in full high resolution.');
-  };
+  const resolvedPhoto = photoSource || (isOwnPhoto ? DiscoverPoster1 : DiscoverPoster2);
 
-  const handleMorePress = () => {
-    if (isOwnPhoto) {
-      setDeleteModalVisible(true);
-    } else {
-      setMoreModalVisible(true);
+  const handleSave = async () => {
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 1800);
+    const uri = typeof photoSource === 'object' && photoSource && 'uri' in photoSource
+      ? (photoSource as { uri?: string }).uri
+      : undefined;
+    try {
+      await Share.share({
+        message: uri || `Flash album photo by ${uploaderName} on AltCrew`,
+        ...(uri ? { url: uri } : {}),
+      });
+    } catch {
+      // cancelled
     }
   };
 
-  const handleDeleteConfirmed = () => {
-    setDeleteModalVisible(false);
-    Alert.alert('Photo Deleted', 'Your photo was removed from the Flash Album.');
-    if (onDeletePhoto) onDeletePhoto();
-    else onClose();
+  const handleReport = () => {
+    setMoreModalVisible(false);
+    Alert.alert(
+      'Photo reported',
+      'Thanks for flagging. The host and AltCrew safety team have been notified.'
+    );
   };
 
   return (
-    <View style={styles.container}>
-      {/* Top Floating Header */}
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
+
+      {/* Top Bar */}
       <View style={styles.topBar}>
-        {/* Close Button */}
-        <TouchableOpacity
-          onPress={onClose}
-          style={styles.circleBtn}
-          activeOpacity={0.8}
-          accessibilityLabel="Close"
-        >
-          <Ionicons name="close" size={20} color="#08090C" />
+        <TouchableOpacity style={styles.darkCircleBtn} onPress={onClose} activeOpacity={0.8}>
+          <Ionicons name="close" size={18} color={ONBOARDING_COLORS.textPrimary} />
         </TouchableOpacity>
 
-        {/* Uploader Name & Time */}
-        <View style={styles.uploaderCenterWrap}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={styles.uploaderNameText}>{uploaderName}</Text>
-            {isOwnPhoto && (
-              <View style={styles.youStarBadge}>
-                <Ionicons name="sparkles" size={10} color="#FF6B00" />
-              </View>
-            )}
+        <View style={styles.uploaderPill}>
+          <Image source={WelcomeCollageImg} style={styles.uploaderAvatar} />
+          <View>
+            <Text style={styles.uploaderName}>{uploaderName}</Text>
+            <Text style={styles.uploaderSub}>{subLabel}</Text>
           </View>
-          <Text style={styles.uploadTimeText}>{uploadTime}</Text>
         </View>
 
-        {/* Mode Switcher Pill (Preview Screen 63 vs Screen 63m) */}
-        <TouchableOpacity
-          onPress={() => setIsOwnPhoto(!isOwnPhoto)}
-          style={styles.toggleOwnerPill}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.toggleOwnerPillText}>
-            {isOwnPhoto ? '63m (MINE)' : '63 (OTHER)'}
-          </Text>
-        </TouchableOpacity>
+        <View style={styles.topSpacer} />
       </View>
 
-      {/* Main Full-Bleed Artwork Container */}
-      <View style={styles.artworkContainer}>
-        {!isOwnPhoto ? (
-          /* Screen 63: Runners Silhouette Under Glowing Moon With Stipple Dot Matrix */
-          <Svg width={SCREEN_WIDTH} height={SCREEN_HEIGHT * 0.76} viewBox="0 0 360 520">
-            {/* Dark Midnight Background */}
-            <Rect width="360" height="520" fill="#08090C" />
-
-            {/* Halftone Stipple Dot Matrix Texture in Upper Half */}
-            <G opacity="0.35">
-              {Array.from({ length: 24 }).map((_, r) =>
-                Array.from({ length: 36 }).map((__, c) => {
-                  const cx = c * 10 + 5;
-                  const cy = r * 10 + 5;
-                  const dist = Math.hypot(cx - 270, cy - 190);
-                  const rSize = Math.max(0.6, 2.4 - dist * 0.012);
-                  return <Circle key={`dots-${r}-${c}`} cx={cx} cy={cy} r={rSize} fill="#FFFFFF" />;
-                })
-              )}
-            </G>
-
-            {/* Mountains in Distance */}
-            <Path d="M-20,240 L80,160 L180,240 Z" fill="#14151B" />
-            <Path d="M140,240 L240,150 L340,240 Z" fill="#14151B" />
-
-            {/* Glowing Cream Moon */}
-            <Circle cx="270" cy="190" r="54" fill="#FFF2DC" />
-
-            {/* Stipple Halftone dots on Moon */}
-            <G opacity="0.2">
-              {Array.from({ length: 6 }).map((_, r) =>
-                Array.from({ length: 10 }).map((__, c) => (
-                  <Circle key={`moon-stipple-${r}-${c}`} cx={240 + c * 6} cy={180 + r * 6} r="1.4" fill="#08090C" />
-                ))
-              )}
-            </G>
-
-            {/* Rolling Trail Path */}
-            <Path d="M-20,240 Q180,210 380,240 L380,360 L-20,360 Z" fill="#08090C" />
-
-            {/* Reflected Halftone Dots on Water / Trail */}
-            <G opacity="0.3">
-              {Array.from({ length: 14 }).map((_, r) =>
-                Array.from({ length: 36 }).map((__, c) => (
-                  <Circle key={`trail-dots-${r}-${c}`} cx={c * 10 + 5} cy={270 + r * 10} r="1.2" fill="#FFFFFF" />
-                ))
-              )}
-            </G>
-
-            {/* Runners Silhouette Crossing in Front of Moon */}
-            <G fill="#FFFFFF">
-              {/* Runner 1 */}
-              <Circle cx="225" cy="194" r="5.5" />
-              <Path d="M222,201 L228,214 L224,228" stroke="#FFF" strokeWidth="2.2" />
-              <Path d="M222,205 L215,214" stroke="#FFF" strokeWidth="2" />
-              <Path d="M228,214 L236,227" stroke="#FFF" strokeWidth="2.2" />
-
-              {/* Runner 2 (Lead) */}
-              <Circle cx="288" cy="184" r="6" />
-              <Path d="M284,192 L293,208 L290,224" stroke="#FFF" strokeWidth="2.4" />
-              <Path d="M282,194 L272,203" stroke="#FFF" strokeWidth="2" />
-              <Path d="M293,208 L304,223" stroke="#FFF" strokeWidth="2.4" />
-            </G>
-          </Svg>
-        ) : (
-          /* Screen 63m: Pink Background Celebration Stick Runner Duo */
-          <Svg width={SCREEN_WIDTH} height={SCREEN_HEIGHT * 0.76} viewBox="0 0 360 520">
-            {/* Vibrant Pink Background */}
-            <Rect width="360" height="520" fill="#FFA1B2" />
-
-            {/* Ground Line */}
-            <Line x1="40" y1="360" x2="320" y2="360" stroke="#08090C" strokeWidth="3" />
-
-            {/* Stick Runner 1 (Celebrating with hands behind head) */}
-            <Circle cx="150" cy="210" r="14" stroke="#08090C" strokeWidth="3.5" fill="none" />
-            {/* Sunglasses */}
-            <Rect x="141" y="206" width="8" height="6" rx="2" fill="#08090C" />
-            <Rect x="151" y="206" width="8" height="6" rx="2" fill="#08090C" />
-            <Line x1="149" y1="209" x2="151" y2="209" stroke="#08090C" strokeWidth="2" />
-            {/* Body */}
-            <Line x1="150" y1="224" x2="150" y2="295" stroke="#08090C" strokeWidth="4" />
-            {/* Arms raised up */}
-            <Path d="M150,240 L135,215 L145,195" stroke="#08090C" strokeWidth="3.5" fill="none" />
-            <Path d="M150,240 L165,215 L155,195" stroke="#08090C" strokeWidth="3.5" fill="none" />
-            {/* Legs spread */}
-            <Line x1="150" y1="295" x2="128" y2="360" stroke="#08090C" strokeWidth="4" />
-            <Line x1="150" y1="295" x2="172" y2="360" stroke="#08090C" strokeWidth="4" />
-
-            {/* Stick Runner 2 (Runner with running cap stretching leg) */}
-            <Circle cx="240" cy="215" r="14" stroke="#08090C" strokeWidth="3.5" fill="none" />
-            {/* Running Cap Visor */}
-            <Path d="M228,208 L260,208 L266,211" stroke="#08090C" strokeWidth="4" fill="none" />
-            {/* Eyes & Smile */}
-            <Circle cx="236" cy="215" r="1.5" fill="#08090C" />
-            <Circle cx="244" cy="215" r="1.5" fill="#08090C" />
-            <Path d="M236,221 Q240,224 244,221" stroke="#08090C" strokeWidth="1.5" fill="none" />
-            {/* Body */}
-            <Line x1="240" y1="229" x2="240" y2="300" stroke="#08090C" strokeWidth="4" />
-            {/* Arms */}
-            <Path d="M240,245 L224,260 L234,285" stroke="#08090C" strokeWidth="3.5" fill="none" />
-            <Path d="M240,245 L260,250 L275,235" stroke="#08090C" strokeWidth="3.5" fill="none" />
-            {/* Leg standing & leg stretched */}
-            <Line x1="240" y1="300" x2="240" y2="360" stroke="#08090C" strokeWidth="4" />
-            <Path d="M240,300 L226,330 L240,345" stroke="#08090C" strokeWidth="3.5" fill="none" />
-
-            {/* Sparkle lines */}
-            <Path d="M108,190 L118,195 M108,205 L118,200" stroke="#08090C" strokeWidth="2.5" />
-            <Path d="M280,195 L290,190 M280,205 L290,210" stroke="#08090C" strokeWidth="2.5" />
-          </Svg>
-        )}
+      {/* Main Photo Stage */}
+      <View style={styles.photoStage}>
+        <Image source={resolvedPhoto} style={styles.mainImage} resizeMode="cover" />
       </View>
 
-      {/* Floating Bottom Action Buttons: Save | Instagram | More */}
-      <View style={styles.bottomBar}>
-        {/* 1. Save Button */}
-        <TouchableOpacity
-          onPress={handleSave}
-          style={styles.actionBtnWrap}
-          activeOpacity={0.8}
-        >
-          <View style={styles.actionCircleCream}>
-            <Ionicons name="arrow-down" size={20} color="#08090C" />
-          </View>
-          <Text style={styles.actionLabelText}>Save</Text>
+      {/* Bottom 3 Action Tiles */}
+      <View style={styles.bottomActionsRow}>
+        <TouchableOpacity style={styles.actionTile} onPress={handleSave} activeOpacity={0.82}>
+          <Ionicons
+            name={savedNotice ? 'bookmark' : 'bookmark-outline'}
+            size={19}
+            color={ONBOARDING_COLORS.textPrimary}
+          />
+          <Text style={styles.actionTileLabel}>{savedNotice ? 'Saved' : 'Save'}</Text>
         </TouchableOpacity>
 
-        {/* 2. Instagram Button */}
         <TouchableOpacity
+          style={styles.actionTile}
+          onPress={onOpenInstagramShare}
+          activeOpacity={0.82}
+        >
+          <Ionicons name="logo-instagram" size={19} color={ONBOARDING_COLORS.textPrimary} />
+          <Text style={styles.actionTileLabel}>Instagram</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.actionTile}
           onPress={() => {
-            if (onOpenInstagramShare) onOpenInstagramShare();
-            else Alert.alert('Instagram', 'Opening Instagram Story template');
+            if (isOwnPhoto) setDeleteModalVisible(true);
+            else setMoreModalVisible(true);
           }}
-          style={styles.actionBtnWrap}
-          activeOpacity={0.8}
+          activeOpacity={0.82}
         >
-          <View style={styles.actionCircleOrange}>
-            <Ionicons name="logo-instagram" size={22} color="#08090C" />
-          </View>
-          <Text style={styles.actionLabelText}>Instagram</Text>
-        </TouchableOpacity>
-
-        {/* 3. More Button */}
-        <TouchableOpacity
-          onPress={handleMorePress}
-          style={styles.actionBtnWrap}
-          activeOpacity={0.8}
-        >
-          <View style={styles.actionCircleCream}>
-            <Ionicons name="ellipsis-horizontal" size={20} color="#08090C" />
-          </View>
-          <Text style={styles.actionLabelText}>More</Text>
+          <Ionicons name="ellipsis-horizontal" size={19} color={ONBOARDING_COLORS.textPrimary} />
+          <Text style={styles.actionTileLabel}>More</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Screen 66: More Options Modal Sheet (Someone else's photo) */}
+      {/* Screen 66: More Sheet (Someone else's photo) */}
       <Modal
         visible={moreModalVisible}
-        transparent={true}
+        transparent
         animationType="slide"
         onRequestClose={() => setMoreModalVisible(false)}
       >
-        <TouchableOpacity
-          style={styles.modalBackdrop}
-          activeOpacity={1}
-          onPress={() => setMoreModalVisible(false)}
-        >
-          <TouchableOpacity
-            style={styles.sheetContainer}
-            activeOpacity={1}
-            onPress={(e) => e.stopPropagation()}
-          >
-            {/* Sheet Handle */}
-            <View style={styles.sheetHandle} />
-
-            {/* Sheet Header: THIS PHOTO */}
-            <View style={styles.sheetHeaderRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={styles.sheetHeaderBlack}>THIS </Text>
-                <Text style={styles.sheetHeaderOrange}>PHOTO</Text>
-              </View>
+        <View style={styles.sheetOverlay}>
+          <Pressable style={{ flex: 1 }} onPress={() => setMoreModalVisible(false)} />
+          <View style={styles.stoneSheet}>
+            <View style={styles.dragHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>This photo</Text>
+              <TouchableOpacity
+                style={styles.sheetCloseBtn}
+                onPress={() => setMoreModalVisible(false)}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="close" size={18} color="#111214" />
+              </TouchableOpacity>
             </View>
 
-            {/* Options Card */}
-            <View style={styles.sheetCardBox}>
-              {/* Option 1: Save in full resolution */}
+            <View style={styles.sheetCard}>
               <TouchableOpacity
-                onPress={() => {
-                  setMoreModalVisible(false);
-                  handleSave();
-                }}
-                style={styles.sheetOptionRow}
-                activeOpacity={0.7}
-              >
-                <View style={styles.optionCircleIcon}>
-                  <Ionicons name="arrow-down" size={17} color="#FFF2DC" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.optionTitleText}>Save in full resolution</Text>
-                  <Text style={styles.optionSubText}>High quality raw file</Text>
-                </View>
-              </TouchableOpacity>
-
-              {/* Option 2: Request this photo removed */}
-              <TouchableOpacity
+                style={styles.sheetRow}
                 onPress={() => {
                   setMoreModalVisible(false);
                   if (onAskToRemove) onAskToRemove();
                 }}
-                style={[styles.sheetOptionRow, { borderBottomWidth: 0 }]}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
               >
-                <View style={styles.optionCircleIcon}>
-                  <Ionicons name="person-remove-outline" size={17} color="#FFF2DC" />
+                <Ionicons name="flag-outline" size={18} color="#111214" />
+                <View style={styles.sheetRowTextCol}>
+                  <Text style={styles.sheetRowTitle}>Ask the host to remove it</Text>
+                  <Text style={styles.sheetRowSub}>{uploaderName} won't see who asked</Text>
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.optionTitleText}>Request this photo removed</Text>
-                  <Text style={styles.optionSubText}>I'm in this photo and want it removed</Text>
+                <Ionicons name="chevron-forward" size={16} color="#8E8E89" />
+              </TouchableOpacity>
+
+              <View style={styles.sheetDivider} />
+
+              <TouchableOpacity style={styles.sheetRow} onPress={handleReport} activeOpacity={0.75}>
+                <Ionicons name="warning-outline" size={18} color="#B82E26" />
+                <View style={styles.sheetRowTextCol}>
+                  <Text style={styles.sheetRowDanger}>Report this photo</Text>
+                  <Text style={styles.sheetRowSub}>Something unsafe or not okay</Text>
                 </View>
+                <Ionicons name="chevron-forward" size={16} color="#8E8E89" />
               </TouchableOpacity>
             </View>
 
-            {/* Privacy note */}
-            <Text style={styles.privacyNoteText}>
-              Flash Album keeps everyone's privacy. If you appear in a photo you can ask the host to remove it immediately.
+            <Text style={styles.sheetFootnote}>
+              Only the host can remove someone else's photo.
             </Text>
 
-            {/* Cancel Button */}
             <TouchableOpacity
+              style={styles.sheetCancelWrap}
               onPress={() => setMoreModalVisible(false)}
-              style={styles.cancelBtn}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
             >
-              <Text style={styles.cancelBtnText}>Cancel</Text>
+              <Text style={styles.sheetCancelText}>Cancel</Text>
             </TouchableOpacity>
-          </TouchableOpacity>
-        </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
 
-      {/* Screen 66d: Delete This Photo? Modal Sheet (Your own photo) */}
+      {/* Screen 66d: Delete Your Own Photo Modal */}
       <Modal
         visible={deleteModalVisible}
-        transparent={true}
-        animationType="slide"
+        transparent
+        animationType="fade"
         onRequestClose={() => setDeleteModalVisible(false)}
       >
-        <TouchableOpacity
-          style={styles.modalBackdrop}
-          activeOpacity={1}
-          onPress={() => setDeleteModalVisible(false)}
-        >
-          <TouchableOpacity
-            style={styles.sheetContainer}
-            activeOpacity={1}
-            onPress={(e) => e.stopPropagation()}
-          >
-            {/* Sheet Handle */}
-            <View style={styles.sheetHandle} />
-
-            {/* Header: DELETE THIS PHOTO? + Close X */}
-            <View style={styles.sheetHeaderRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={styles.sheetHeaderBlack}>DELETE THIS </Text>
-                <Text style={styles.sheetHeaderOrange}>PHOTO?</Text>
-              </View>
-
-              <TouchableOpacity
-                onPress={() => setDeleteModalVisible(false)}
-                style={styles.sheetCloseBtn}
-                activeOpacity={0.7}
-              >
-                <Ionicons name="close" size={18} color="#FFF2DC" />
-              </TouchableOpacity>
+        <View style={styles.deleteOverlay}>
+          <View style={styles.deleteDialogCard}>
+            <View style={styles.deleteIconCircle}>
+              <Ionicons name="trash-outline" size={20} color="#111214" />
             </View>
 
-            {/* Warning Text */}
-            <Text style={styles.deleteWarningText}>
-              It leaves the album for everyone. People who already saved it will keep their copy.
+            <Text style={styles.deleteTitle}>Delete this photo?</Text>
+            <Text style={styles.deleteSubtitle}>
+              It leaves the album for everyone. People who already saved it keep their copy.
             </Text>
 
-            {/* Button 1: DELETE FOR EVERYONE (Red Pill) */}
             <TouchableOpacity
-              onPress={handleDeleteConfirmed}
               style={styles.deleteRedBtn}
+              onPress={() => {
+                setDeleteModalVisible(false);
+                if (onDeletePhoto) onDeletePhoto();
+                else onClose();
+              }}
               activeOpacity={0.88}
             >
-              <Text style={styles.deleteRedBtnText}>DELETE FOR EVERYONE</Text>
+              <Text style={styles.deleteRedText}>Delete for everyone</Text>
             </TouchableOpacity>
 
-            {/* Button 2: Keep it */}
             <TouchableOpacity
+              style={styles.keepItWrap}
               onPress={() => setDeleteModalVisible(false)}
-              style={styles.keepItBtn}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
             >
-              <Text style={styles.keepItBtnText}>Keep it</Text>
+              <Text style={styles.keepItText}>Keep it</Text>
             </TouchableOpacity>
-          </TouchableOpacity>
-        </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: '#08090C',
+    backgroundColor: ONBOARDING_COLORS.bg,
+    justifyContent: 'space-between',
   },
   topBar: {
-    position: 'absolute',
-    top: 52,
-    left: 16,
-    right: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    zIndex: 10,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 10,
   },
-  circleBtn: {
+  darkCircleBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: '#FFF2DC',
+    backgroundColor: ONBOARDING_COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    alignItems: 'center',
     justifyContent: 'center',
+  },
+  uploaderPill: {
+    flexDirection: 'row',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 4,
-  },
-  uploaderCenterWrap: {
-    alignItems: 'center',
-  },
-  uploaderNameText: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 16,
-    color: '#FFF2DC',
-    letterSpacing: 0.6,
-  },
-  youStarBadge: {
-    marginLeft: 4,
-  },
-  uploadTimeText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 10.5,
-    color: '#8E8E93',
-    letterSpacing: 0.3,
-    marginTop: 1,
-  },
-  toggleOwnerPill: {
+    gap: 8,
+    backgroundColor: ONBOARDING_COLORS.surface,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 12,
-    backgroundColor: 'rgba(20, 21, 25, 0.85)',
-    borderWidth: 1,
-    borderColor: '#333338',
   },
-  toggleOwnerPillText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 9.5,
-    color: '#FFF2DC',
+  uploaderAvatar: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
   },
-  artworkContainer: {
+  uploaderName: {
+    color: ONBOARDING_COLORS.textPrimary,
+    fontSize: 12,
+    fontFamily: ONBOARDING_FONTS.bold,
+  },
+  uploaderSub: {
+    color: ONBOARDING_COLORS.textSecondary,
+    fontSize: 10.5,
+    fontFamily: ONBOARDING_FONTS.regular,
+  },
+  topSpacer: {
+    width: 38,
+  },
+  photoStage: {
     flex: 1,
     justifyContent: 'center',
-    alignItems: 'center',
+    marginVertical: 6,
   },
-  bottomBar: {
-    position: 'absolute',
-    bottom: 34,
-    left: 0,
-    right: 0,
+  mainImage: {
+    width: '100%',
+    height: '100%',
+  },
+  bottomActionsRow: {
     flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 22,
+  },
+  actionTile: {
+    flex: 1,
+    height: 62,
+    backgroundColor: ONBOARDING_COLORS.surface,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    borderRadius: 16,
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: 40,
-    alignItems: 'center',
+    gap: 4,
   },
-  actionBtnWrap: {
-    alignItems: 'center',
-  },
-  actionCircleCream: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: '#FFF2DC',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 4,
-  },
-  actionCircleOrange: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: '#FF6B00',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 4,
-  },
-  actionLabelText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 11,
-    color: '#FFF2DC',
-    marginTop: 6,
-    letterSpacing: 0.3,
+  actionTileLabel: {
+    color: ONBOARDING_COLORS.textPrimary,
+    fontSize: 12,
+    fontFamily: ONBOARDING_FONTS.medium,
   },
 
-  // Modal Bottom Sheets
-  modalBackdrop: {
+  // Screen 66 Stone Sheet
+  sheetOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    backgroundColor: 'rgba(0,0,0,0.52)',
     justifyContent: 'flex-end',
   },
-  sheetContainer: {
-    backgroundColor: '#FFF2DC',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 36,
+  stoneSheet: {
+    backgroundColor: SHEET_STONE_BG,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 24,
   },
-  sheetHandle: {
-    width: 38,
+  dragHandle: {
+    width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#D1C7B7',
+    backgroundColor: '#B8B8B3',
     alignSelf: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
-  sheetHeaderRow: {
+  sheetHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    justifyContent: 'space-between',
+    marginBottom: 14,
   },
-  sheetHeaderBlack: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 22,
-    color: '#08090C',
-    letterSpacing: 0.4,
-  },
-  sheetHeaderOrange: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 22,
-    color: '#FF6B00',
-    letterSpacing: 0.4,
+  sheetTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 24,
+    color: '#111214',
   },
   sheetCloseBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#08090C',
-    justifyContent: 'center',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  sheetCardBox: {
-    backgroundColor: '#F8F1E5',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#E8DEC9',
+  sheetCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
     overflow: 'hidden',
-    marginBottom: 16,
   },
-  sheetOptionRow: {
+  sheetRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E8DEC9',
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    gap: 12,
   },
-  optionCircleIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#08090C',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
+  sheetRowTextCol: {
+    flex: 1,
   },
-  optionTitleText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 13,
-    color: '#08090C',
-    marginBottom: 2,
+  sheetRowTitle: {
+    fontSize: 14.5,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  optionSubText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 10.5,
-    color: '#777777',
+  sheetRowDanger: {
+    fontSize: 14.5,
+    color: '#B82E26',
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  privacyNoteText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 11,
-    color: '#777777',
-    lineHeight: 15,
-    textAlign: 'center',
-    marginBottom: 18,
-    paddingHorizontal: 8,
+  sheetRowSub: {
+    fontSize: 12,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 1,
   },
-  cancelBtn: {
-    alignItems: 'center',
-    paddingVertical: 10,
+  sheetDivider: {
+    height: 1,
+    backgroundColor: '#EFEFEA',
+    marginLeft: 46,
   },
-  cancelBtnText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 12.5,
-    color: '#08090C',
+  sheetFootnote: {
+    fontSize: 12,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    marginTop: 14,
+  },
+  sheetCancelWrap: {
+    marginTop: 16,
+    alignSelf: 'center',
+  },
+  sheetCancelText: {
+    fontSize: 14,
+    color: '#111214',
+    fontFamily: ONBOARDING_FONTS.bold,
+    textDecorationLine: 'underline',
   },
 
-  // Delete Sheet Specific
-  deleteWarningText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 12,
-    color: '#555555',
-    lineHeight: 16,
+  // Screen 66d Delete Dialog
+  deleteOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.68)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  deleteDialogCard: {
+    width: '100%',
+    backgroundColor: SHEET_STONE_BG,
+    borderRadius: 24,
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+    alignItems: 'center',
+  },
+  deleteIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  deleteTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 24,
+    color: '#111214',
+    textAlign: 'center',
+  },
+  deleteSubtitle: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#7A7A76',
+    fontFamily: ONBOARDING_FONTS.regular,
+    textAlign: 'center',
+    marginTop: 6,
     marginBottom: 20,
   },
   deleteRedBtn: {
     width: '100%',
     height: 48,
-    backgroundColor: '#EF4444',
     borderRadius: 24,
-    justifyContent: 'center',
+    backgroundColor: '#B32B23',
     alignItems: 'center',
-    marginBottom: 10,
+    justifyContent: 'center',
   },
-  deleteRedBtnText: {
-    fontFamily: 'Anton_400Regular',
-    fontSize: 14,
+  deleteRedText: {
     color: '#FFFFFF',
-    letterSpacing: 0.6,
+    fontSize: 14.5,
+    fontFamily: ONBOARDING_FONTS.bold,
   },
-  keepItBtn: {
-    width: '100%',
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1.2,
-    borderColor: '#08090C',
-    justifyContent: 'center',
-    alignItems: 'center',
+  keepItWrap: {
+    marginTop: 14,
   },
-  keepItBtnText: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 12,
-    color: '#08090C',
+  keepItText: {
+    color: '#111214',
+    fontSize: 13.5,
+    fontFamily: ONBOARDING_FONTS.bold,
+    textDecorationLine: 'underline',
   },
 });

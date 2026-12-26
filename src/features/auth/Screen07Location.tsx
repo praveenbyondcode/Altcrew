@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -10,353 +10,376 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
+  Image,
 } from 'react-native';
-import Svg, {
-  Rect,
-  Circle,
-  Path,
-  Line,
-  G,
-} from 'react-native-svg';
+import Svg, { Rect, Circle, Path, Line, G } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
-import * as Location from 'expo-location';
 import {
-  colors,
-  fonts,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import { Button } from '../../components/headliner';
+  ONBOARDING_FONTS,
+} from './AuthOnboardingHeader';
+import { useDelayedFocus } from './OnboardingMotion';
+import { googleMapsService, PlaceSuggestion } from '../../services/googleMapsService';
+import { locationService } from '../../services/locationService';
+
+const MiniPoster1 = require('../../../assets/discover_poster_1.jpg');
+const MiniPoster2 = require('../../../assets/discover_poster_2.jpg');
+const MiniPoster3 = require('../../../assets/discover_poster_3.jpg');
 
 export interface Screen07LocationProps {
+  userAvatarUrl?: string | null;
+  eventCount?: number;
   onBack: () => void;
   onNotNow: () => void;
-  onComplete: (locationData: { city: string; area: string; latitude: number; longitude: number }) => void;
+  onComplete: (locationData: {
+    city: string;
+    area: string;
+    latitude: number;
+    longitude: number;
+    radiusKm?: number;
+  }) => void;
 }
 
 const POPULAR_AREAS = [
-  { name: 'Beach Road', tag: 'Central', lat: 13.0827, lng: 80.2707 },
-  { name: 'Beach Road North', tag: 'Central', lat: 13.0900, lng: 80.2750 },
-  { name: 'Beach Road Market', tag: 'East', lat: 13.0780, lng: 80.2800 },
-  { name: 'Koramangala', tag: '5.2km away', lat: 12.9352, lng: 77.6245 },
-  { name: 'Indiranagar', tag: '7.1km away', lat: 12.9784, lng: 77.6408 },
-  { name: 'Cubbon Park', tag: '3.4km away', lat: 12.9763, lng: 77.5929 },
+  { name: 'Beach Road', subtitle: 'Visakhapatnam 530003', city: 'Visakhapatnam', lat: 17.7176, lng: 83.3292 },
+  { name: 'Koramangala', subtitle: 'Bengaluru 560034', city: 'Bengaluru', lat: 12.9352, lng: 77.6245 },
+  { name: 'Indiranagar', subtitle: 'Bengaluru 560038', city: 'Bengaluru', lat: 12.9784, lng: 77.6408 },
+  { name: 'Cubbon Park', subtitle: 'Bengaluru 560001', city: 'Bengaluru', lat: 12.9763, lng: 77.5929 },
+  { name: 'Banjara Hills', subtitle: 'Hyderabad 500034', city: 'Hyderabad', lat: 17.4156, lng: 78.4347 },
+  { name: 'Marina Beach', subtitle: 'Chennai 600005', city: 'Chennai', lat: 13.0500, lng: 80.2824 },
 ];
 
+const RADIUS_OPTIONS = [5, 10, 25] as const;
+
 export const Screen07Location: React.FC<Screen07LocationProps> = ({
+  userAvatarUrl,
+  eventCount = 12,
   onBack,
   onNotNow,
   onComplete,
 }) => {
-  const [mode, setMode] = useState<'prompt' | 'picker'>('prompt');
+  const [mode, setMode] = useState<'prompt' | 'radius' | 'picker'>('prompt');
+  const [radiusKm, setRadiusKm] = useState<number>(10);
+  const [pickedLocation, setPickedLocation] = useState<{
+    city: string;
+    area: string;
+    latitude: number;
+    longitude: number;
+  }>({
+    city: 'Bengaluru',
+    area: 'Indiranagar',
+    latitude: 12.9784,
+    longitude: 77.6408,
+  });
+
   const [searchQuery, setSearchQuery] = useState('');
+  const [liveSuggestions, setLiveSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [isSearchingPlaces, setIsSearchingPlaces] = useState(false);
   const [isDetectingGps, setIsDetectingGps] = useState(false);
-  const [detectedLocationName, setDetectedLocationName] = useState<string | null>(null);
+  const searchInputRef = useRef<any>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reqIdRef = useRef(0);
+  useDelayedFocus(searchInputRef, 220, mode === 'picker');
+
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    const trimmed = searchQuery.trim();
+    if (mode !== 'picker' || trimmed.length < 2) {
+      setLiveSuggestions([]);
+      setIsSearchingPlaces(false);
+      return;
+    }
+    setIsSearchingPlaces(true);
+    const reqId = ++reqIdRef.current;
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const results = await googleMapsService.searchPlaces(trimmed);
+        if (reqId === reqIdRef.current) {
+          setLiveSuggestions(results.slice(0, 6));
+        }
+      } catch {
+        if (reqId === reqIdRef.current) {
+          setLiveSuggestions([]);
+        }
+      } finally {
+        if (reqId === reqIdRef.current) {
+          setIsSearchingPlaces(false);
+        }
+      }
+    }, 260);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, [searchQuery, mode]);
 
   const handleAllowLocation = async () => {
     setIsDetectingGps(true);
-    let coords = { latitude: 12.9716, longitude: 77.5946 };
-    let city = 'Bengaluru';
-    let area = 'Current Location';
-
     try {
-      // 1. Request GPS permission via expo-location
-      let hasPermission = false;
-      try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        hasPermission = status === 'granted';
-      } catch (permErr) {
-        console.log('[GPS] Permission notice:', permErr);
+      const loc = await locationService.getCurrentLocation();
+      const hasValidCoords =
+        !!loc.coordinates &&
+        (Math.abs(loc.coordinates.latitude) > 0.001 ||
+          Math.abs(loc.coordinates.longitude) > 0.001);
+
+      if (!loc.isCurrentLocation || loc.address === 'Location unavailable' || !hasValidCoords || !loc.coordinates) {
+        Alert.alert(
+          'Location access unavailable',
+          'Please pick your neighborhood below so we can show events near you.'
+        );
+        setMode('picker');
+        return;
       }
 
-      if (hasPermission) {
-        try {
-          const loc = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          });
-          coords = {
-            latitude: loc.coords.latitude,
-            longitude: loc.coords.longitude,
-          };
-        } catch (posErr) {
-          console.log('[GPS] getCurrentPosition notice:', posErr);
-        }
-      } else if (typeof navigator !== 'undefined' && navigator.geolocation) {
-        // 2. Fallback to Web Geolocation API for browser environments
-        try {
-          const browserPos = await new Promise<GeolocationPosition>((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(resolve, reject, {
-              enableHighAccuracy: true,
-              timeout: 6000,
-              maximumAge: 10000,
-            });
-          });
-          coords = {
-            latitude: browserPos.coords.latitude,
-            longitude: browserPos.coords.longitude,
-          };
-        } catch (webGeoErr) {
-          console.log('[GPS] Web geolocation notice:', webGeoErr);
-        }
-      }
-
-      // 3. Reverse Geocode coords to get actual city and area
-      try {
-        const reverseResults = await Location.reverseGeocodeAsync({
-          latitude: coords.latitude,
-          longitude: coords.longitude,
-        });
-        if (reverseResults && reverseResults.length > 0) {
-          const res = reverseResults[0];
-          city = res.city || res.region || res.subregion || 'Nearby City';
-          area = res.district || res.name || res.street || res.subregion || 'Nearby';
-        }
-      } catch (revErr) {
-        console.log('[GPS] Reverse geocoding notice:', revErr);
-      }
-
-      setDetectedLocationName(`${area}, ${city}`);
-      onComplete({
-        city,
-        area,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
+      setPickedLocation({
+        city: loc.city || 'Nearby',
+        area: loc.neighborhood || loc.address || 'Current location',
+        latitude: loc.coordinates.latitude,
+        longitude: loc.coordinates.longitude,
       });
-    } catch (err: any) {
-      console.log('[GPS] General fallback notice:', err);
-      onComplete({
-        city: 'Bengaluru',
-        area: 'Koramangala',
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-      });
+      setMode('radius');
+    } catch {
+      Alert.alert('Location error', 'Could not read GPS location. Please choose your area manually.');
+      setMode('picker');
     } finally {
       setIsDetectingGps(false);
     }
   };
 
-  const handleSelectArea = (area: typeof POPULAR_AREAS[0]) => {
-    onComplete({
-      city: 'Bengaluru',
-      area: area.name,
-      latitude: area.lat,
-      longitude: area.lng,
+  const handleSelectSuggestion = async (item: PlaceSuggestion) => {
+    const queryText = item.description || item.mainText || '';
+    try {
+      const geo = await googleMapsService.geocodeAddress(queryText);
+      if (geo) {
+        setPickedLocation({
+          city: item.secondaryText || geo.formattedAddress || item.mainText || 'Selected area',
+          area: item.mainText || geo.formattedAddress || 'Selected area',
+          latitude: geo.latitude,
+          longitude: geo.longitude,
+        });
+        setMode('radius');
+        return;
+      }
+    } catch {}
+    setPickedLocation({
+      city: item.secondaryText || item.mainText || 'Selected area',
+      area: item.mainText || 'Selected area',
+      latitude: 12.9716,
+      longitude: 77.5946,
     });
+    setMode('radius');
   };
 
-  const filteredAreas = POPULAR_AREAS.filter((a) =>
-    a.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    a.tag.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const ringRadius = radiusKm === 5 ? 64 : radiusKm === 10 ? 96 : 132;
+
+  if (mode === 'picker') {
+    const q = searchQuery.trim().toLowerCase();
+    const filteredPopular = q
+      ? POPULAR_AREAS.filter(
+          (a) => a.name.toLowerCase().includes(q) || a.city.toLowerCase().includes(q)
+        )
+      : POPULAR_AREAS;
+
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar barStyle="light-content" />
+        <View style={styles.pickerHeader}>
+          <TouchableOpacity onPress={() => setMode('prompt')} style={styles.circleBtn}>
+            <Ionicons name="chevron-back" size={20} color="#FFFFFF" />
+          </TouchableOpacity>
+          <Text style={styles.pickerTitle}>Your area</Text>
+          <View style={{ width: 40 }} />
+        </View>
+
+        <View style={styles.searchWrap}>
+          <Ionicons name="search" size={16} color="#8E929B" style={{ marginRight: 8 }} />
+          <TextInput
+            ref={searchInputRef}
+            style={styles.searchInput}
+            placeholder="Search neighborhood or city"
+            placeholderTextColor="#5F6470"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          {isSearchingPlaces && <ActivityIndicator size="small" color="#FFFFFF" />}
+        </View>
+
+        <ScrollView contentContainerStyle={styles.pickerList} keyboardShouldPersistTaps="handled">
+          {liveSuggestions.map((s) => (
+            <TouchableOpacity
+              key={s.placeId}
+              style={styles.placeRow}
+              onPress={() => void handleSelectSuggestion(s)}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="location-outline" size={18} color="#8E929B" />
+              <View style={styles.flexOne}>
+                <Text style={styles.placeMain}>{s.mainText}</Text>
+                {s.secondaryText ? (
+                  <Text style={styles.placeSub}>{s.secondaryText}</Text>
+                ) : null}
+              </View>
+            </TouchableOpacity>
+          ))}
+
+          {liveSuggestions.length === 0 &&
+            filteredPopular.map((area) => (
+              <TouchableOpacity
+                key={area.name}
+                style={styles.placeRow}
+                onPress={() => {
+                  setPickedLocation({
+                    city: area.city,
+                    area: area.name,
+                    latitude: area.lat,
+                    longitude: area.lng,
+                  });
+                  setMode('radius');
+                }}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="location-outline" size={18} color="#8E929B" />
+                <View style={styles.flexOne}>
+                  <Text style={styles.placeMain}>{area.name}</Text>
+                  <Text style={styles.placeSub}>{area.subtitle}</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
-      <View style={styles.container}>
-        {/* Top Header */}
-        <View style={styles.topBar}>
-          <TouchableOpacity
-            onPress={mode === 'picker' ? () => setMode('prompt') : onBack}
-            style={styles.backBtnCircle}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-          >
-            <Text style={styles.backBtnArrow}>‹</Text>
-          </TouchableOpacity>
+      <StatusBar barStyle="light-content" />
 
-          {mode === 'prompt' && (
-            <TouchableOpacity onPress={onNotNow} activeOpacity={0.8}>
-              <Text style={styles.notNowText}>Not now</Text>
-            </TouchableOpacity>
+      {/* Top Bar */}
+      <View style={styles.topBar}>
+        <TouchableOpacity onPress={onBack} style={styles.circleBtn} activeOpacity={0.82}>
+          <Ionicons name="chevron-back" size={20} color="#FFFFFF" />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={onNotNow} activeOpacity={0.75}>
+          <Text style={styles.notNowText}>Not now</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Stylized Dark SVG Map Canvas */}
+      <View style={styles.mapCanvas}>
+        <Svg width="100%" height="100%" viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice">
+          <Rect x="0" y="0" width="360" height="320" fill="#0E1014" />
+          {/* Soft green park patch */}
+          <Path d="M 35 60 Q 100 35 128 88 Q 112 135 55 120 Z" fill="#162920" opacity={0.85} />
+          {/* Road grid */}
+          <G stroke="#1C2029" strokeWidth="2.5">
+            <Line x1="0" y1="84" x2="360" y2="112" />
+            <Line x1="0" y1="196" x2="360" y2="174" />
+            <Line x1="92" y1="0" x2="118" y2="320" />
+            <Line x1="252" y1="0" x2="226" y2="320" />
+          </G>
+          {/* Outer subtle ring */}
+          <Circle
+            cx="180"
+            cy="160"
+            r={ringRadius}
+            fill="rgba(110, 231, 183, 0.08)"
+            stroke="rgba(110, 231, 183, 0.45)"
+            strokeWidth="1.5"
+          />
+          <Circle
+            cx="180"
+            cy="160"
+            r={Math.round(ringRadius * 0.55)}
+            fill="none"
+            stroke="rgba(255, 255, 255, 0.09)"
+            strokeWidth="1"
+          />
+        </Svg>
+
+        {/* Floating Mini Event Posters */}
+        <Image source={MiniPoster1} style={[styles.miniPoster, { top: 48, left: 46 }]} />
+        <Image source={MiniPoster2} style={[styles.miniPoster, { top: 58, right: 52 }]} />
+        <Image source={MiniPoster3} style={[styles.miniPoster, { bottom: 52, left: 76 }]} />
+
+        {/* Center User Avatar Ring */}
+        <View style={styles.centerAvatarRing}>
+          {userAvatarUrl ? (
+            <Image source={{ uri: userAvatarUrl }} style={styles.centerAvatarImg} />
+          ) : (
+            <Ionicons name="person" size={20} color="#0A0A0B" />
           )}
         </View>
+      </View>
 
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          bounces={false}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          {mode === 'prompt' ? (
-            /* ======================================================== */
-            /* Screen 07: FIND EVENTS NEAR YOU                          */
-            /* ======================================================== */
-            <View style={styles.contentWrap}>
-              {/* Headline */}
-              <View style={styles.titleContainer}>
-                <Text style={styles.titleCream}>FIND EVENTS</Text>
-                <Text style={styles.titleOrange}>NEAR YOU</Text>
-              </View>
+      {/* Bottom Sheet Area */}
+      <View style={styles.bottomArea}>
+        {mode === 'prompt' ? (
+          <>
+            <Text style={styles.title}>See what&apos;s on near you</Text>
+            <Text style={styles.subtitle}>
+              Find runs, workouts, and community sessions happening around your neighborhood.
+            </Text>
 
-              {/* Subtitle */}
-              <Text style={styles.subtitle}>
-                We use your location to sort events by distance. We never share it to anyone.
-              </Text>
+            <TouchableOpacity
+              onPress={handleAllowLocation}
+              disabled={isDetectingGps}
+              activeOpacity={0.88}
+              style={styles.whitePillBtn}
+            >
+              {isDetectingGps ? (
+                <ActivityIndicator color="#0A0A0B" size="small" />
+              ) : (
+                <Text style={styles.whitePillText}>Use my location</Text>
+              )}
+            </TouchableOpacity>
 
-              {/* Map Graphic Illustration with Live GPS Indicator */}
-              <View style={styles.mapCard}>
-                {/* Live GPS Status Pill Badge */}
-                <View style={styles.gpsBadge}>
-                  <Ionicons
-                    name={isDetectingGps ? 'sync' : 'navigate'}
-                    size={13}
-                    color={colors.orange}
-                    style={{ marginRight: 5 }}
-                  />
-                  <Text style={styles.gpsBadgeText}>
-                    {isDetectingGps
-                      ? 'ACQUIRING GPS LOCK...'
-                      : detectedLocationName
-                      ? `📍 GPS: ${detectedLocationName}`
-                      : '📍 LIVE GPS ACTIVE'}
-                  </Text>
-                </View>
+            <TouchableOpacity
+              onPress={() => setMode('picker')}
+              activeOpacity={0.85}
+              style={styles.darkOutlinedBtn}
+            >
+              <Text style={styles.darkOutlinedText}>Type my area instead</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <>
+            <Text style={styles.title}>
+              {eventCount} events within {radiusKm} km
+            </Text>
+            <Text style={styles.subtitle}>
+              You&apos;re near {pickedLocation.area}. How far would you go?
+            </Text>
 
-                <Svg width="100%" height={210} viewBox="0 0 350 210">
-                  {/* Cream background */}
-                  <Rect width="350" height="210" fill={colors.cream} />
-
-                  {/* Grid Lines */}
-                  <G stroke="#E6DDC8" strokeWidth="1">
-                    <Line x1="70" y1="0" x2="70" y2="210" />
-                    <Line x1="140" y1="0" x2="140" y2="210" />
-                    <Line x1="210" y1="0" x2="210" y2="210" />
-                    <Line x1="280" y1="0" x2="280" y2="210" />
-                    <Line x1="0" y1="52" x2="350" y2="52" />
-                    <Line x1="0" y1="105" x2="350" y2="105" />
-                    <Line x1="0" y1="157" x2="350" y2="157" />
-                  </G>
-
-                  {/* Green Park Block */}
-                  <Rect x="215" y="32" width="55" height="42" rx="8" fill="#2DB56A" />
-
-                  {/* Blue Wavy River */}
-                  <Path
-                    d="M 0 130 C 80 130, 120 160, 200 135 C 260 115, 300 120, 350 110"
-                    fill="none"
-                    stroke="#2447F5"
-                    strokeWidth="4"
-                    strokeLinecap="round"
-                  />
-
-                  {/* Diagonal Black Road */}
-                  <Line x1="45" y1="20" x2="155" y2="195" stroke={colors.black} strokeWidth="3.5" strokeLinecap="round" />
-
-                  {/* Black Event Dots */}
-                  <Circle cx="108" cy="74" r="4.5" fill={colors.black} />
-                  <Circle cx="240" cy="98" r="4.5" fill={colors.black} />
-                  <Circle cx="284" cy="145" r="4.5" fill={colors.black} />
-
-                  {/* User Location Radar Pulse & GPS Location Pin (Orange Dot) */}
-                  <Circle cx="175" cy="100" r={isDetectingGps ? 26 : 18} fill="rgba(242, 107, 29, 0.2)" />
-                  <Circle cx="175" cy="100" r={isDetectingGps ? 17 : 12} fill="rgba(242, 107, 29, 0.35)" />
-                  <Circle cx="175" cy="100" r={8} fill={colors.orange} stroke={colors.black} strokeWidth="2.5" />
-                  <Circle cx="175" cy="100" r={2.5} fill="#FFFFFF" />
-                </Svg>
-              </View>
-
-              {/* Bottom Spacer */}
-              <View style={styles.bottomSpacer} />
-
-              {/* Buttons Stack */}
-              <View style={styles.buttonsStack}>
-                <Button
-                  title={isDetectingGps ? 'ACQUIRING GPS LOCATION...' : 'ALLOW LOCATION →'}
-                  variant="cream"
-                  onPress={handleAllowLocation}
-                  disabled={isDetectingGps}
-                  size="lg"
-                />
-
-                <TouchableOpacity
-                  onPress={() => setMode('picker')}
-                  activeOpacity={0.85}
-                  style={styles.areaPickerBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Type in my area instead"
-                >
-                  <Text style={styles.areaPickerBtnText}>Type in my area instead</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          ) : (
-            /* ======================================================== */
-            /* Screen 07b: WHERE DO YOU USUALLY GO?                    */
-            /* ======================================================== */
-            <View style={styles.contentWrap}>
-              {/* Headline */}
-              <View style={styles.titleContainer}>
-                <Text style={styles.titleCream}>WHERE DO YOU</Text>
-                <Text style={styles.titleOrange}>USUALLY GO?</Text>
-              </View>
-
-              {/* Section Subtitle */}
-              <Text style={styles.pickerSectionLabel}>PICK ONE OR TYPE IN</Text>
-
-              {/* Search Bar Pill */}
-              <View style={styles.searchBarContainer}>
-                <Ionicons name="search" size={20} color={colors.black} style={{ marginRight: 10 }} />
-                <TextInput
-                  style={styles.searchInput}
-                  placeholder="Search neighbourhood or area"
-                  placeholderTextColor="#746D5F"
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  autoFocus
-                />
-              </View>
-
-              {/* Popular Area List Card */}
-              <View style={styles.areaListCard}>
-                {/* 1-Tap Live GPS Location option */}
-                <TouchableOpacity
-                  onPress={handleAllowLocation}
-                  activeOpacity={0.7}
-                  style={[styles.areaRow, styles.gpsRow]}
-                >
-                  <View style={styles.gpsPinCircle}>
-                    {isDetectingGps ? (
-                      <ActivityIndicator size="small" color={colors.cream} />
-                    ) : (
-                      <Ionicons name="navigate" size={17} color={colors.cream} />
-                    )}
-                  </View>
-                  <View style={styles.areaTextCol}>
-                    <Text style={styles.gpsActionText}>
-                      {isDetectingGps ? 'Acquiring GPS...' : 'Use Current GPS Location'}
+            <View style={styles.radiusRow}>
+              {RADIUS_OPTIONS.map((km) => {
+                const active = radiusKm === km;
+                return (
+                  <TouchableOpacity
+                    key={km}
+                    onPress={() => setRadiusKm(km)}
+                    activeOpacity={0.85}
+                    style={[styles.radiusPill, active && styles.radiusPillActive]}
+                  >
+                    <Text style={[styles.radiusText, active && styles.radiusTextActive]}>
+                      {km} km
                     </Text>
-                    <Text style={styles.gpsSubText}>Auto-detect using device GPS coordinates</Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={colors.orange} />
-                </TouchableOpacity>
-                <View style={styles.areaDivider} />
-
-                {filteredAreas.map((area, idx) => (
-                  <React.Fragment key={area.name}>
-                    <TouchableOpacity
-                      onPress={() => handleSelectArea(area)}
-                      activeOpacity={0.7}
-                      style={styles.areaRow}
-                    >
-                      <View style={styles.areaPinCircle}>
-                        <Ionicons name="location-sharp" size={15} color={colors.cream} />
-                      </View>
-                      <View style={styles.areaTextCol}>
-                        <Text style={styles.areaNameText}>{area.name}</Text>
-                        <Text style={styles.areaTagText}>{area.tag}</Text>
-                      </View>
-                      <Ionicons name="chevron-forward" size={18} color={colors.black} />
-                    </TouchableOpacity>
-                    {idx < filteredAreas.length - 1 && <View style={styles.areaDivider} />}
-                  </React.Fragment>
-                ))}
-              </View>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
-          )}
-        </ScrollView>
+
+            <TouchableOpacity
+              onPress={() =>
+                onComplete({
+                  ...pickedLocation,
+                  radiusKm,
+                })
+              }
+              activeOpacity={0.88}
+              style={styles.whitePillBtn}
+            >
+              <Text style={styles.whitePillText}>Show me events</Text>
+            </TouchableOpacity>
+          </>
+        )}
       </View>
     </SafeAreaView>
   );
@@ -365,217 +388,197 @@ export const Screen07Location: React.FC<Screen07LocationProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: '#0A0A0B',
   },
-  container: {
+  flexOne: {
     flex: 1,
-    backgroundColor: colors.black,
   },
   topBar: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: spacing.gutter,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
     paddingTop: 12,
-    paddingBottom: 16,
+    paddingBottom: 10,
   },
-  backBtnCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.cream,
+  circleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#15171C',
+    borderWidth: 1,
+    borderColor: '#242730',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: borders.ink,
-    borderColor: colors.black,
-  },
-  backBtnArrow: {
-    fontFamily: fonts.text700,
-    fontSize: 28,
-    color: colors.black,
-    marginTop: -2,
   },
   notNowText: {
-    ...typography.meta,
-    color: colors.dimOnBlack,
+    fontFamily: ONBOARDING_FONTS.semibold,
     fontSize: 14,
-    fontFamily: fonts.text600,
+    color: '#8E929B',
   },
-  scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 28,
-  },
-  contentWrap: {
+  mapCanvas: {
     flex: 1,
+    marginHorizontal: 16,
+    borderRadius: 24,
+    overflow: 'hidden',
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#1F232C',
   },
-  titleContainer: {
-    marginBottom: 8,
+  miniPoster: {
+    position: 'absolute',
+    width: 40,
+    height: 48,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
   },
-  titleCream: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 44,
-    color: colors.cream,
-    textTransform: 'uppercase',
+  centerAvatarRing: {
+    position: 'absolute',
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 3,
+    borderColor: '#6EE7B7',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
-  titleOrange: {
-    fontFamily: fonts.display,
-    fontSize: 44,
-    lineHeight: 44,
-    color: colors.orange,
-    textTransform: 'uppercase',
+  centerAvatarImg: {
+    width: '100%',
+    height: '100%',
+  },
+  bottomArea: {
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 24,
+  },
+  title: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 30,
+    lineHeight: 34,
+    color: '#FFFFFF',
+    marginBottom: 6,
   },
   subtitle: {
-    ...typography.body,
-    color: colors.mutedOnBlack,
-    marginBottom: 24,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#8E929B',
+    marginBottom: 18,
   },
-  mapCard: {
-    width: '100%',
-    height: 210,
-    borderRadius: radius.card,
-    overflow: 'hidden',
-    borderWidth: borders.ink,
-    borderColor: colors.cream,
-    marginBottom: 20,
+  radiusRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 18,
   },
-  bottomSpacer: {
+  radiusPill: {
     flex: 1,
-    minHeight: 30,
-  },
-  buttonsStack: {
-    gap: 12,
-    paddingTop: 12,
-  },
-  areaPickerBtn: {
-    width: '100%',
-    height: 52,
-    borderRadius: radius.pill,
-    backgroundColor: 'transparent',
-    borderWidth: borders.ink,
-    borderColor: colors.cream,
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: '#15171C',
+    borderWidth: 1,
+    borderColor: '#262A34',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  areaPickerBtnText: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    letterSpacing: 0.5,
-    color: colors.cream,
+  radiusPillActive: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
   },
-  // Picker Mode Styles
-  pickerSectionLabel: {
-    fontFamily: fonts.display,
-    fontSize: 13,
-    letterSpacing: 0.8,
-    color: colors.cream,
-    marginBottom: 10,
-    textTransform: 'uppercase',
+  radiusText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14,
+    color: '#FFFFFF',
   },
-  searchBarContainer: {
+  radiusTextActive: {
+    color: '#0A0A0B',
+  },
+  whitePillBtn: {
+    width: '100%',
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  whitePillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: '#0A0A0B',
+  },
+  darkOutlinedBtn: {
+    width: '100%',
+    height: 52,
+    borderRadius: 999,
+    backgroundColor: '#13151A',
+    borderWidth: 1,
+    borderColor: '#262A34',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 10,
+  },
+  darkOutlinedText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 14.5,
+    color: '#FFFFFF',
+  },
+  pickerHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.cream,
-    borderRadius: radius.pill,
-    borderWidth: borders.ink,
-    borderColor: colors.black,
-    height: 52,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 14,
+  },
+  pickerTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 22,
+    color: '#FFFFFF',
+  },
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#15171C',
+    borderWidth: 1,
+    borderColor: '#242730',
+    borderRadius: 999,
+    height: 46,
+    marginHorizontal: 20,
     paddingHorizontal: 16,
-    marginBottom: 18,
+    marginBottom: 12,
   },
   searchInput: {
     flex: 1,
-    fontFamily: fonts.text600,
-    fontSize: 16,
-    color: colors.black,
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 14.5,
+    color: '#FFFFFF',
     padding: 0,
   },
-  areaListCard: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.card,
-    borderWidth: borders.ink,
-    borderColor: colors.black,
-    overflow: 'hidden',
+  pickerList: {
+    paddingHorizontal: 20,
+    paddingBottom: 24,
   },
-  areaRow: {
+  placeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
+    gap: 12,
     paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#181A20',
   },
-  areaPinCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.black,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
+  placeMain: {
+    fontFamily: ONBOARDING_FONTS.semibold,
+    fontSize: 15,
+    color: '#FFFFFF',
   },
-  areaTextCol: {
-    flex: 1,
-  },
-  areaNameText: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    letterSpacing: 0.5,
-    color: colors.black,
-  },
-  areaTagText: {
-    ...typography.meta,
-    fontSize: 12,
-    color: '#746D5F',
-    marginTop: 1,
-  },
-  areaDivider: {
-    height: 1,
-    backgroundColor: 'rgba(0,0,0,0.1)',
-    marginHorizontal: 16,
-  },
-  gpsBadge: {
-    position: 'absolute',
-    top: 12,
-    left: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.78)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 246, 227, 0.25)',
-    zIndex: 10,
-  },
-  gpsBadgeText: {
-    fontFamily: fonts.text700,
-    fontSize: 10,
-    letterSpacing: 0.6,
-    color: colors.cream,
-    textTransform: 'uppercase',
-  },
-  gpsRow: {
-    backgroundColor: '#FFF2DF',
-  },
-  gpsPinCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.orange,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  gpsActionText: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    letterSpacing: 0.5,
-    color: colors.orange,
-  },
-  gpsSubText: {
-    ...typography.meta,
-    fontSize: 12,
-    color: '#8A583B',
-    marginTop: 1,
+  placeSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12.5,
+    color: '#8E929B',
+    marginTop: 2,
   },
 });

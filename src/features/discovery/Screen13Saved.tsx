@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,152 +7,166 @@ import {
   TouchableOpacity,
   SafeAreaView,
   StatusBar,
+  Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, fonts, spacing, radius, borders } from '../../theme/headliner';
 import { AltEvent } from '../../types';
+import { useApp } from '../../store/AppContext';
+import { resolveEventCoverSource } from '../../services/apiClient';
+import { ONBOARDING_COLORS, ONBOARDING_FONTS } from '../auth/AuthOnboardingHeader';
+
+const DefaultPosterImg = require('../../../assets/runner_sunrise_bg.jpg');
 
 interface Screen13SavedProps {
   onBack: () => void;
   onSelectEvent: (event: Partial<AltEvent>) => void;
+  initialSaved?: SavedEventItem[];
 }
 
 interface SavedEventItem {
   id: string;
   title: string;
-  community: string;
+  dateTime: string;
+  crewMeta: string;
   location: string;
-  priceDisplay: string;
+  community: string;
   isSaved: boolean;
-  dateStr?: string;
-  badge?: string;
+  coverImage?: string;
+  coverTheme?: string;
+  fullEvent?: AltEvent;
 }
 
 export const Screen13Saved: React.FC<Screen13SavedProps> = ({
   onBack,
   onSelectEvent,
+  initialSaved = [],
 }) => {
-  const [savedList, setSavedList] = useState<SavedEventItem[]>([
-    {
-      id: 'saved-1',
-      title: 'SUNDAY SUNRISE 10K',
-      community: 'Stride Collective',
-      location: 'Church Road',
-      priceDisplay: '₹299',
-      isSaved: true,
-      badge: 'POPULAR',
-    },
-    {
-      id: 'saved-2',
-      title: 'RIDGE TREK 12K',
-      community: 'Mountain Tribe',
-      location: 'Nandi Hills',
-      priceDisplay: '₹349',
-      isSaved: true,
-    },
-    {
-      id: 'saved-3',
-      title: 'SUNSET YOGA',
-      community: 'Inner Peace',
-      location: 'Cubbon Park',
-      priceDisplay: 'Free',
-      isSaved: true,
-    },
-    {
-      id: 'saved-4',
-      title: 'NIGHT RIDE 25K',
-      community: 'Pedal Club',
-      location: '100 Ft Road',
-      priceDisplay: '₹199',
-      isSaved: true,
-    },
-  ]);
+  const { savedEvents, events, toggleSaveEvent } = useApp();
 
-  const toggleSave = (id: string) => {
-    setSavedList((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, isSaved: !item.isSaved } : item
-      )
-    );
+  const savedList = useMemo<SavedEventItem[]>(() => {
+    if (savedEvents.length > 0) {
+      return savedEvents.map((saved) => {
+        const live = events.find((e) => e.id === saved.id) || saved;
+        const dateTime = [live.dateDisplay || live.date, live.time]
+          .filter(Boolean)
+          .join(', ') || 'Date TBA';
+        const crewMeta = [
+          live.communityName,
+          typeof live.attendeeCount === 'number' ? `${live.attendeeCount} going` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        return {
+          id: live.id,
+          title: live.title || 'Event',
+          dateTime,
+          crewMeta: crewMeta || live.activity || 'Crew session',
+          location: live.meetingPoint || live.locationCity || '',
+          community: live.communityName || '',
+          isSaved: true,
+          coverImage: live.coverImage,
+          coverTheme: live.coverPageSettings?.coverTheme,
+          fullEvent: live,
+        };
+      });
+    }
+    return initialSaved;
+  }, [savedEvents, events, initialSaved]);
+
+  const toggleSave = (item: SavedEventItem) => {
+    toggleSaveEvent(item.fullEvent || item.id).catch(() => {});
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="light-content" />
       <View style={styles.container}>
-        {/* Top Back Row */}
-        <View style={styles.topRow}>
+        {/* Top Header Row */}
+        <View style={styles.headerRow}>
           <TouchableOpacity
             onPress={onBack}
-            style={styles.backButton}
+            style={styles.backCircle}
             activeOpacity={0.8}
             accessibilityRole="button"
             accessibilityLabel="Back"
           >
-            <Ionicons name="chevron-back" size={20} color={colors.cream} />
+            <Ionicons name="chevron-back" size={20} color={ONBOARDING_COLORS.textPrimary} />
           </TouchableOpacity>
+          <Text style={styles.headerTitle}>Saved</Text>
+          <View style={styles.headerSpacer} />
         </View>
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {/* Headline: SAVED (Orange display font) */}
-          <Text style={styles.titleOrange}>SAVED</Text>
-
-          {/* Subtitle - Exact copy from Figma screenshot 13 */}
+          <Text style={styles.pageTitle}>Saved events</Text>
           <Text style={styles.subtitle}>
-            Events you tapped save on. We remind you a day before data is near.
+            We remind you a day before tickets run out.
           </Text>
 
-          {/* Saved Events List */}
-          <View style={styles.cardList}>
-            {savedList.map((item) => (
-              <TouchableOpacity
-                key={item.id}
-                onPress={() =>
-                  onSelectEvent({
-                    id: item.id,
-                    title: item.title,
-                    communityName: item.community,
-                    meetingPoint: item.location,
-                  })
-                }
-                activeOpacity={0.85}
-                style={styles.eventCard}
-              >
-                {/* Thumbnail Icon Box */}
-                <View style={styles.thumbBox}>
-                  <Ionicons name="image-outline" size={24} color="#666666" />
-                </View>
-
-                {/* Event Details */}
-                <View style={styles.eventInfo}>
-                  <Text style={styles.eventTitle} numberOfLines={1}>
-                    {item.title}
-                  </Text>
-                  <Text style={styles.eventMeta} numberOfLines={1}>
-                    {item.community} · {item.location}
-                  </Text>
-                  <Text style={styles.eventPrice}>{item.priceDisplay}</Text>
-                </View>
-
-                {/* Bookmark Button */}
+          <View style={styles.cardGroup}>
+            {savedList.length === 0 ? (
+              <View style={[styles.eventRow, { justifyContent: 'center', paddingVertical: 28 }]}>
+                <Text style={styles.eventDate}>No saved events yet</Text>
+              </View>
+            ) : (
+              savedList.map((item, idx) => (
+              <React.Fragment key={item.id}>
                 <TouchableOpacity
-                  onPress={() => toggleSave(item.id)}
-                  style={styles.bookmarkTouch}
-                  activeOpacity={0.7}
-                  accessibilityRole="button"
-                  accessibilityLabel="Save event"
+                  onPress={() =>
+                    onSelectEvent(
+                      item.fullEvent || {
+                        id: item.id,
+                        title: item.title,
+                        communityName: item.community,
+                        meetingPoint: item.location,
+                      }
+                    )
+                  }
+                  activeOpacity={0.82}
+                  style={styles.eventRow}
                 >
-                  <Ionicons
-                    name={item.isSaved ? 'bookmark' : 'bookmark-outline'}
-                    size={22}
-                    color={item.isSaved ? colors.orange : colors.cream}
+                  <Image
+                    source={resolveEventCoverSource(
+                      item.coverImage,
+                      DefaultPosterImg,
+                      item.coverTheme
+                    )}
+                    style={styles.thumbImg}
+                    resizeMode="cover"
                   />
+
+                  <View style={styles.eventInfo}>
+                    <Text style={styles.eventTitle} numberOfLines={1}>
+                      {item.title}
+                    </Text>
+                    <Text style={styles.eventDate} numberOfLines={1}>
+                      {item.dateTime}
+                    </Text>
+                    <Text style={styles.eventCrew} numberOfLines={1}>
+                      {item.crewMeta}
+                    </Text>
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={() => toggleSave(item)}
+                    style={styles.heartBtn}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove saved event"
+                  >
+                    <Ionicons
+                      name={item.isSaved ? 'bookmark' : 'bookmark-outline'}
+                      size={20}
+                      color={item.isSaved ? '#5AE082' : ONBOARDING_COLORS.textMuted}
+                    />
+                  </TouchableOpacity>
                 </TouchableOpacity>
-              </TouchableOpacity>
-            ))}
+                {idx < savedList.length - 1 && <View style={styles.rowDivider} />}
+              </React.Fragment>
+            ))
+            )}
           </View>
         </ScrollView>
       </View>
@@ -163,94 +177,102 @@ export const Screen13Saved: React.FC<Screen13SavedProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: ONBOARDING_COLORS.bg,
   },
-  topRow: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
-    paddingBottom: 4,
-  },
-  backButton: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.pill,
-    backgroundColor: '#1C1C1E',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#2C2C2E',
-  },
-  scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
-    paddingBottom: 100,
-  },
-  titleOrange: {
-    fontFamily: fonts.display,
-    fontSize: 52,
-    lineHeight: 50,
-    color: colors.orange,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontFamily: fonts.text400,
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.mutedOnBlack,
-    marginBottom: 24,
-  },
-  cardList: {
-    gap: 12,
-  },
-  eventCard: {
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#121316',
-    borderRadius: radius.card,
-    borderWidth: borders.ink,
-    borderColor: '#24262E',
-    padding: 12,
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 14,
   },
-  thumbBox: {
-    width: 60,
-    height: 60,
-    borderRadius: radius.miniPoster,
-    backgroundColor: '#1C1E24',
+  backCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: ONBOARDING_COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerTitle: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15,
+    color: ONBOARDING_COLORS.textPrimary,
+  },
+  headerSpacer: {
+    width: 40,
+  },
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 110,
+  },
+  pageTitle: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: ONBOARDING_COLORS.textPrimary,
+    marginBottom: 6,
+  },
+  subtitle: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 13.5,
+    color: ONBOARDING_COLORS.textSecondary,
+    marginBottom: 20,
+  },
+  cardGroup: {
+    backgroundColor: ONBOARDING_COLORS.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: ONBOARDING_COLORS.border,
+    overflow: 'hidden',
+  },
+  eventRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 13,
+  },
+  thumbImg: {
+    width: 54,
+    height: 54,
+    borderRadius: 10,
+    backgroundColor: '#1E2028',
     marginRight: 12,
   },
   eventInfo: {
     flex: 1,
+    marginRight: 8,
   },
   eventTitle: {
-    fontFamily: fonts.display,
-    fontSize: 19,
-    lineHeight: 21,
-    color: colors.cream,
-    textTransform: 'uppercase',
-    letterSpacing: 0.3,
-    marginBottom: 3,
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
+    color: ONBOARDING_COLORS.textPrimary,
+    marginBottom: 2,
   },
-  eventMeta: {
-    fontFamily: fonts.text400,
-    fontSize: 13,
-    color: colors.dimOnBlack,
-    marginBottom: 4,
+  eventDate: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: ONBOARDING_COLORS.textSecondary,
+    marginBottom: 1,
   },
-  eventPrice: {
-    fontFamily: fonts.text700,
-    fontSize: 13,
-    color: colors.orange,
+  eventCrew: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 11.5,
+    color: ONBOARDING_COLORS.textMuted,
   },
-  bookmarkTouch: {
+  heartBtn: {
     padding: 8,
-    marginLeft: 6,
+  },
+  rowDivider: {
+    height: 1,
+    backgroundColor: '#22242C',
+    marginHorizontal: 13,
   },
 });

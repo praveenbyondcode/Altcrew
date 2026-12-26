@@ -10,17 +10,8 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  colors,
-  typography,
-  spacing,
-  radius,
-  borders,
-} from '../../theme/headliner';
-import {
-  StepHeader,
-  Ribbon,
-} from '../../components/headliner';
+import { ONBOARDING_FONTS } from '../../features/auth/AuthOnboardingHeader';
+import { STONE_BG, StoneProgressHeader } from '../../features/tickets/BookingConfirmationViews';
 
 export interface HostMembershipPriceScreenProps {
   initialPrice?: number;
@@ -35,35 +26,36 @@ export interface HostMembershipPriceScreenProps {
 }
 
 export const HostMembershipPriceScreen: React.FC<HostMembershipPriceScreenProps> = ({
-  initialPrice = 499,
-  initialYearlyPrice = 4990,
+  initialPrice = 0,
+  initialYearlyPrice = 0,
   initialCycle = 'MONTHLY',
   onBack,
   onNext,
 }) => {
-  const [cycle, setCycle] = useState<'MONTHLY' | 'YEARLY'>(initialCycle);
-  const [price, setPrice] = useState<number>(initialPrice);
-  const [yearlyPrice, setYearlyPrice] = useState<number>(initialYearlyPrice);
+  const [cycle, setCycle] = useState<'MONTHLY' | 'YEARLY'>(initialCycle || 'MONTHLY');
+  const [price, setPrice] = useState<number>(initialPrice || 0);
+  const [yearlyPrice, setYearlyPrice] = useState<number>(initialYearlyPrice || 0);
+  const [offerYearlyOpt, setOfferYearlyOpt] = useState<boolean>(false);
 
-  const hostPayout = Math.round(price * 0.92);
+  const activeAmount = cycle === 'MONTHLY' ? price : yearlyPrice;
+  const hostPayout = Math.round(activeAmount * 0.92);
 
-  const handlePriceChange = (text: string) => {
+  const handleAmountChange = (text: string) => {
     const numeric = parseInt(text.replace(/[^0-9]/g, ''), 10) || 0;
-    setPrice(numeric);
-    setYearlyPrice(numeric * 10);
+    if (cycle === 'MONTHLY') {
+      setPrice(numeric);
+      setYearlyPrice(numeric * 10);
+    } else {
+      setYearlyPrice(numeric);
+      setPrice(Math.round(numeric / 10));
+    }
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.black} />
+      <StatusBar barStyle="dark-content" />
       <View style={styles.container}>
-        {/* Step 2/3 Header */}
-        <StepHeader
-          currentStep={2}
-          totalSteps={3}
-          onBack={onBack}
-          icon="back"
-        />
+        <StoneProgressHeader step={2} totalSteps={3} onBack={onBack} />
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -71,126 +63,86 @@ export const HostMembershipPriceScreen: React.FC<HostMembershipPriceScreenProps>
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Main Title */}
-          <View style={styles.headlineContainer}>
-            <Text style={styles.titleCream}>SET THE </Text>
-            <Text style={styles.titleOrange}>PRICE</Text>
+          <Text style={styles.heading}>Set the price</Text>
+
+          {/* Monthly / Yearly Toggle */}
+          <View style={styles.segmentedWrap}>
+            {(['MONTHLY', 'YEARLY'] as const).map((item) => {
+              const active = cycle === item;
+              return (
+                <TouchableOpacity
+                  key={item}
+                  onPress={() => setCycle(item)}
+                  activeOpacity={0.85}
+                  style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                >
+                  <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                    {item === 'MONTHLY' ? 'Monthly' : 'Yearly'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
-          {/* Billing Cycle Toggle Pills (MONTHLY / YEARLY) */}
-          <View style={styles.cycleToggleRow}>
-            <TouchableOpacity
-              onPress={() => setCycle('MONTHLY')}
-              activeOpacity={0.85}
-              style={[
-                styles.cyclePill,
-                cycle === 'MONTHLY' ? styles.cyclePillActive : styles.cyclePillInactive,
-              ]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: cycle === 'MONTHLY' }}
-            >
-              <Text
-                style={[
-                  styles.cycleText,
-                  cycle === 'MONTHLY' ? styles.cycleTextActive : styles.cycleTextInactive,
-                ]}
-              >
-                MONTHLY
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setCycle('YEARLY')}
-              activeOpacity={0.85}
-              style={[
-                styles.cyclePill,
-                cycle === 'YEARLY' ? styles.cyclePillActive : styles.cyclePillInactive,
-              ]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: cycle === 'YEARLY' }}
-            >
-              <Text
-                style={[
-                  styles.cycleText,
-                  cycle === 'YEARLY' ? styles.cycleTextActive : styles.cycleTextInactive,
-                ]}
-              >
-                YEARLY
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Large Price Display Row */}
-          <View style={styles.priceContainer}>
-            <View style={styles.priceRow}>
-              <Text style={styles.rupeeSymbol}>₹</Text>
-              <Text style={styles.priceAmount}>{price}</Text>
-              <Text style={styles.perMonthText}>a month</Text>
-            </View>
-
-            {/* Payout Notice */}
-            <Text style={styles.payoutNotice}>
-              You get ₹{hostPayout} per member a month. altcrew keeps 8%.
-            </Text>
-          </View>
-
-          {/* Yearly Price Card with Pink 'SAVE 2 MONTHS' Ribbon */}
-          <View style={styles.yearlyCard}>
-            <View style={styles.ribbonWrapper}>
-              <Ribbon
-                text="SAVE 2 MONTHS"
-                color="#FF9BB2"
-                textColor={colors.black}
-                width={134}
-                height={26}
-                rotation="-8deg"
+          {/* Hero Price Card */}
+          <View style={styles.priceHeroCard}>
+            <View style={styles.priceInputRow}>
+              <Text style={styles.rupeeSign}>₹</Text>
+              <TextInput
+                style={styles.priceInput}
+                value={String(activeAmount || '')}
+                onChangeText={handleAmountChange}
+                keyboardType="numeric"
+                maxLength={5}
+                placeholder="0"
+                placeholderTextColor="#9A9994"
               />
             </View>
-
-            <View style={styles.yearlyLeftCol}>
-              <Text style={styles.yearlyTitle}>Yearly price</Text>
-              <Text style={styles.yearlySubtitle}>
-                We set this for you. Tap to change.
-              </Text>
-            </View>
-
-            <Text style={styles.yearlyAmount}>
-              ₹{yearlyPrice.toLocaleString('en-IN')}
+            <Text style={styles.payoutSub}>
+              {cycle === 'MONTHLY' ? 'a month' : 'a year'}. You get ₹
+              {hostPayout.toLocaleString('en-IN')} per member. altcrew keeps 8%
             </Text>
           </View>
 
-          {/* Benefit Checkmarks */}
-          <View style={styles.benefitsSection}>
-            <View style={styles.benefitRow}>
-              <View style={styles.checkCircle}>
-                <Ionicons name="checkmark" size={14} color={colors.black} />
-              </View>
-              <Text style={styles.benefitText}>
-                Members cancel anytime from their profile.
+          {/* Secondary Yearly Option Card */}
+          <TouchableOpacity
+            onPress={() => setOfferYearlyOpt((prev) => !prev)}
+            activeOpacity={0.86}
+            style={styles.yearlyCard}
+          >
+            <View style={styles.yearlyCopy}>
+              <Text style={styles.yearlyTitle}>
+                {cycle === 'MONTHLY'
+                  ? `Yearly at ₹${yearlyPrice.toLocaleString('en-IN')}`
+                  : `Monthly at ₹${price.toLocaleString('en-IN')}`}
+              </Text>
+              <Text style={styles.yearlySub}>
+                Save 2 months. We set this for you. Tap to change
               </Text>
             </View>
+            <View style={[styles.radioCircle, offerYearlyOpt && styles.radioCircleActive]}>
+              {offerYearlyOpt && <Ionicons name="checkmark" size={13} color="#FFFFFF" />}
+            </View>
+          </TouchableOpacity>
 
-            <View style={styles.benefitRow}>
-              <View style={styles.checkCircle}>
-                <Ionicons name="checkmark" size={14} color={colors.black} />
-              </View>
-              <Text style={styles.benefitText}>
-                Money comes to your bank with your ticket money.
-              </Text>
-            </View>
-          </View>
+          <Text style={styles.footerCaption}>
+            Members cancel anytime from their profile. Money comes to your bank with your ticket money.
+          </Text>
         </ScrollView>
 
-        {/* Bottom CTA Button */}
-        <View style={styles.bottomSection}>
+        <View style={styles.bottomBar}>
           <TouchableOpacity
-            onPress={() => onNext({ price, yearlyPrice, cycle })}
-            style={styles.nextBtn}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Next step"
+            onPress={() =>
+              onNext({
+                price: price || 499,
+                yearlyPrice: yearlyPrice || 4990,
+                cycle,
+              })
+            }
+            activeOpacity={0.88}
+            style={styles.blackPillBtn}
           >
-            <Text style={styles.nextBtnText}>NEXT →</Text>
+            <Text style={styles.blackPillText}>Next</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -201,190 +153,142 @@ export const HostMembershipPriceScreen: React.FC<HostMembershipPriceScreenProps>
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: STONE_BG,
   },
   container: {
     flex: 1,
-    backgroundColor: colors.black,
-    maxWidth: 460,
-    width: '100%',
-    alignSelf: 'center',
+    backgroundColor: STONE_BG,
   },
   scrollContent: {
-    paddingHorizontal: spacing.gutter,
-    paddingTop: 8,
+    paddingHorizontal: 20,
+    paddingTop: 14,
     paddingBottom: 24,
   },
-  headlineContainer: {
+  heading: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 32,
+    lineHeight: 36,
+    color: '#111214',
+    marginBottom: 18,
+  },
+  segmentedWrap: {
     flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 24,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    padding: 4,
+    marginBottom: 14,
   },
-  titleCream: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  titleOrange: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 44,
-    lineHeight: 46,
-    color: colors.orange,
-    letterSpacing: 0.5,
-  },
-  cycleToggleRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 28,
-  },
-  cyclePill: {
+  segmentBtn: {
     flex: 1,
-    height: 48,
-    borderRadius: radius.pill,
+    height: 44,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cyclePillActive: {
-    backgroundColor: colors.cream,
+  segmentBtnActive: {
+    backgroundColor: '#0F1012',
   },
-  cyclePillInactive: {
-    backgroundColor: colors.black,
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-  },
-  cycleText: {
-    fontFamily: typography.chip.fontFamily,
+  segmentText: {
+    fontFamily: ONBOARDING_FONTS.semibold,
     fontSize: 14,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
+    color: '#111214',
   },
-  cycleTextActive: {
-    color: colors.black,
-    fontWeight: '700',
+  segmentTextActive: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    color: '#FFFFFF',
   },
-  cycleTextInactive: {
-    color: colors.cream,
-  },
-  priceContainer: {
-    marginBottom: 26,
-  },
-  priceRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    marginBottom: 10,
-  },
-  rupeeSymbol: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 68,
-    lineHeight: 74,
-    color: colors.cream,
-    marginRight: 2,
-  },
-  priceAmount: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 72,
-    lineHeight: 76,
-    color: colors.cream,
-    letterSpacing: 0.5,
-  },
-  perMonthText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 16,
-    color: colors.cream,
-    opacity: 0.9,
-    marginLeft: 8,
-  },
-  payoutNotice: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.cream,
-    opacity: 0.85,
-  },
-  yearlyCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 16,
-    paddingVertical: 18,
+  priceHeroCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    paddingVertical: 22,
     paddingHorizontal: 18,
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  priceInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    position: 'relative',
-    marginTop: 12,
-    marginBottom: 28,
+    justifyContent: 'center',
   },
-  ribbonWrapper: {
-    position: 'absolute',
-    top: -14,
-    right: 12,
-    zIndex: 5,
+  rupeeSign: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 40,
+    color: '#111214',
+    marginRight: 2,
   },
-  yearlyLeftCol: {
+  priceInput: {
+    fontFamily: ONBOARDING_FONTS.heading,
+    fontSize: 40,
+    color: '#111214',
+    padding: 0,
+    minWidth: 74,
+    textAlign: 'center',
+  },
+  payoutSub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    color: '#7A7974',
+    textAlign: 'center',
+    marginTop: 6,
+  },
+  yearlyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    marginBottom: 14,
+  },
+  yearlyCopy: {
     flex: 1,
     paddingRight: 10,
   },
   yearlyTitle: {
-    fontFamily: typography.cardTitle.fontFamily,
-    fontSize: 17,
-    color: colors.black,
-    letterSpacing: 0.3,
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 14.5,
+    color: '#111214',
   },
-  yearlySubtitle: {
-    fontFamily: typography.info.fontFamily,
-    fontSize: 13,
-    color: '#666666',
-    marginTop: 3,
+  yearlySub: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 11.5,
+    color: '#7A7974',
+    marginTop: 2,
   },
-  yearlyAmount: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 34,
-    color: colors.black,
-    letterSpacing: 0.5,
-  },
-  benefitsSection: {
-    gap: 16,
-    marginBottom: 20,
-  },
-  benefitRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  checkCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: colors.cream,
+  radioCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: '#C4C2BA',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  benefitText: {
-    fontFamily: typography.body.fontFamily,
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.cream,
-    flex: 1,
-    opacity: 0.95,
+  radioCircleActive: {
+    backgroundColor: '#0F1012',
+    borderColor: '#0F1012',
   },
-  bottomSection: {
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: 24,
-    paddingTop: 8,
+  footerCaption: {
+    fontFamily: ONBOARDING_FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#7A7974',
   },
-  nextBtn: {
-    backgroundColor: colors.cream,
-    borderRadius: radius.pill,
-    paddingVertical: 16,
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 22,
+  },
+  blackPillBtn: {
+    height: 56,
+    borderRadius: 999,
+    backgroundColor: '#0F1012',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  nextBtnText: {
-    fontFamily: typography.posterMd.fontFamily,
-    fontSize: 18,
-    letterSpacing: 0.8,
-    color: colors.black,
-    textTransform: 'uppercase',
+  blackPillText: {
+    fontFamily: ONBOARDING_FONTS.bold,
+    fontSize: 15.5,
+    color: '#FFFFFF',
   },
 });

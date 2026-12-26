@@ -82,6 +82,20 @@ export const PRESET_ATHLETIC_VENUES: Array<{
 }> = [
   // --- VIZAG ---
   {
+    name: 'Gajuwaka Sports & Park Circle',
+    city: 'Vizag',
+    address: 'Gajuwaka, Visakhapatnam, Andhra Pradesh 530026',
+    coordinates: { latitude: 17.6905, longitude: 83.2098 },
+    discipline: 'Urban Run & Community Meetup',
+  },
+  {
+    name: 'MVP Colony Sector Park',
+    city: 'Vizag',
+    address: 'MVP Colony, Visakhapatnam, Andhra Pradesh 530017',
+    coordinates: { latitude: 17.7410, longitude: 83.3347 },
+    discipline: 'Morning Track & Strides',
+  },
+  {
     name: 'RK Beach Road Promenade (Submarine Museum)',
     city: 'Vizag',
     address: 'RK Beach Road, Pandurangapuram, Visakhapatnam, Andhra Pradesh 530003',
@@ -328,6 +342,42 @@ export const GOOGLE_MAPS_CONFIG = {
   },
 };
 
+const fetchJsonWithTimeout = async (url: string, timeoutMs = 3500): Promise<any> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'Accept-Language': 'en',
+    };
+    if (Platform.OS !== 'web') {
+      headers['User-Agent'] = 'AltCrewApp/1.0';
+    }
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers,
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const normalizeResolvedCity = (rawCity?: string, contextText?: string): string => {
+  const combined = `${rawCity || ''} ${contextText || ''}`.toLowerCase();
+  if (combined.includes('visakhapatnam') || combined.includes('vizag')) return 'Vizag';
+  if (combined.includes('hyderabad')) return 'Hyderabad';
+  if (combined.includes('vijayawada')) return 'Vijayawada';
+  if (combined.includes('bengaluru') || combined.includes('bangalore')) return 'Bengaluru';
+  if (combined.includes('chennai')) return 'Chennai';
+  if (combined.includes('mumbai')) return 'Mumbai';
+  if (combined.includes('new delhi') || combined.includes('delhi')) return 'New Delhi';
+  return (rawCity || '').replace(/\s+district$/i, '').trim();
+};
+
 export const googleMapsService = {
   /**
    * Set or update Google Maps API Key at runtime
@@ -347,9 +397,13 @@ export const googleMapsService = {
    * Get default coordinates for a specific city
    */
   getCityCoordinates(city: string): LocationCoordinates {
-    const meta = CITY_METADATA[city as FocusCity];
-    if (meta) return meta.coordinates;
-    return { latitude: 12.9716, longitude: 77.5946 };
+    const normalized = (city || '').trim().toLowerCase();
+    if (normalized === 'visakhapatnam' || normalized === 'vizag') {
+      return CITY_METADATA.Vizag.coordinates;
+    }
+    const matchedKey = FOCUS_CITIES.find((c) => c.toLowerCase() === normalized);
+    if (matchedKey) return CITY_METADATA[matchedKey].coordinates;
+    return { latitude: 20.5937, longitude: 78.9629 };
   },
 
   /**
@@ -444,17 +498,21 @@ export const googleMapsService = {
   },
 
   /**
-   * Autocomplete places search: dynamically queries real maps + local curated landmarks
+   * Autocomplete places search: dynamically queries real maps (Google / Photon / Nominatim) + curated landmarks
    */
-  async searchPlaces(query: string, city?: string): Promise<PlaceSuggestion[]> {
+  async searchPlaces(
+    query: string,
+    city?: string,
+    biasCoordinates?: LocationCoordinates
+  ): Promise<PlaceSuggestion[]> {
     const trimmed = query.trim();
-    const targetCity = city || 'Hyderabad';
-    const cityCoords = this.getCityCoordinates(targetCity);
+    const targetCity = (city || '').trim();
+    const cityCoords = biasCoordinates || (targetCity ? this.getCityCoordinates(targetCity) : null);
     const apiKey = GOOGLE_MAPS_CONFIG.getApiKey();
 
-    // If query is empty, return top venues for that city
+    // If query is empty and a city is provided, return top curated venues for that city
     if (!trimmed) {
-      const cityVenues = this.getPresetsForCity(targetCity);
+      const cityVenues = targetCity ? this.getPresetsForCity(targetCity) : PRESET_ATHLETIC_VENUES.slice(0, 6);
       return cityVenues.map((m, idx) => ({
         description: `${m.name}, ${m.city}`,
         placeId: `preset_${m.city}_${idx}`,
@@ -466,16 +524,25 @@ export const googleMapsService = {
     }
 
     const suggestions: PlaceSuggestion[] = [];
+    const seenKeys = new Set<string>();
+    const addUnique = (item: PlaceSuggestion) => {
+      const key = `${(item.mainText || item.description).toLowerCase()}::${(item.city || '').toLowerCase()}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        suggestions.push(item);
+      }
+    };
 
-    // 1. Check curated athletic landmarks that actually match the typed text
+    // 1. Check curated athletic landmarks matching the typed text
+    const qLower = trimmed.toLowerCase();
     const matchedPresets = PRESET_ATHLETIC_VENUES.filter(
       (v) =>
-        v.name.toLowerCase().includes(trimmed.toLowerCase()) ||
-        v.address.toLowerCase().includes(trimmed.toLowerCase()) ||
-        v.city.toLowerCase().includes(trimmed.toLowerCase())
+        v.name.toLowerCase().includes(qLower) ||
+        v.address.toLowerCase().includes(qLower) ||
+        v.city.toLowerCase().includes(qLower)
     );
     for (const p of matchedPresets) {
-      suggestions.push({
+      addUnique({
         description: `${p.name}, ${p.city}`,
         placeId: `preset_${p.name.replace(/\s+/g, '_')}`,
         mainText: p.name,
@@ -485,24 +552,27 @@ export const googleMapsService = {
       });
     }
 
-    // 2. Query Google Places API if configured
+    // 2. Query Google Places API if configured (without forcing an unrelated city)
     if (apiKey && trimmed.length >= 2) {
       try {
+        const locationBias = cityCoords
+          ? `&location=${cityCoords.latitude},${cityCoords.longitude}&radius=40000`
+          : '';
         const endpoint = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(
-          `${trimmed}, ${targetCity}`
-        )}&key=${apiKey}&components=country:in&location=${cityCoords.latitude},${cityCoords.longitude}&radius=35000`;
+          trimmed
+        )}&key=${apiKey}&components=country:in${locationBias}`;
 
         const response = await fetch(endpoint);
         const data = await response.json();
 
         if (data.status === 'OK' && data.predictions) {
           for (const p of data.predictions) {
-            suggestions.push({
+            addUnique({
               description: p.description,
               placeId: p.place_id,
               mainText: p.structured_formatting?.main_text || p.description,
-              secondaryText: p.structured_formatting?.secondary_text || targetCity,
-              city: targetCity,
+              secondaryText: p.structured_formatting?.secondary_text || '',
+              city: p.terms?.[p.terms.length - 3]?.value || targetCity || undefined,
             });
           }
         }
@@ -511,53 +581,72 @@ export const googleMapsService = {
       }
     }
 
-    // 3. Real-time Map Geocoding / Place Search (Photon / OpenStreetMap)
+    // 3. Real-time Map Place Search (OpenStreetMap Nominatim India-wide, fast timeout)
     if (trimmed.length >= 2) {
-      try {
-        const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(
-          `${trimmed} ${targetCity}`
-        )}&lat=${cityCoords.latitude}&lon=${cityCoords.longitude}&limit=5`;
-
-        const res = await fetch(photonUrl);
-        const data = await res.json();
-
-        if (data && data.features && data.features.length > 0) {
-          for (const f of data.features) {
-            const props = f.properties || {};
-            const coords = f.geometry?.coordinates;
-            const placeName = props.name || props.street || trimmed;
-            const locality = [props.street, props.district, props.city || targetCity, props.state]
-              .filter(Boolean)
-              .join(', ');
-
-            // Avoid duplicate mainText
-            if (!suggestions.some((s) => s.mainText?.toLowerCase() === placeName.toLowerCase())) {
-              suggestions.push({
-                description: `${placeName}, ${locality}`,
-                placeId: `map_${props.osm_id || Math.random()}`,
-                mainText: placeName,
-                secondaryText: locality || targetCity,
-                coordinates: coords && coords.length >= 2 ? { latitude: coords[1], longitude: coords[0] } : undefined,
-                city: props.city || targetCity,
-              });
-            }
-          }
+      const nomUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=in&limit=6&q=${encodeURIComponent(
+        trimmed
+      )}`;
+      const nomData = await fetchJsonWithTimeout(nomUrl, 3500);
+      if (Array.isArray(nomData)) {
+        for (const item of nomData) {
+          const addr = item.address || {};
+          const mainText =
+            item.name ||
+            addr.suburb ||
+            addr.neighbourhood ||
+            addr.town ||
+            addr.city ||
+            String(item.display_name || '').split(',')[0] ||
+            trimmed;
+          const rawDistrictOrCity = addr.city || addr.town || addr.state_district || addr.county || '';
+          const resolvedCity = normalizeResolvedCity(rawDistrictOrCity, item.display_name);
+          const secondary = [addr.suburb || addr.neighbourhood, addr.city || addr.state_district, addr.state]
+            .filter(Boolean)
+            .join(', ');
+          const lat = parseFloat(item.lat);
+          const lon = parseFloat(item.lon);
+          addUnique({
+            description: item.display_name || `${mainText}, ${secondary}`,
+            placeId: `nom_${item.place_id}`,
+            mainText,
+            secondaryText: secondary || item.display_name || 'India',
+            coordinates: !Number.isNaN(lat) && !Number.isNaN(lon) ? { latitude: lat, longitude: lon } : undefined,
+            city: resolvedCity || undefined,
+          });
         }
-      } catch (e) {
-        console.log('[GoogleMaps] Real-time places fetch notice:', e);
       }
     }
 
-    // 4. If nothing returned from external or presets, offer the typed location directly pinned in target city
-    if (suggestions.length === 0) {
-      suggestions.push({
-        description: `${trimmed}, ${targetCity}`,
-        placeId: `custom_${Date.now()}`,
-        mainText: trimmed,
-        secondaryText: `Location in ${targetCity}`,
-        coordinates: cityCoords,
-        city: targetCity,
-      });
+    // 4. Fallback to Photon / OpenStreetMap if Nominatim returned no matches
+    if (suggestions.length === 0 && trimmed.length >= 2) {
+      const biasParams = cityCoords
+        ? `&lat=${cityCoords.latitude}&lon=${cityCoords.longitude}`
+        : '';
+      const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(trimmed)}${biasParams}&limit=8`;
+      const data = await fetchJsonWithTimeout(photonUrl, 3000);
+
+      if (data && Array.isArray(data.features)) {
+        for (const f of data.features) {
+          const props = f.properties || {};
+          const cc = String(props.countrycode || '').toUpperCase();
+          if (cc && cc !== 'IN') continue;
+          const coords = f.geometry?.coordinates;
+          const placeName = props.name || props.street || props.district || trimmed;
+          const locality = [props.street, props.district, props.city || props.state_district, props.state]
+            .filter(Boolean)
+            .join(', ');
+          const resolvedCity = normalizeResolvedCity(props.city || props.county || props.state_district, locality);
+
+          addUnique({
+            description: locality ? `${placeName}, ${locality}` : placeName,
+            placeId: `map_${props.osm_id || `${coords?.[1]}_${coords?.[0]}`}`,
+            mainText: placeName,
+            secondaryText: locality || props.country || 'India',
+            coordinates: coords && coords.length >= 2 ? { latitude: coords[1], longitude: coords[0] } : undefined,
+            city: resolvedCity || undefined,
+          });
+        }
+      }
     }
 
     return suggestions;
@@ -571,15 +660,15 @@ export const googleMapsService = {
     city?: string
   ): Promise<{ latitude: number; longitude: number; formattedAddress: string } | null> {
     const trimmed = address.trim();
-    const targetCity = city || 'Hyderabad';
-    const defaultCoords = this.getCityCoordinates(targetCity);
+    const targetCity = (city || '').trim();
+    const defaultCoords = targetCity ? this.getCityCoordinates(targetCity) : { latitude: 20.5937, longitude: 78.9629 };
     const apiKey = GOOGLE_MAPS_CONFIG.getApiKey();
 
     if (!trimmed) {
       return {
         latitude: defaultCoords.latitude,
         longitude: defaultCoords.longitude,
-        formattedAddress: `${targetCity} City Center`,
+        formattedAddress: targetCity ? `${targetCity} City Center` : 'India',
       };
     }
 
@@ -600,9 +689,9 @@ export const googleMapsService = {
     // 2. Query Google Geocoding API if key configured
     if (apiKey) {
       try {
-        const fullQuery = trimmed.toLowerCase().includes(targetCity.toLowerCase())
-          ? trimmed
-          : `${trimmed}, ${targetCity}, India`;
+        const fullQuery = targetCity && !trimmed.toLowerCase().includes(targetCity.toLowerCase())
+          ? `${trimmed}, ${targetCity}, India`
+          : `${trimmed}, India`;
         const endpoint = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(
           fullQuery
         )}&key=${apiKey}`;
@@ -622,33 +711,66 @@ export const googleMapsService = {
       }
     }
 
-    // 3. Real-time Photon / OpenStreetMap geocode lookup
-    try {
-      const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(
-        `${trimmed} ${targetCity}`
-      )}&lat=${defaultCoords.latitude}&lon=${defaultCoords.longitude}&limit=1`;
-      const res = await fetch(photonUrl);
-      const data = await res.json();
-      if (data && data.features && data.features.length > 0) {
-        const f = data.features[0];
-        const coords = f.geometry?.coordinates;
-        if (coords && coords.length >= 2) {
-          return {
-            latitude: coords[1],
-            longitude: coords[0],
-            formattedAddress: `${trimmed}, ${targetCity}`,
-          };
-        }
+    // 3. Real-time Nominatim geocode lookup (India-wide if no city filter)
+    const q = targetCity ? `${trimmed} ${targetCity}` : trimmed;
+    const nomData = await fetchJsonWithTimeout(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=in&limit=1&q=${encodeURIComponent(q)}`,
+      3500
+    );
+    if (Array.isArray(nomData) && nomData.length > 0) {
+      const first = nomData[0];
+      const lat = parseFloat(first.lat);
+      const lon = parseFloat(first.lon);
+      const addr = first.address || {};
+      const resolvedCity = normalizeResolvedCity(
+        addr.city || addr.town || addr.state_district || targetCity,
+        first.display_name
+      );
+      const matchedPlace =
+        first.name ||
+        addr.suburb ||
+        addr.neighbourhood ||
+        addr.town ||
+        addr.city ||
+        trimmed;
+      const formattedAddress = resolvedCity
+        ? matchedPlace.toLowerCase() === resolvedCity.toLowerCase()
+          ? resolvedCity
+          : `${matchedPlace}, ${resolvedCity}`
+        : first.display_name || matchedPlace;
+      if (!Number.isNaN(lat) && !Number.isNaN(lon)) {
+        return {
+          latitude: lat,
+          longitude: lon,
+          formattedAddress,
+        };
       }
-    } catch {
-      // ignore
     }
 
-    // 4. Fallback to target city coordinates
+    // 4. Fallback to Photon geocode lookup
+    const biasParams = targetCity ? `&lat=${defaultCoords.latitude}&lon=${defaultCoords.longitude}` : '';
+    const data = await fetchJsonWithTimeout(
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}${biasParams}&limit=3`,
+      3000
+    );
+    if (data && data.features && data.features.length > 0) {
+      const f = data.features.find((feat: any) => !feat.properties?.countrycode || feat.properties.countrycode === 'IN') || data.features[0];
+      const coords = f.geometry?.coordinates;
+      const resolvedCity = normalizeResolvedCity(f.properties?.city || f.properties?.state_district || targetCity);
+      if (coords && coords.length >= 2) {
+        return {
+          latitude: coords[1],
+          longitude: coords[0],
+          formattedAddress: resolvedCity ? `${trimmed}, ${resolvedCity}` : trimmed,
+        };
+      }
+    }
+
+    // 4. Fallback to target city coordinates if available
     return {
       latitude: defaultCoords.latitude,
       longitude: defaultCoords.longitude,
-      formattedAddress: `${trimmed}, ${targetCity}`,
+      formattedAddress: targetCity ? `${trimmed}, ${targetCity}` : trimmed,
     };
   },
 };

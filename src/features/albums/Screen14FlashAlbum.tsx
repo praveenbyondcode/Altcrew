@@ -51,7 +51,7 @@ export const Screen14FlashAlbum: React.FC<Screen14FlashAlbumProps> = ({
   const [filter, setFilter] = useState<'all' | 'me'>('all');
 
   // Registration & Access Verification
-  const [isRegistered, setIsRegistered] = useState<boolean>(true);
+  const [isRegistered, setIsRegistered] = useState<boolean>(false);
   const [checkingRegistration, setCheckingRegistration] = useState<boolean>(true);
 
   // Smart Photo Discovery State
@@ -76,22 +76,32 @@ export const Screen14FlashAlbum: React.FC<Screen14FlashAlbumProps> = ({
     setLoading(true);
 
     try {
+      if (!eventId) {
+        setIsRegistered(false);
+        setPhotos([]);
+        return;
+      }
       // 1. Verify User Registration for this Event
       const userTickets = await ticketService.getTickets();
       const hasPass =
-        !eventId ||
         userTickets.some(t => t.eventId === eventId && (t.status === 'active' || t.status === 'checked_in')) ||
-        tickets.some(t => t.eventId === eventId) ||
+        tickets.some(t => t.eventId === eventId && (t.status === 'active' || t.status === 'checked_in')) ||
         role === 'organiser' ||
         (role as string) === 'admin';
 
       setIsRegistered(hasPass);
+
+      if (!hasPass) {
+        setPhotos([]);
+        return;
+      }
 
       // 2. Load Photos for this Event
       const albumPhotos = await albumService.getPhotos(eventId);
       setPhotos(albumPhotos);
     } catch (e) {
       console.log('[ALBUM] Load album note:', e);
+      setIsRegistered(false);
       setPhotos([]);
     } finally {
       setCheckingRegistration(false);
@@ -266,14 +276,6 @@ export const Screen14FlashAlbum: React.FC<Screen14FlashAlbumProps> = ({
                 <Text style={styles.bookSpotBtnText}>VIEW PASSES & BOOK SPOT</Text>
               </TouchableOpacity>
             )}
-
-            <TouchableOpacity
-              onPress={() => setIsRegistered(true)}
-              style={styles.bypassBtn}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.bypassBtnText}>Dev Bypass (Organizer Preview)</Text>
-            </TouchableOpacity>
           </View>
         ) : (
           /* AUTHORIZED CONTENT: Full Album & Face Recognition Engine */
